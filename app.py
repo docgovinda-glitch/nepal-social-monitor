@@ -470,8 +470,13 @@ from nepal_config import (
     NEPAL_TZ,
     DEFAULT_NEPAL_RELEVANCE_THRESHOLD,
     BORDERLINE_NEPAL_RELEVANCE_FLOOR,
+    DIGEST_CATEGORIES,
+    NON_DIGEST_CATEGORIES,
     STRUCTURED_CATEGORIES,
+    DIGEST_TO_DOCX_HEADING,
     CATEGORY_ICONS,
+    CATEGORY_ALIASES,
+    canonical_category,
     TOP_NEPAL_NEWS_PORTALS,
     TOP_INDIAN_MEDIA_SOURCES,
     ENGLISH_NEPAL_PORTAL_NAMES,
@@ -524,8 +529,10 @@ from nepal_news_store import (
     SEARCH_EXPANSIONS,
     expand_search_tokens,
     CATEGORY_ALIASES,
+    DIGEST_7_CATEGORIES,
     PREDEFINED_9_CATEGORIES,
     CORE_8_CATEGORIES,
+    update_story_category_in_db,
     record_whatsapp_sent,
     record_whatsapp_sent_batch,
     get_whatsapp_sent_map,
@@ -695,12 +702,12 @@ window_label = f"{fmt_short(filter_start_dt)} → {'Now' if is_to_current else f
 
 # Filter option constants (single source of truth)
 CAT_FILTER_ALL_UNFILTERED = "🌐 All Topics"
-CAT_FILTER_ALL_8 = "📂 Classified Only"
-CAT_FILTER_UNCATEGORIZED = "⚪ Unclassified Only"
+CAT_FILTER_ALL_8 = "📂 Digest Categories (7)"
+CAT_FILTER_UNCATEGORIZED = "⚪ Uncategorized Only"
 CATEGORY_FILTER_OPTIONS = (
     [CAT_FILTER_ALL_UNFILTERED]
-    + [f"{CATEGORY_ICONS.get(c, '📌')} {c}" for c in STRUCTURED_CATEGORIES]
-    + [CAT_FILTER_ALL_8, CAT_FILTER_UNCATEGORIZED]
+    + [f"{CATEGORY_ICONS.get(c, '⚪')} {c}" for c in STRUCTURED_CATEGORIES]
+    + [CAT_FILTER_ALL_8]
 )
 
 ALL_PORTALS_DEFAULT = f"All Portals ({len(TOP_NEPAL_NEWS_PORTALS)})"
@@ -1073,26 +1080,23 @@ def get_active_x_posts(start_dt: datetime.datetime = None, end_dt: datetime.date
 # CATEGORY TAXONOMY (imported from nepal_news_store + slug map for badges & accents)
 # ==========================================
 CATEGORY_SLUGS = {
-    "India Section": "india",
-    "China Section": "china",
-    "Pakistan Section": "pakistan",
-    "Bangladesh Section": "bangladesh",
-    "Nepal – Internal": "internal",
-    "Nepal – External": "external",
-    "Nepal – Economy": "economy",
-    "Nepal – Others": "others",
+    "India in Nepal": "india",
+    "China in Nepal": "china",
+    "Pakistan in Nepal": "pakistan",
+    "Bangladesh in Nepal": "bangladesh",
+    "Nepal Internal": "internal",
+    "Nepal-External": "external",
+    "Economy": "economy",
     "International News": "international",
+    "Uncategorized": "others",
 }
-
-def canonical_category(cat: str) -> str:
-    return CATEGORY_ALIASES.get(cat, cat)
 
 def category_slug(cat: str) -> str:
     return CATEGORY_SLUGS.get(canonical_category(cat), "others")
 
 def get_badge_html(cat: str) -> str:
     cat = canonical_category(cat)
-    icon = CATEGORY_ICONS.get(cat, "📌")
+    icon = CATEGORY_ICONS.get(cat, "⚪")
     return f'<span class="cat-badge cat-badge--{category_slug(cat)}"><span class="cat-ico">{icon}</span> {html.escape(cat)}</span>'
 
 def compact_number(n: int) -> str:
@@ -1114,7 +1118,7 @@ _HL_CHECK_SVG = '<svg class="ico" width="12" height="12" viewBox="0 0 24 24" fil
 def render_headline_card(item: Dict[str, Any], is_indian: bool = False, sent_title: str = "") -> str:
     """Headline-first card: one meta line, the headline, nothing else (actions live in the feed footer)."""
     source_name = (item.get("source") or "Unknown").strip()
-    cat = item.get("primary_section") or item.get("structured_category", "Nepal – Others")
+    cat = canonical_category(item.get("primary_section") or item.get("structured_category", "Uncategorized"))
     raw_title = (item.get("title") or "").strip()
     headline_en = (item.get("headline_english") or "").strip()
     display_title = headline_en if (headline_en and not _has_devanagari(headline_en)) else raw_title
@@ -1184,7 +1188,7 @@ def _translation_engine_badge_html(item: Dict[str, Any]) -> str:
 def render_apple_article_card(item: Dict[str, Any], is_indian: bool = False, show_tags: bool = True) -> str:
     raw_source = (item.get("source") or "Unknown").strip()
     source_name = html.escape(raw_source)
-    cat = item.get("primary_section") or item.get("structured_category", "Nepal – Others")
+    cat = canonical_category(item.get("primary_section") or item.get("structured_category", "Uncategorized"))
     raw_link = (item.get("link") or "").strip()
 
     if is_indian:
@@ -1294,7 +1298,7 @@ def render_apple_x_post_card(p: Dict[str, Any], show_footer: bool = True, sent_t
         f'<div class="x-author-box">{avatar_html}'
         f'<div class="x-author-meta"><span class="x-author-name">{author_name}{verified_mark}</span>'
         f'<span class="x-author-handle">{plat_badge}{handle} · <span class="x-type-badge">{author_type}</span></span></div></div>'
-        f'<div class="x-post-header__meta">{get_badge_html(p.get("structured_category", "Others"))}'
+        f'<div class="x-post-header__meta">{get_badge_html(p.get("structured_category", "Uncategorized"))}'
         f'{time_badge_html(p.get("relative_time", "Recent"), p.get("exact_time", ""))}'
         f'{_translation_engine_badge_html(p)}'
         + (f'<span class="hl-chip hl-chip--ok" title="{html.escape(sent_title, quote=True)}">{_HL_CHECK_SVG}</span>' if sent_title else "<!--sent-->")
@@ -3642,15 +3646,14 @@ def smart_search_match(item: Dict[str, Any], query: str) -> bool:
 # ==========================================
 # UNIFIED GLOBAL FILTER PIPELINE
 # ==========================================
-UNASSIGNED_VALUES = {"", "uncategorized", "none", "null", "unassigned"}
+UNASSIGNED_VALUES = {"", "uncategorized", "none", "null", "unassigned", "others", "nepal – others", "general"}
 
 def filter_items_by_category(items: list, selected_option: str, is_social: bool = False) -> list:
     """
     Editorial category filter shared by every feed:
-      • All News      → everything, regardless of category
-      • Classified    → items in any of the 9 editorial sections
-      • Unclassified  → unassigned / general items
-      • A section     → items whose primary OR cross-listed section matches
+      • All Topics              → everything, regardless of category
+      • Digest Categories (7)   → items in any of the 7 daily digest categories
+      • A section               → items whose primary OR cross-listed section matches
     """
     if not items or not selected_option or selected_option == CAT_FILTER_ALL_UNFILTERED:
         return items
@@ -3659,26 +3662,31 @@ def filter_items_by_category(items: list, selected_option: str, is_social: bool 
         return canonical_category(str(it.get("primary_section") or it.get("structured_category") or it.get("category") or "").strip())
 
     def in_sections(it):
-        return any(canonical_category(s) in PREDEFINED_9_CATEGORIES for s in it.get("sections", []))
+        return any(canonical_category(s) in DIGEST_7_CATEGORIES for s in it.get("sections", []))
 
-    if selected_option == CAT_FILTER_ALL_8:
-        allowed = CORE_8_CATEGORIES if is_social else PREDEFINED_9_CATEGORIES
-        return [it for it in items if primary_of(it).lower() not in UNASSIGNED_VALUES
-                and (primary_of(it) in allowed or (not is_social and in_sections(it)))]
+    if selected_option == CAT_FILTER_ALL_8 or selected_option == "📂 Classified Only":
+        return [
+            it for it in items
+            if primary_of(it) in DIGEST_7_CATEGORIES or (not is_social and in_sections(it))
+        ]
 
-    if selected_option == CAT_FILTER_UNCATEGORIZED:
+    if selected_option == CAT_FILTER_UNCATEGORIZED or selected_option == "⚪ Unclassified Only":
         res = []
         for it in items:
             cat = primary_of(it)
-            if cat.lower() in UNASSIGNED_VALUES:
+            if cat == "Uncategorized" or cat.lower() in UNASSIGNED_VALUES:
                 res.append(it)
-            elif is_social and cat == "Nepal – Others":
-                res.append(it)
-            elif not is_social and cat not in PREDEFINED_9_CATEGORIES and not in_sections(it):
+            elif cat not in PREDEFINED_9_CATEGORIES and not in_sections(it):
                 res.append(it)
         return res
 
     target = canonical_category(selected_option.split(" ", 1)[1] if " " in selected_option else selected_option)
+    if target == "Uncategorized":
+        return [
+            it for it in items
+            if primary_of(it) == "Uncategorized" or primary_of(it).lower() in UNASSIGNED_VALUES
+            or (primary_of(it) not in PREDEFINED_9_CATEGORIES and not in_sections(it))
+        ]
     return [
         it for it in items
         if primary_of(it) == target or target in {canonical_category(s) for s in (it.get("sections") or [])}
@@ -5460,13 +5468,70 @@ def _group_related_export_items(
     return grouped
 
 
-def _build_docx_articles_from_selection(selected_items: List[Dict[str, Any]], merge_related: bool = True) -> List[Dict[str, Any]]:
+def _stable_link_uid(link: str) -> str:
+    """Deterministic short ID derived from a story URL so widget keys never collide across reruns."""
+    return hashlib.md5((link or "").encode("utf-8")).hexdigest()[:10]
+
+
+def _compute_digest_fingerprint(
+    selected_items: List[Dict[str, Any]],
+    trending_headlines: Optional[List[str]],
+    text_overrides: Optional[Dict[str, Dict[str, Any]]],
+    sec_overrides: Optional[Dict[str, str]],
+    digest_dt: datetime.datetime,
+) -> str:
+    """Computes a canonical SHA-1 fingerprint for the curated digest payload and overrides."""
+    payload = {
+        "date": digest_dt.strftime("%Y-%m-%d"),
+        "items": [
+            (str(x.get("link") or ""), str(x.get("app_category") or ""), str(x.get("parent_link") or ""))
+            for x in selected_items
+        ],
+        "trending": list(trending_headlines or []),
+        "sec_overrides": sorted((sec_overrides or {}).items()),
+        "text_overrides": [
+            (k, tuple(sorted((v or {}).items())) if isinstance(v, dict) else v)
+            for k, v in sorted((text_overrides or {}).items())
+        ],
+    }
+    return hashlib.sha1(repr(payload).encode("utf-8")).hexdigest()
+
+
+def _persist_story_category_override(
+    item: Dict[str, Any],
+    new_cat: str,
+    sec_overrides: Dict[str, str],
+) -> None:
+    """Saves manual category reassignment to session overrides, Supabase DB, and clears stale caches."""
+    lk = str(item.get("link") or "").strip()
+    canon_cat = canonical_category(new_cat)
+    if lk:
+        sec_overrides[lk] = canon_cat
+    raw = item.get("raw_item") or {}
+    cid = str(raw.get("canonical_id") or raw.get("id") or "").strip()
+    if lk or cid:
+        update_story_category_in_db(
+            stream=str(item.get("stream") or ""),
+            link=lk,
+            canonical_id=cid,
+            new_category=canon_cat,
+        )
+        get_cached_analytics_bundle.clear()
+        st.session_state["data_version"] = int(st.session_state.get("data_version", 0)) + 1
+
+
+def _build_docx_articles_from_selection(
+    selected_items: List[Dict[str, Any]],
+    merge_related: bool = True,
+    text_overrides: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
     """
     Converts selected export items into article dicts for generate_executive_word_digest.
-    When merge_related is True, selected child items ('↳') attach their URL to their
-    selected parent story's related_links (matching the reference digest format).
+    Applies manual category / text overrides and merges selected child ('↳') URLs
+    into their parent story's related_links (matching the reference digest format).
     """
     selected_links = {str(x.get("link") or "").strip() for x in selected_items if x.get("link")}
+    overrides = text_overrides or {}
     by_link: Dict[str, Dict[str, Any]] = {}
     ordered_articles: List[Dict[str, Any]] = []
 
@@ -5482,9 +5547,34 @@ def _build_docx_articles_from_selection(selected_items: List[Dict[str, Any]], me
 
         item_copy = dict(x["raw_item"])
         item_copy["stream"] = x.get("stream", "")
-        if x.get("category"):
-            item_copy["structured_category"] = x["category"]
+        eff_cat = canonical_category(x.get("app_category") or x.get("category") or "")
+        if x.get("digest_section"):
+            item_copy["digest_section"] = x["digest_section"]
+        elif eff_cat in DIGEST_CATEGORIES:
+            item_copy["digest_section"] = DIGEST_TO_DOCX_HEADING[eff_cat]
+        if eff_cat:
+            item_copy["primary_section"] = eff_cat
+            item_copy["structured_category"] = eff_cat
         item_copy["related_links"] = list(item_copy.get("related_links") or [])
+
+        ov = overrides.get(link)
+        if isinstance(ov, dict):
+            if ov.get("digest_section"):
+                ov_sec = str(ov["digest_section"]).strip()
+                item_copy["digest_section"] = DIGEST_TO_DOCX_HEADING.get(ov_sec, ov_sec)
+            if ov.get("source"):
+                item_copy["source"] = ov["source"]
+            if ov.get("title"):
+                item_copy["title"] = ov["title"]
+                item_copy["headline_english"] = ov["title"]
+            if ov.get("body") is not None:
+                item_copy["full_content"] = ov["body"]
+                item_copy["summary"] = ov["body"]
+            if ov.get("link"):
+                item_copy["link"] = ov["link"]
+            if isinstance(ov.get("related_links"), list):
+                item_copy["related_links"] = list(ov["related_links"])[:4]
+
         if link:
             by_link[link] = item_copy
         ordered_articles.append(item_copy)
@@ -5492,10 +5582,16 @@ def _build_docx_articles_from_selection(selected_items: List[Dict[str, Any]], me
     return ordered_articles
 
 
-@st.dialog("News Digest — View & Edit", width="large", icon=":material/edit_document:")
-def _show_digest_editor_dialog() -> None:
+def _render_digest_preview_and_editor(
+    articles: List[Dict[str, Any]],
+    digest_dt: datetime.datetime,
+    digest_filename: str,
+    trending_headlines: Optional[List[str]] = None,
+) -> None:
+    """Renders an in-browser formatted Word Digest preview and story-by-story editor."""
     from executive_docx_exporter import (
         REFERENCE_NEWS_SECTIONS as SECTION_ORDER,
+        TRENDING_SECTION_TITLE,
         _clean_article_paragraphs,
         _prepare_article_for_digest,
         classify_article_to_reference_section,
@@ -5503,67 +5599,81 @@ def _show_digest_editor_dialog() -> None:
         generate_executive_word_digest,
     )
 
-    articles = st.session_state.get("docx_editor_articles") or []
-    digest_dt = st.session_state.get("docx_editor_date") or datetime.datetime.now(NEPAL_TZ)
-    digest_filename = st.session_state.get("docx_editor_filename") or "NEPAL_DAILY_NEWS_DIGEST.docx"
-
     if not articles:
-        st.info("No stories in the current digest. Close and build the Word digest first.")
+        st.info("Select stories in Organize Digest or Bulk Grid to preview and export.")
         return
 
-    tab_prev, tab_edit = st.tabs([":material/visibility: Document Preview", ":material/edit_note: Edit Stories"])
+    text_overrides = st.session_state.setdefault("export_text_overrides", {})
+    sec_overrides = st.session_state.setdefault("export_digest_section_overrides", {})
+    tab_prev, tab_edit = st.tabs([":material/visibility: Document Preview", ":material/edit_note: Edit Story Text"])
 
     with tab_prev:
         date_str = f"{digest_dt.strftime('%B')} {digest_dt.day}, {digest_dt.year}"
         sec_buckets: Dict[str, List[Dict[str, Any]]] = {s: [] for s in SECTION_ORDER}
+        auto_trending: List[str] = []
         for art in articles:
             sec = classify_article_to_reference_section(art)
-            sec_buckets.setdefault(sec, []).append(_prepare_article_for_digest(art))
+            prep = _prepare_article_for_digest(art, translate_missing=False)
+            sec_buckets.setdefault(sec, []).append(prep)
+            hl_p = str(prep.get("headline") or "").strip()
+            if hl_p and hl_p not in auto_trending:
+                auto_trending.append(hl_p)
 
         html_parts = [
-            '<div style="background:#FFFFFF;color:#1D1D1F;padding:28px 34px;border-radius:12px;'
+            '<div style="background:#FFFFFF;color:#1D1D1F;padding:30px 36px;border-radius:14px;'
             'border:1px solid rgba(0,0,0,0.08);font-family:Georgia, \'Times New Roman\', serif;'
-            'max-height:62vh;overflow-y:auto;line-height:1.55;">',
-            '<div style="text-align:center;font-weight:700;font-size:1.15rem;letter-spacing:0.04em;">NEPAL DAILY NEWS DIGEST</div>',
-            f'<div style="text-align:center;font-weight:700;font-size:0.95rem;margin-bottom:18px;">{html.escape(date_str)}</div>',
+            'max-height:66vh;overflow-y:auto;line-height:1.58;box-shadow:0 2px 12px rgba(0,0,0,0.04);">',
+            '<div style="text-align:center;font-weight:700;font-size:1.25rem;letter-spacing:0.04em;">NEPAL DAILY NEWS DIGEST</div>',
+            f'<div style="text-align:center;font-weight:700;font-size:1.0rem;margin-bottom:20px;padding-bottom:10px;border-bottom:2px solid #D3081B;">{html.escape(date_str)}</div>',
         ]
         for sec in SECTION_ORDER:
             items_in_sec = sec_buckets.get(sec) or []
             if not items_in_sec:
                 continue
             html_parts.append(
-                f'<div style="font-weight:700;font-size:1.0rem;margin:18px 0 10px 0;'
-                f'border-bottom:1px solid #E5E5EA;padding-bottom:4px;">{html.escape(sec)}</div>'
+                f'<div style="font-weight:700;font-size:0.98rem;color:#D3081B;margin:18px 0 10px 0;'
+                f'background:#F0F2F3;padding:4px 8px;border-radius:4px;">{html.escape(sec)}</div>'
             )
             for st_item in items_in_sec:
-                hl = html.escape(str(st_item.get("title") or ""))
+                hl = html.escape(str(st_item.get("headline") or st_item.get("title") or ""))
                 src = html.escape(str(st_item.get("source") or ""))
                 lnk = str(st_item.get("link") or "").strip()
                 rels = st_item.get("related_links") or []
-                html_parts.append(f'<div style="margin-bottom:14px;">')
+                html_parts.append('<div style="margin-bottom:16px;">')
                 html_parts.append(f'<div style="font-weight:700;font-style:italic;">• {hl}</div>')
-                html_parts.append(f'<div style="font-size:0.9rem;color:#3A3A3C;margin-left:14px;">({src})</div>')
+                html_parts.append(f'<div style="font-size:0.9rem;color:#3A3A3C;margin-left:16px;">({src})</div>')
                 for p_txt in st_item.get("paragraphs") or []:
-                    html_parts.append(f'<p style="margin:6px 0 6px 14px;font-size:0.93rem;">{html.escape(p_txt)}</p>')
+                    html_parts.append(f'<p style="margin:7px 0 7px 16px;font-size:0.94rem;text-align:justify;">{html.escape(p_txt)}</p>')
                 if lnk:
                     esc_l = html.escape(lnk, quote=True)
                     html_parts.append(
-                        f'<div style="margin:4px 0 2px 14px;font-size:0.84rem;">'
+                        f'<div style="margin:4px 0 4px 16px;font-size:0.84rem;">'
                         f'<a href="{esc_l}" target="_blank" style="color:#0066CC;">{html.escape(lnk)}</a></div>'
                     )
-                for r_url in rels:
-                    esc_r = html.escape(r_url, quote=True)
-                    html_parts.append(
-                        f'<div style="margin:2px 0 2px 14px;font-size:0.84rem;">'
-                        f'<a href="{esc_r}" target="_blank" style="color:#0066CC;">{html.escape(r_url)}</a></div>'
-                    )
+                if rels:
+                    html_parts.append('<div style="margin:6px 0 2px 16px;font-size:0.88rem;color:#1D1D1F;">More related news:</div>')
+                    for r_url in rels:
+                        esc_r = html.escape(r_url, quote=True)
+                        html_parts.append(
+                            f'<div style="margin:2px 0 2px 16px;font-size:0.84rem;">'
+                            f'<a href="{esc_r}" target="_blank" style="color:#0066CC;">{html.escape(r_url)}</a></div>'
+                        )
                 html_parts.append("</div>")
+
+        shown_trending = [h for h in (trending_headlines or auto_trending[:6]) if h]
+        if shown_trending:
+            html_parts.append(
+                f'<div style="font-weight:700;font-size:0.98rem;color:#D3081B;margin:20px 0 10px 0;'
+                f'background:#F0F2F3;padding:4px 8px;border-radius:4px;">{html.escape(TRENDING_SECTION_TITLE)}</div>'
+            )
+            for tr_h in shown_trending:
+                html_parts.append(f'<div style="margin:3px 0 3px 16px;font-size:0.93rem;">• {html.escape(tr_h)}</div>')
         html_parts.append("</div>")
         st.markdown("".join(html_parts), unsafe_allow_html=True)
 
     with tab_edit:
         story_labels = [
-            f"{i + 1}. [{classify_article_to_reference_section(a)}] {str(a.get('title') or a.get('text') or '')[:65]} ({format_editorial_source(a.get('source', ''), a.get('link', ''))})"
+            f"{i + 1}. [{classify_article_to_reference_section(a)}] {str(a.get('headline_english') or a.get('title') or a.get('text') or '')[:65]} ({format_editorial_source(a.get('source', ''), a.get('link', ''))})"
             for i, a in enumerate(articles)
         ]
         sel_idx = st.selectbox(
@@ -5573,52 +5683,88 @@ def _show_digest_editor_dialog() -> None:
             key="docx_edit_story_idx",
         )
         cur_art = articles[sel_idx]
-        cur_sec = classify_article_to_reference_section(cur_art)
+        cur_doc_sec = classify_article_to_reference_section(cur_art)
+        _doc_to_app = {v: k for k, v in DIGEST_TO_DOCX_HEADING.items()}
+        cur_app_cat = _doc_to_app.get(cur_doc_sec, "Nepal Internal")
         cur_title = str(cur_art.get("headline_english") or cur_art.get("title") or cur_art.get("text") or "").strip()
         cur_src = str(cur_art.get("source") or "").strip()
         cur_body_raw = str(cur_art.get("full_content") or cur_art.get("summary") or cur_art.get("text") or "").strip()
-        cur_body = "\n\n".join(_clean_article_paragraphs(cur_body_raw, cur_title, max_paragraphs=10))
+        cur_body = "\n\n".join(_clean_article_paragraphs(cur_body_raw, cur_title, max_paragraphs=40))
         cur_link = str(cur_art.get("link") or "").strip()
         cur_rels = "\n".join(cur_art.get("related_links") or [])
 
         with st.form(f"docx_story_edit_form_{sel_idx}", clear_on_submit=False):
             e_c1, e_c2 = st.columns([1.2, 1])
-            new_sec = e_c1.selectbox(
-                "Digest Section",
-                options=list(SECTION_ORDER),
-                index=list(SECTION_ORDER).index(cur_sec) if cur_sec in SECTION_ORDER else 4,
+            new_app_cat = e_c1.selectbox(
+                "Digest Category",
+                options=DIGEST_CATEGORIES,
+                index=DIGEST_CATEGORIES.index(cur_app_cat) if cur_app_cat in DIGEST_CATEGORIES else 4,
+                format_func=lambda c: f"{CATEGORY_ICONS.get(c, '')} {c}",
             )
             new_src = e_c2.text_input("Source", value=cur_src)
             new_title = st.text_input("Headline", value=cur_title)
-            new_body = st.text_area("Body Paragraphs", value=cur_body, height=200)
+            new_body = st.text_area("Body Paragraphs", value=cur_body, height=220)
             new_link = st.text_input("Main URL", value=cur_link)
-            new_rels = st.text_area("Related URLs (one per line)", value=cur_rels, height=80)
+            new_rels = st.text_area("Related URLs (one per line)", value=cur_rels, height=90)
 
             b_apply, b_del = st.columns([3, 1])
-            do_apply = b_apply.form_submit_button("Apply & Rebuild .docx", type="primary", width="stretch")
-            do_del = b_del.form_submit_button("Remove Story", width="stretch")
+            do_apply = b_apply.form_submit_button("Save Story & Rebuild .docx", type="primary", width="stretch")
+            do_del = b_del.form_submit_button("Exclude Story", width="stretch")
 
         if do_apply:
+            orig_key = cur_link or str(cur_art.get("link") or "")
+            new_doc_sec = DIGEST_TO_DOCX_HEADING.get(new_app_cat, "NEPAL-INTERNAL")
+            new_rel_list = [ln.strip() for ln in new_rels.splitlines() if ln.strip()][:4]
+            if orig_key:
+                text_overrides[orig_key] = {
+                    "digest_section": new_doc_sec,
+                    "source": new_src.strip() or cur_src,
+                    "title": new_title.strip() or cur_title,
+                    "body": new_body.strip(),
+                    "link": new_link.strip() or orig_key,
+                    "related_links": new_rel_list,
+                }
+                if new_app_cat != cur_app_cat:
+                    _persist_story_category_override(
+                        {"link": orig_key, "stream": cur_art.get("stream", ""), "raw_item": cur_art},
+                        new_app_cat,
+                        sec_overrides,
+                    )
+                else:
+                    sec_overrides[orig_key] = new_app_cat
             updated = dict(cur_art)
-            updated["digest_section"] = new_sec
+            updated["primary_section"] = new_app_cat
+            updated["structured_category"] = new_app_cat
+            updated["digest_section"] = new_doc_sec
             updated["source"] = new_src.strip() or cur_src
             updated["title"] = new_title.strip() or cur_title
             updated["headline_english"] = updated["title"]
             updated["full_content"] = new_body.strip()
             updated["summary"] = new_body.strip()
-            updated["link"] = new_link.strip()
-            updated["related_links"] = [ln.strip() for ln in new_rels.splitlines() if ln.strip()][:4]
+            updated["link"] = new_link.strip() or orig_key
+            updated["related_links"] = new_rel_list
             articles[sel_idx] = updated
             st.session_state["docx_editor_articles"] = articles
             st.session_state["docx_bytes_univ"] = generate_executive_word_digest(
                 articles=articles,
                 report_date=digest_dt,
                 enrich_missing_sections=False,
+                trending_headlines=trending_headlines,
             )
-            st.success("Story updated and Word digest rebuilt.")
+            # Synchronize fingerprint atomically with current selected pool so Download button stays live
+            st.session_state["docx_ready_hash_univ"] = _compute_digest_fingerprint(
+                st.session_state.get("docx_last_selected_items") or [],
+                trending_headlines,
+                text_overrides,
+                sec_overrides,
+                digest_dt,
+            )
+            st.toast("Story saved and .docx rebuilt!", icon=":material/check_circle:")
             st.rerun()
 
         if do_del:
+            if cur_link:
+                st.session_state.setdefault("deselected_links_univ", set()).add(cur_link)
             articles.pop(sel_idx)
             st.session_state["docx_editor_articles"] = articles
             if articles:
@@ -5626,37 +5772,146 @@ def _show_digest_editor_dialog() -> None:
                     articles=articles,
                     report_date=digest_dt,
                     enrich_missing_sections=False,
+                    trending_headlines=trending_headlines,
                 )
+            st.session_state.pop("docx_ready_hash_univ", None)
             st.rerun()
 
-    st.download_button(
-        label=f"Download Edited {digest_filename}",
-        icon=":material/download:",
-        data=st.session_state.get("docx_bytes_univ", b""),
-        file_name=digest_filename,
-        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        type="primary",
-        width="stretch",
-        key="dlg_dl_edited_docx",
-    )
+
+@st.dialog("News Digest — View & Edit", width="large", icon=":material/edit_document:")
+def _show_digest_editor_dialog() -> None:
+    articles = st.session_state.get("docx_editor_articles") or []
+    digest_dt = st.session_state.get("docx_editor_date") or datetime.datetime.now(NEPAL_TZ)
+    digest_filename = st.session_state.get("docx_editor_filename") or "NEPAL_DAILY_NEWS_DIGEST.docx"
+    trending_hl = st.session_state.get("docx_editor_trending")
+    _render_digest_preview_and_editor(articles, digest_dt, digest_filename, trending_headlines=trending_hl)
+    if articles:
+        st.download_button(
+            label=f"Download {digest_filename}",
+            icon=":material/download:",
+            data=st.session_state.get("docx_bytes_univ", b""),
+            file_name=digest_filename,
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            type="primary",
+            width="stretch",
+            key="dlg_dl_edited_docx",
+        )
+
+
+def _render_analytics_dashboard_view(
+    all_items: List[Dict[str, Any]],
+    digest_items: List[Dict[str, Any]],
+    selected_digest_items: List[Dict[str, Any]],
+    excluded_items: List[Dict[str, Any]],
+    trending_count: int,
+    merged_rel_count: int,
+) -> None:
+    """Renders structured intelligence analytics across streams, categories, timeline, and sources."""
+    import pandas as pd
+
+    if not all_items:
+        render_empty_state("📊", "No records in current filter", "Adjust Stream, Language, or Timeframe to inspect analytics.")
+        return
+
+    covered_secs = [s for s in DIGEST_CATEGORIES if any(x["app_category"] == s for x in digest_items)]
+    missing_secs = [s for s in DIGEST_CATEGORIES if s not in covered_secs]
+
+    k1, k2, k3, k4, k5 = st.columns(5, gap="small")
+    k1.metric("Total Items", f"{len(all_items):,}", border=True, height="stretch")
+    k2.metric("Digest Pool (7)", f"{len(digest_items):,}", border=True, height="stretch")
+    k3.metric("Selected for Digest", f"{len(selected_digest_items):,}", delta=(f"+{merged_rel_count} related" if merged_rel_count else None), border=True, height="stretch")
+    k4.metric("Section Coverage", f"{len(covered_secs)} / {len(DIGEST_CATEGORIES)}", border=True, height="stretch")
+    k5.metric("Excluded (Intl/Uncat)", f"{len(excluded_items):,}", border=True, height="stretch")
+
+    if missing_secs:
+        st.info(
+            "Empty digest sections in current scope: " + ", ".join(missing_secs),
+            icon=":material/info:",
+        )
+
+    c_left, c_right = st.columns([1.15, 1.0], gap="medium")
+    with c_left:
+        with st.container(border=True):
+            st.caption("Stories across 7 Digest Categories + 2 Non-Digest Buckets")
+            cat_rows = [
+                {
+                    "Category": c,
+                    "Selected": sum(1 for x in selected_digest_items if x["app_category"] == c),
+                    "Unselected": sum(1 for x in all_items if x["app_category"] == c)
+                    - sum(1 for x in selected_digest_items if x["app_category"] == c),
+                }
+                for c in STRUCTURED_CATEGORIES
+            ]
+            df_cat = pd.DataFrame(cat_rows).set_index("Category")
+            st.bar_chart(df_cat, horizontal=True, stack=True, height=280, alt="Category breakdown across digest and non-digest buckets")
+
+    with c_right:
+        with st.container(border=True):
+            st.caption("Top Sources / Outlets")
+            src_counts = pd.Series([x["source"] for x in all_items if x.get("source")]).value_counts().head(10)
+            if not src_counts.empty:
+                st.bar_chart(src_counts, horizontal=True, height=280, alt="Top 10 media outlets and social accounts")
+
+    t_left, t_right = st.columns([1.4, 0.9], gap="medium")
+    with t_left:
+        with st.container(border=True):
+            st.caption("Hourly Publishing Momentum by Stream")
+            time_rows = []
+            for x in all_items:
+                pdt = x.get("published_dt")
+                if isinstance(pdt, datetime.datetime):
+                    bucket = pdt.replace(minute=0, second=0, microsecond=0)
+                    time_rows.append({"Hour": bucket, "Stream": x["stream"]})
+            if time_rows:
+                df_t = pd.DataFrame(time_rows)
+                pivot = df_t.groupby(["Hour", "Stream"]).size().unstack(fill_value=0)
+                st.area_chart(pivot, height=220, alt="Hourly volume of stories grouped by stream")
+            else:
+                st.caption("No timestamps available in current window.")
+
+    with t_right:
+        with st.container(border=True):
+            st.caption("Stream & Language Breakdown")
+            lang_df = pd.DataFrame([
+                {
+                    "Stream": s_name,
+                    "Nepali": sum(1 for x in all_items if x["stream"] == s_name and x["language"] == "Nepali"),
+                    "English": sum(1 for x in all_items if x["stream"] == s_name and x["language"] == "English"),
+                    "Bilingual": sum(1 for x in all_items if x["stream"] == s_name and x["language"] == "Nepali / English"),
+                }
+                for s_name in ("Nepali Media", "Indian Press", "Social Media")
+            ])
+            st.dataframe(lang_df, hide_index=True, width="stretch", alt="Breakdown of stories by stream and language")
 
 
 @st.fragment
 def render_export_analytics_section() -> None:
-    _toolbar_columns("ex", {}, only_theme=True, show_timeframe=True)
-    _render_active_search_chip()
+    from executive_docx_exporter import (
+        generate_digest_markdown_and_html,
+        generate_executive_word_digest,
+        resolve_digest_category,
+    )
 
-    ex_c1, ex_c2, ex_c3, ex_c4, ex_c5 = st.columns([1.1, 1.2, 1.0, 1.0, 1.2], gap="small")
-    with ex_c1:
-        sel_stream = st.selectbox("Feed Source", ["All Streams", "Nepali Media", "Indian Press", "Social Media"], key="univ_stream_filter", label_visibility="collapsed")
-    with ex_c2:
-        sel_cat = st.selectbox("News Category", ["All Categories"] + STRUCTURED_CATEGORIES, key="univ_cat_filter", label_visibility="collapsed")
-    with ex_c3:
-        sel_lang = st.selectbox("News Language", [ALL_LANG_DEFAULT, "Nepali", "English", "Nepali / English"], key="univ_lang_filter", label_visibility="collapsed")
-    with ex_c4:
-        sel_wa = st.selectbox("WhatsApp Status", ["All WhatsApp", "Sent to WhatsApp", "Not Sent"], key="univ_wa_filter", label_visibility="collapsed")
-    with ex_c5:
-        kw_filter = st.text_input("Search Keyword", placeholder="Keyword or @handle", key="univ_kw_filter", icon=":material/search:", label_visibility="collapsed")
+    _toolbar_columns("ex", {}, only_theme=True, show_timeframe=True)
+
+    # Strict Organize Digest / Export filter strip: ONLY Stream + Language (no WhatsApp, Keyword, Handle, or Portals)
+    st.session_state.setdefault("univ_stream_filter", "All Streams")
+    st.session_state.setdefault("univ_lang_filter", ALL_LANG_DEFAULT)
+    _f1, _f2 = st.columns([1.25, 1.0], gap="small")
+    with _f1:
+        sel_stream = st.segmented_control(
+            "Stream",
+            options=["All Streams", "Nepali Media", "Indian Press", "Social Media"],
+            key="univ_stream_filter",
+            label_visibility="collapsed",
+        ) or "All Streams"
+    with _f2:
+        sel_lang = st.segmented_control(
+            "Language",
+            options=[ALL_LANG_DEFAULT, "Nepali", "English", "Nepali / English"],
+            key="univ_lang_filter",
+            label_visibility="collapsed",
+        ) or ALL_LANG_DEFAULT
 
     _ana_bundle = get_cached_analytics_bundle(
         start_iso=cache_start_dt.isoformat() if cache_start_dt else "",
@@ -5668,23 +5923,14 @@ def render_export_analytics_section() -> None:
     indian_src = _ana_bundle.get("indian", [])
     x_src = _ana_bundle.get("x", [])
 
-    if search_query and search_query.strip():
-        filtered_articles = [a for a in articles_src if smart_search_match(a, search_query)]
-        filtered_indian = [a for a in indian_src if smart_search_match(a, search_query)]
-        filtered_x_posts = [p for p in x_src if smart_search_match(p, search_query)]
-    else:
-        filtered_articles = articles_src
-        filtered_indian = indian_src
-        filtered_x_posts = x_src
-
-    all_unified_items = []
-    for a in filtered_articles:
+    all_unified_items: List[Dict[str, Any]] = []
+    for a in articles_src:
         all_unified_items.append({
             "stream": "Nepali Media",
             "title": (a.get("title") or "").strip(),
             "headline_en": a.get("headline_english", ""),
             "content": a.get("full_content") or a.get("summary", ""),
-            "category": a.get("structured_category", "Others"),
+            "category": canonical_category(a.get("primary_section") or a.get("structured_category", "Uncategorized")),
             "source": a.get("source", "Nepali Media"),
             "language": a.get("language") or ("English" if a.get("source") in ENGLISH_NEPAL_PORTAL_NAMES else "Nepali"),
             "timestamp": a.get("exact_time") or a.get("relative_time", ""),
@@ -5693,13 +5939,13 @@ def render_export_analytics_section() -> None:
             "raw_item": a,
         })
 
-    for a in filtered_indian:
+    for a in indian_src:
         all_unified_items.append({
             "stream": "Indian Press",
             "title": (a.get("title") or "").strip(),
             "headline_en": a.get("headline_english", ""),
             "content": a.get("full_content") or a.get("summary", ""),
-            "category": a.get("structured_category", "India Section"),
+            "category": canonical_category(a.get("primary_section") or a.get("structured_category", "India in Nepal")),
             "source": a.get("source", "Indian Media"),
             "language": a.get("language") or "English",
             "timestamp": a.get("exact_time") or a.get("relative_time", ""),
@@ -5708,7 +5954,7 @@ def render_export_analytics_section() -> None:
             "raw_item": a,
         })
 
-    for p in filtered_x_posts:
+    for p in x_src:
         auth_name = p.get("author_name", "")
         auth_handle = p.get("handle", "")
         all_unified_items.append({
@@ -5716,7 +5962,7 @@ def render_export_analytics_section() -> None:
             "title": (p.get("text") or "").strip(),
             "headline_en": "",
             "content": p.get("text", ""),
-            "category": p.get("structured_category", "Others"),
+            "category": canonical_category(p.get("structured_category", "Uncategorized")),
             "source": f"{auth_name} ({auth_handle})" if auth_handle else auth_name,
             "language": "Nepali / English",
             "timestamp": p.get("exact_time") or p.get("relative_time", ""),
@@ -5725,195 +5971,244 @@ def render_export_analytics_section() -> None:
             "raw_item": p,
         })
 
-    st.session_state.setdefault("export_category_overrides", {})
-    _cat_overrides = st.session_state["export_category_overrides"]
+    sec_overrides = st.session_state.setdefault("export_digest_section_overrides", {})
+    text_overrides = st.session_state.setdefault("export_text_overrides", {})
     for _x_it in all_unified_items:
-        _ov = _cat_overrides.get(_x_it.get("link"))
-        if _ov:
-            _x_it["category"] = _ov
+        _lk = _x_it.get("link") or ""
+        _tov = text_overrides.get(_lk)
+        if isinstance(_tov, dict):
+            if _tov.get("title"):
+                _x_it["title"] = _tov["title"]
+                _x_it["headline_en"] = _tov["title"]
+            if _tov.get("source"):
+                _x_it["source"] = _tov["source"]
+
+        _ov_cat = canonical_category(sec_overrides.get(_lk)) if sec_overrides.get(_lk) else ""
+        if _ov_cat in STRUCTURED_CATEGORIES:
+            _resolved = _ov_cat
+            _prov = "manual"
+        else:
+            _probe = dict(_x_it["raw_item"])
+            _probe["stream"] = _x_it["stream"]
+            _canon_d, _prov = resolve_digest_category(_probe)
+            if _canon_d in DIGEST_CATEGORIES:
+                _resolved = _canon_d
+            elif _x_it["category"] in NON_DIGEST_CATEGORIES:
+                _resolved = _x_it["category"]
+            else:
+                _resolved = "Uncategorized"
+
+        _x_it["app_category"] = _resolved
+        _x_it["category_source"] = _prov
+        _x_it["is_digest"] = _resolved in DIGEST_CATEGORIES
+        _x_it["digest_section"] = DIGEST_TO_DOCX_HEADING.get(_resolved, "")
 
     all_unified_items.sort(key=lambda x: x.get("published_dt") or MIN_DATE, reverse=True)
 
-    filtered_export_items = all_unified_items
+    # Apply manual story order if user reordered items
+    order_ranks = st.session_state.setdefault("export_story_order", {})
+    if order_ranks:
+        all_unified_items.sort(
+            key=lambda x: (
+                0 if x.get("link") in order_ranks else 1,
+                order_ranks.get(x.get("link"), 0),
+            )
+        )
+
+    # Filter strictly by Stream + Language
+    filtered_all_items = all_unified_items
     if sel_stream != "All Streams":
-        filtered_export_items = [x for x in filtered_export_items if x["stream"] == sel_stream]
-    if sel_cat != "All Categories":
-        filtered_export_items = [x for x in filtered_export_items if x["category"] == sel_cat]
+        filtered_all_items = [x for x in filtered_all_items if x["stream"] == sel_stream]
     if sel_lang != ALL_LANG_DEFAULT:
-        filtered_export_items = [x for x in filtered_export_items if x["language"] == sel_lang]
-    if sel_wa != "All WhatsApp":
-        _wa_map = _get_wa_sent_map()
-        _sent_links_set = {
-            str(v.get("item_link") or "").strip()
-            for v in _wa_map.values()
-            if isinstance(v, dict) and v.get("item_link")
-        }
-        _sent_keys_set = set(_wa_map.keys()) | set(st.session_state.get("whatsapp_sent_ids") or set())
-        if sel_wa == "Sent to WhatsApp":
-            filtered_export_items = [
-                x for x in filtered_export_items
-                if (x.get("link") in _sent_links_set) or (_compute_item_uid(x.get("raw_item") or x, "global") in _sent_keys_set)
-            ]
-        else:
-            filtered_export_items = [
-                x for x in filtered_export_items
-                if (x.get("link") not in _sent_links_set) and (_compute_item_uid(x.get("raw_item") or x, "global") not in _sent_keys_set)
-            ]
-    if kw_filter.strip():
-        q_lower = kw_filter.strip().lower()
-        filtered_export_items = [
-            x for x in filtered_export_items
-            if q_lower in x["title"].lower() or q_lower in x["content"].lower() or q_lower in x["source"].lower()
-        ]
+        filtered_all_items = [x for x in filtered_all_items if x["language"] == sel_lang]
 
-    st.session_state.setdefault("export_manual_parent_overrides", {})
-    _parent_overrides = st.session_state["export_manual_parent_overrides"]
-    filtered_export_items = _group_related_export_items(filtered_export_items, manual_parent_overrides=_parent_overrides)
+    _parent_overrides = st.session_state.setdefault("export_manual_parent_overrides", {})
+    st.session_state.setdefault("univ_auto_group_toggle", True)
+    filtered_digest_raw = [x for x in filtered_all_items if x["is_digest"]]
+    filtered_excluded_raw = [x for x in filtered_all_items if not x["is_digest"]]
 
-    rows_data = [
-        {
-            "Stream": it["stream"],
-            "Headline / Text": (f"↳ {it['title']}" if it.get("is_related_child") else it["title"]),
-            "English Translation": it["headline_en"],
-            "Category": it["category"],
-            "Source / Author": it["source"],
-            "Language": it["language"],
-            "Published Date & Time": it["timestamp"],
-            "Link": it["link"],
-            "Content": it["content"]
-        }
-        for it in filtered_export_items
-    ]
-    import pandas as pd
-    df_export = pd.DataFrame(rows_data)
+    if st.session_state.get("univ_auto_group_toggle", True):
+        filtered_digest_items = _group_related_export_items(filtered_digest_raw, manual_parent_overrides=_parent_overrides)
+    else:
+        filtered_digest_items = _group_related_export_items(filtered_digest_raw, manual_parent_overrides={k: v for k, v in _parent_overrides.items()})
 
-    sum1, sum2, sum3, sum4 = st.columns(4)
-    sum1.metric("Matches", f"{len(df_export):,}")
-    sum2.metric("Nepal", f"{sum(1 for x in filtered_export_items if x['stream'] == 'Nepali Media'):,}")
-    sum3.metric("India", f"{sum(1 for x in filtered_export_items if x['stream'] == 'Indian Press'):,}")
-    sum4.metric("Social Media", f"{sum(1 for x in filtered_export_items if x['stream'] == 'Social Media'):,}")
-
-    if not df_export.empty:
-        with st.expander("Analytics Overview", expanded=False, icon=":material/bar_chart:"):
-            an_c1, an_c2 = st.columns(2, gap="medium")
-            with an_c1:
-                st.caption("Stories by Category")
-                cat_series = df_export["Category"].value_counts().head(10)
-                st.bar_chart(cat_series, horizontal=True, height=240)
-            with an_c2:
-                st.caption("Top Sources / Outlets")
-                src_series = df_export["Source / Author"].value_counts().head(10)
-                st.bar_chart(src_series, horizontal=True, height=240)
-
-    current_filter_sig = f"{sel_stream}_{sel_cat}_{sel_lang}_{sel_wa}_{kw_filter.strip()}"
     st.session_state.setdefault("editor_ver_univ", 0)
-    st.session_state.setdefault("deselected_links_univ", set())
-    if st.session_state.get("last_univ_filter_sig") != current_filter_sig:
-        st.session_state["last_univ_filter_sig"] = current_filter_sig
+    desel_links = st.session_state.setdefault("deselected_links_univ", set())
+    trending_links = st.session_state.setdefault("export_trending_links", set())
 
-    desel_links = st.session_state["deselected_links_univ"]
-
-    c_cnt, c_sel_all, c_clr_all = st.columns([3.0, 1.0, 1.0], vertical_alignment="center")
-    counter_slot = c_cnt.empty()
-    if c_sel_all.button("Select All", icon=":material/check_box:", key="btn_univ_sel_all", width="stretch", help="Select all rows currently shown"):
-        desel_links.difference_update(x.get("link") for x in filtered_export_items if x.get("link"))
+    # Top compact summary + global Select All / Clear All across the 7 Digest Categories
+    _bar_l, _bar_sel, _bar_clr = st.columns([3.5, 0.9, 0.9], vertical_alignment="center")
+    counter_slot = _bar_l.empty()
+    if _bar_sel.button("Select All (7)", icon=":material/check_box:", key="btn_univ_sel_all", width="stretch"):
+        desel_links.difference_update(x.get("link") for x in filtered_digest_items if x.get("link"))
         st.session_state["editor_ver_univ"] += 1
         st.rerun()
-    if c_clr_all.button("Clear All", icon=":material/check_box_outline_blank:", key="btn_univ_clr_all", width="stretch", help="Unselect all rows currently shown"):
-        desel_links.update(x.get("link") for x in filtered_export_items if x.get("link"))
+    if _bar_clr.button("Clear All", icon=":material/check_box_outline_blank:", key="btn_univ_clr_all", width="stretch"):
+        desel_links.update(x.get("link") for x in filtered_digest_items if x.get("link"))
         st.session_state["editor_ver_univ"] += 1
         st.rerun()
 
-    if not df_export.empty:
-        st.session_state.setdefault("univ_export_view", "Table View")
-        _exp_view = st.segmented_control(
-            "Export View",
-            options=["Table View", "Organize by Category"],
-            format_func=lambda v: ":material/table_rows: Table View" if v == "Table View" else ":material/folder_managed: Organize by Category",
-            key="univ_export_view",
+    st.session_state.setdefault("univ_export_view", "Organize Digest")
+    _exp_view = st.segmented_control(
+        "Workspace",
+        options=["Organize Digest", "Bulk Grid", "Analytics", "Preview & Export"],
+        format_func=lambda v: {
+            "Organize Digest": ":material/folder_managed: Organize Digest",
+            "Bulk Grid": ":material/table_rows: Bulk Grid",
+            "Analytics": ":material/bar_chart: Analytics",
+            "Preview & Export": ":material/edit_document: Preview & Export",
+        }.get(v, v),
+        key="univ_export_view",
+        label_visibility="collapsed",
+    ) or "Organize Digest"
+
+    import pandas as pd
+
+    if _exp_view == "Analytics":
+        selected_preview = [x for x in filtered_digest_items if x.get("link") not in desel_links]
+        built_preview = _build_docx_articles_from_selection(selected_preview, merge_related=True, text_overrides=text_overrides)
+        _render_analytics_dashboard_view(
+            all_items=filtered_all_items,
+            digest_items=filtered_digest_items,
+            selected_digest_items=selected_preview,
+            excluded_items=filtered_excluded_raw,
+            trending_count=sum(1 for x in selected_preview if x.get("link") in trending_links),
+            merged_rel_count=max(0, len(selected_preview) - len(built_preview)),
+        )
+
+    elif _exp_view == "Bulk Grid":
+        st.session_state.setdefault("univ_table_bucket", "Digest Categories (7)")
+        _tbl_bucket = st.segmented_control(
+            "Show",
+            options=["Digest Categories (7)", "Uncategorized (Excluded)", "International News (Excluded)", "All Items"],
+            key="univ_table_bucket",
             label_visibility="collapsed",
-        ) or "Table View"
+        ) or "Digest Categories (7)"
 
-        if _exp_view == "Table View":
-            df_for_editor = df_export[["Stream", "Headline / Text", "Category", "Source / Author", "Language", "Published Date & Time", "Link"]].copy()
-            df_for_editor.insert(0, "Include?", [link not in desel_links for link in df_for_editor["Link"]])
+        if _tbl_bucket == "Digest Categories (7)":
+            grid_items = filtered_digest_items
+        elif _tbl_bucket == "Uncategorized (Excluded)":
+            grid_items = [x for x in filtered_excluded_raw if x["app_category"] == "Uncategorized"]
+        elif _tbl_bucket == "International News (Excluded)":
+            grid_items = [x for x in filtered_excluded_raw if x["app_category"] == "International News"]
+        else:
+            grid_items = filtered_digest_items + filtered_excluded_raw
 
-            col_config_univ = {
-                "Include?": st.column_config.CheckboxColumn("✓", default=True, width="small"),
-                "Stream": st.column_config.TextColumn("Stream", width="small"),
-                "Headline / Text": st.column_config.TextColumn("Headline", width="large"),
-                "Category": st.column_config.SelectboxColumn("Category", options=STRUCTURED_CATEGORIES, required=True, width="medium"),
-                "Source / Author": st.column_config.TextColumn("Source", width="medium"),
-                "Language": st.column_config.TextColumn("Language", width="small"),
-                "Published Date & Time": st.column_config.TextColumn("Time", width="medium"),
-                "Link": st.column_config.LinkColumn("Source Link", display_text="Open", width="small")
-            }
-
-            edited_df_univ = st.data_editor(
-                df_for_editor,
-                column_config=col_config_univ,
-                disabled=[c for c in df_for_editor.columns if c not in ("Include?", "Category")],
+        if not grid_items:
+            render_empty_state("🗂️", f"No items in {_tbl_bucket}", "Try another Stream, Language, or Timeframe filter.")
+        else:
+            grid_rows = [
+                {
+                    "✓": (it.get("link") not in desel_links) if it["is_digest"] else False,
+                    "Category": it["app_category"],
+                    "Stream": it["stream"],
+                    "Headline / Text": (f"↳ {it['title']}" if it.get("is_related_child") else it["title"]),
+                    "Source / Author": it["source"],
+                    "Language": it["language"],
+                    "Published": it["timestamp"],
+                    "Link": it["link"],
+                }
+                for it in grid_items
+            ]
+            df_grid = pd.DataFrame(grid_rows)
+            edited_df = st.data_editor(
+                df_grid,
+                column_config={
+                    "✓": st.column_config.CheckboxColumn("✓", default=True, width="small"),
+                    "Category": st.column_config.SelectboxColumn("Category", options=STRUCTURED_CATEGORIES, required=True, width="medium"),
+                    "Stream": st.column_config.TextColumn("Stream", width="small"),
+                    "Headline / Text": st.column_config.TextColumn("Headline", width="large"),
+                    "Source / Author": st.column_config.TextColumn("Source", width="medium"),
+                    "Language": st.column_config.TextColumn("Language", width="small"),
+                    "Published": st.column_config.TextColumn("Time", width="medium"),
+                    "Link": st.column_config.LinkColumn("URL", display_text="Open", width="small"),
+                },
+                disabled=["Stream", "Headline / Text", "Source / Author", "Language", "Published", "Link"],
                 hide_index=True,
                 width="stretch",
-                key=f"univ_editor_{st.session_state['editor_ver_univ']}"
+                key=f"univ_editor_{st.session_state['editor_ver_univ']}_{_tbl_bucket[:6]}",
+                alt="Editable digest curation table",
             )
 
-            _cat_changed = False
-            for link, inc, new_c in zip(edited_df_univ["Link"], edited_df_univ["Include?"], edited_df_univ["Category"]):
-                if inc:
-                    desel_links.discard(link)
-                else:
-                    desel_links.add(link)
-                if new_c and _cat_overrides.get(link) != new_c:
-                    _orig_c = next((x["category"] for x in filtered_export_items if x.get("link") == link), None)
-                    if _orig_c != new_c:
-                        _cat_overrides[link] = new_c
-                        _cat_changed = True
-            if _cat_changed:
+            _grid_by_link = {it.get("link"): it for it in grid_items if it.get("link")}
+            _grid_changed = False
+            for lk, inc, new_cat in zip(edited_df["Link"], edited_df["✓"], edited_df["Category"]):
+                orig_it = _grid_by_link.get(lk)
+                if not orig_it:
+                    continue
+                if new_cat in STRUCTURED_CATEGORIES and orig_it["app_category"] != new_cat:
+                    _persist_story_category_override(orig_it, new_cat, sec_overrides)
+                    if new_cat in DIGEST_CATEGORIES:
+                        desel_links.discard(lk)
+                    _grid_changed = True
+                elif orig_it["is_digest"]:
+                    if inc:
+                        desel_links.discard(lk)
+                    else:
+                        desel_links.add(lk)
+            if _grid_changed:
+                st.session_state["editor_ver_univ"] += 1
                 st.rerun()
 
+    elif _exp_view == "Organize Digest":
+        if not filtered_digest_items:
+            render_empty_state(
+                "📑",
+                "No stories in the 7 Digest Categories",
+                "Adjust Stream / Language filters or promote Uncategorized items inside Bulk Grid.",
+            )
         else:
-            st.caption("Pick a category to manage its items, toggle selection, or reassign stories to another section. You stay on this workspace until you switch.")
-            _cat_stats: Dict[str, List[Dict[str, Any]]] = {}
-            for _it in filtered_export_items:
-                _lk = _it.get("link")
-                if not _lk:
-                    continue
-                _c = str(_it.get("category") or "Others")
-                _cat_stats.setdefault(_c, []).append(_it)
+            _sec_stats: Dict[str, List[Dict[str, Any]]] = {s: [] for s in DIGEST_CATEGORIES}
+            for _it in filtered_digest_items:
+                if _it.get("link"):
+                    _sec_stats.setdefault(_it["app_category"], []).append(_it)
 
-            _sorted_cats = sorted(_cat_stats.keys())
-            if _sorted_cats:
-                _cur_active_cat = st.session_state.get("univ_active_cat")
-                if _cur_active_cat not in _sorted_cats:
-                    _cur_active_cat = _sorted_cats[0]
-                    st.session_state["univ_active_cat"] = _cur_active_cat
+            _non_empty_secs = [s for s in DIGEST_CATEGORIES if _sec_stats.get(s)]
+            _cur_active_sec = canonical_category(st.session_state.get("univ_active_cat"))
+            if _cur_active_sec not in DIGEST_CATEGORIES:
+                _cur_active_sec = _non_empty_secs[0] if _non_empty_secs else DIGEST_CATEGORIES[0]
+                st.session_state["univ_active_cat"] = _cur_active_sec
 
-                def _cat_fmt(c_name: str) -> str:
-                    c_itms = _cat_stats.get(c_name, [])
-                    c_sel = sum(1 for x in c_itms if x["link"] not in desel_links)
-                    return f"{c_name} ({c_sel}/{len(c_itms)})"
+            def _sec_fmt(s_name: str) -> str:
+                s_itms = _sec_stats.get(s_name, [])
+                s_sel = sum(1 for x in s_itms if x["link"] not in desel_links)
+                ico = CATEGORY_ICONS.get(s_name, "")
+                return f"{ico} {s_name} ({s_sel}/{len(s_itms)})"
 
-                _sel_col, _b_col1, _b_col2 = st.columns([2.8, 1.0, 1.0], vertical_alignment="center")
-                _active_cat = _sel_col.selectbox(
-                    "Category to manage",
-                    options=_sorted_cats,
-                    index=_sorted_cats.index(_cur_active_cat),
-                    format_func=_cat_fmt,
-                    key="univ_active_cat",
-                    label_visibility="collapsed",
-                )
-                _c_items = _cat_stats.get(_active_cat, [])
-                _c_links = [x["link"] for x in _c_items]
-                if _b_col1.button("Select Category", icon=":material/check_box:", key="btn_org_cat_sel_all", width="stretch"):
-                    desel_links.difference_update(_c_links)
-                    st.session_state["editor_ver_univ"] += 1
-                    st.rerun()
-                if _b_col2.button("Clear Category", icon=":material/check_box_outline_blank:", key="btn_org_cat_clr_all", width="stretch"):
-                    desel_links.update(_c_links)
-                    st.session_state["editor_ver_univ"] += 1
-                    st.rerun()
+            _sel_col, _b_col1, _b_col2, _grp_col = st.columns([2.5, 0.9, 0.85, 0.95], vertical_alignment="center")
+            _active_sec = _sel_col.selectbox(
+                "Digest Category to organize",
+                options=DIGEST_CATEGORIES,
+                index=DIGEST_CATEGORIES.index(_cur_active_sec),
+                format_func=_sec_fmt,
+                key="univ_active_cat",
+                label_visibility="collapsed",
+            )
+            _s_items = _sec_stats.get(_active_sec, [])
+            _s_links = [x["link"] for x in _s_items]
+            if _b_col1.button("Select Section", icon=":material/check_box:", key="btn_org_cat_sel_all", width="stretch", disabled=(not _s_links)):
+                desel_links.difference_update(_s_links)
+                st.session_state["editor_ver_univ"] += 1
+                st.rerun()
+            if _b_col2.button("Clear Section", icon=":material/check_box_outline_blank:", key="btn_org_cat_clr_all", width="stretch", disabled=(not _s_links)):
+                desel_links.update(_s_links)
+                st.session_state["editor_ver_univ"] += 1
+                st.rerun()
+            with _grp_col:
+                st.toggle("Auto-group", key="univ_auto_group_toggle", help="Automatically group similar headlines under More related news:")
 
+            # Compact 7-section summary strip so coverage gaps stay visible while organizing
+            _cov_parts = []
+            for _sc in DIGEST_CATEGORIES:
+                _sc_items = _sec_stats.get(_sc, [])
+                _sc_sel = sum(1 for x in _sc_items if x["link"] not in desel_links)
+                _mark = "● " if _sc == _active_sec else ""
+                _cov_parts.append(f"{_mark}{CATEGORY_ICONS.get(_sc, '')} {_sc}: {_sc_sel}/{len(_sc_items)}")
+            st.caption("  ·  ".join(_cov_parts))
+
+            if not _s_items:
+                st.info(f"No stories in **{_active_sec}** under current Stream/Language filters.", icon=":material/inbox:")
+            else:
                 def _toggle_export_item_cb(lk: str, chk_key: str) -> None:
                     if st.session_state.get(chk_key, True):
                         desel_links.discard(lk)
@@ -5921,10 +6216,10 @@ def render_export_analytics_section() -> None:
                         desel_links.add(lk)
                     st.session_state["editor_ver_univ"] = int(st.session_state.get("editor_ver_univ", 0)) + 1
 
-                def _change_export_cat_cb(lk: str, sel_key: str) -> None:
-                    _chosen_c = st.session_state.get(sel_key)
-                    if _chosen_c:
-                        _cat_overrides[lk] = _chosen_c
+                def _change_export_sec_cb(item_obj: Dict[str, Any], sel_key: str) -> None:
+                    _chosen_s = st.session_state.get(sel_key)
+                    if _chosen_s and _chosen_s in STRUCTURED_CATEGORIES:
+                        _persist_story_category_override(item_obj, _chosen_s, sec_overrides)
                         st.session_state["editor_ver_univ"] = int(st.session_state.get("editor_ver_univ", 0)) + 1
 
                 def _change_export_parent_cb(lk: str, p_sel_key: str) -> None:
@@ -5933,131 +6228,296 @@ def render_export_analytics_section() -> None:
                         _parent_overrides[lk] = "__NONE__"
                     elif _chosen_p:
                         _parent_overrides[lk] = _chosen_p
+                        _p_obj = next((x for x in filtered_digest_items if x.get("link") == _chosen_p), None)
+                        if _p_obj:
+                            _persist_story_category_override(
+                                next((x for x in filtered_digest_items if x.get("link") == lk), {"link": lk}),
+                                _p_obj["app_category"],
+                                sec_overrides,
+                            )
                     st.session_state["editor_ver_univ"] = int(st.session_state.get("editor_ver_univ", 0)) + 1
 
-                _main_parent_candidates = [
-                    x for x in _c_items
+                def _move_story_in_sec(idx_in_sec: int, target_idx: int) -> None:
+                    links_now = [sit["link"] for sit in _s_items]
+                    if not (0 <= idx_in_sec < len(links_now)) or not (0 <= target_idx < len(links_now)):
+                        return
+                    moved_lk = links_now.pop(idx_in_sec)
+                    links_now.insert(target_idx, moved_lk)
+                    for pos, s_lk in enumerate(links_now):
+                        order_ranks[s_lk] = pos * 10
+                    st.session_state["editor_ver_univ"] += 1
+
+                _all_main_candidates = [
+                    x for x in filtered_digest_items
                     if not x.get("is_related_child") and x.get("link")
                 ]
                 _parent_label_by_link = {"__STANDALONE__": "Standalone (Main Story)"}
-                for _mc in _main_parent_candidates:
+                for _mc in _all_main_candidates:
                     _mc_lk = str(_mc["link"])
-                    _parent_label_by_link[_mc_lk] = f"{str(_mc.get('title') or '')[:60]} ({_mc.get('source') or ''})"
+                    _parent_label_by_link[_mc_lk] = f"[{_mc['app_category']}] {str(_mc.get('title') or '')[:52]} ({_mc.get('source') or ''})"
 
-                for _i_idx, _c_it in enumerate(_c_items):
+                for _i_idx, _c_it in enumerate(_s_items):
                     _i_lk = _c_it["link"]
                     _i_title = str(_c_it.get("title") or "").strip()
                     _i_src = str(_c_it.get("source") or "").strip()
-                    _prefix = "↳ " if _c_it.get("is_related_child") else ""
-                    _uid_h = abs(hash(_i_lk)) % 100000
+                    _i_lang = str(_c_it.get("language") or "").strip()
+                    _is_child = bool(_c_it.get("is_related_child"))
+                    _prefix = "↳ " if _is_child else ""
+                    _uid_h = _stable_link_uid(_i_lk)
                     _chk_k = f"chk_bulk_c_{_i_idx}_{_uid_h}"
                     _cat_k = f"sel_bulk_cat_{_i_idx}_{_uid_h}"
                     _par_k = f"sel_bulk_par_{_i_idx}_{_uid_h}"
+                    _meta_note = f"{_i_src} · {_i_lang}" + (" · Manual" if _c_it.get("category_source") == "manual" else "")
 
-                    _rc1, _rc2, _rc3 = st.columns([3.0, 1.3, 0.7], vertical_alignment="center")
-                    with _rc1:
-                        st.checkbox(
-                            f"{_prefix}{_i_title} ({_i_src})",
-                            value=(_i_lk not in desel_links),
-                            key=_chk_k,
-                            on_change=_toggle_export_item_cb,
-                            args=(_i_lk, _chk_k),
-                        )
-                    with _rc2:
-                        _cur_idx = STRUCTURED_CATEGORIES.index(_active_cat) if _active_cat in STRUCTURED_CATEGORIES else len(STRUCTURED_CATEGORIES) - 1
-                        st.selectbox(
-                            "Section",
-                            options=STRUCTURED_CATEGORIES,
-                            index=_cur_idx,
-                            key=_cat_k,
-                            label_visibility="collapsed",
-                            on_change=_change_export_cat_cb,
-                            args=(_i_lk, _cat_k),
-                        )
-                    with _rc3:
-                        _p_opts = ["__STANDALONE__"] + [k for k in _parent_label_by_link if k not in ("__STANDALONE__", _i_lk)]
-                        _cur_p_val = str(_c_it.get("parent_link") or "__STANDALONE__")
-                        if _cur_p_val not in _p_opts:
-                            _cur_p_val = "__STANDALONE__"
-                        with st.popover("", icon=":material/link:", help="Link as related news under a main story", width="stretch"):
-                            st.selectbox(
-                                "Group under main story",
-                                options=_p_opts,
-                                index=_p_opts.index(_cur_p_val),
-                                format_func=lambda k: _parent_label_by_link.get(k, k),
-                                key=_par_k,
-                                on_change=_change_export_parent_cb,
-                                args=(_i_lk, _par_k),
+                    with st.container(border=True):
+                        _r1_chk, _r1_top, _r1_up, _r1_dn, _r1_tr = st.columns([4.4, 0.36, 0.36, 0.36, 0.38], vertical_alignment="center")
+                        with _r1_chk:
+                            st.checkbox(
+                                f"{_prefix}{_i_title}",
+                                value=(_i_lk not in desel_links),
+                                key=_chk_k,
+                                on_change=_toggle_export_item_cb,
+                                args=(_i_lk, _chk_k),
                             )
+                            st.caption(_meta_note)
+                        if _r1_top.button("⤒", key=f"mv_top_{_i_idx}_{_uid_h}", disabled=(_i_idx == 0), help="Move to top of section"):
+                            _move_story_in_sec(_i_idx, 0)
+                            st.rerun()
+                        if _r1_up.button("↑", key=f"mv_up_{_i_idx}_{_uid_h}", disabled=(_i_idx == 0), help="Move up"):
+                            _move_story_in_sec(_i_idx, _i_idx - 1)
+                            st.rerun()
+                        if _r1_dn.button("↓", key=f"mv_dn_{_i_idx}_{_uid_h}", disabled=(_i_idx == len(_s_items) - 1), help="Move down"):
+                            _move_story_in_sec(_i_idx, _i_idx + 1)
+                            st.rerun()
+                        _is_tr = _i_lk in trending_links
+                        if _r1_tr.button(
+                            "★" if _is_tr else "☆",
+                            key=f"univ_org_trend_{_i_idx}_{_uid_h}",
+                            help="Pin/unpin in Today's Top Trending News",
+                            type=("primary" if _is_tr else "secondary"),
+                            width="stretch",
+                        ):
+                            if _is_tr:
+                                trending_links.discard(_i_lk)
+                            else:
+                                trending_links.add(_i_lk)
+                            st.rerun()
 
-        selected_export_items = [x for x in filtered_export_items if x.get("link") not in desel_links]
-        counter_slot.markdown(
-            f'<div class="counter-badge" style="margin-bottom:8px;">{_ico("list", 13)} <b>{len(selected_export_items)} / {len(filtered_export_items)}</b> selected</div>',
-            unsafe_allow_html=True,
-        )
+                        _r2_sec, _r2_rel, _r2_edit, _r2_open = st.columns([1.8, 0.65, 0.65, 0.6], vertical_alignment="center")
+                        with _r2_sec:
+                            _cur_idx = STRUCTURED_CATEGORIES.index(_active_sec) if _active_sec in STRUCTURED_CATEGORIES else 4
+                            st.selectbox(
+                                "Category",
+                                options=STRUCTURED_CATEGORIES,
+                                index=_cur_idx,
+                                format_func=lambda c: f"{CATEGORY_ICONS.get(c, '')} {c}" + (" (Exclude)" if c in NON_DIGEST_CATEGORIES else ""),
+                                key=_cat_k,
+                                label_visibility="collapsed",
+                                on_change=_change_export_sec_cb,
+                                args=(_c_it, _cat_k),
+                            )
+                        with _r2_rel:
+                            _rel_pop = st.popover(
+                                "Related",
+                                icon=":material/link:",
+                                help="Link under another main story as More related news",
+                                width="stretch",
+                                key=f"pop_rel_{_i_idx}_{_uid_h}",
+                                on_change="rerun",
+                            )
+                            if _rel_pop.open:
+                                _p_opts = ["__STANDALONE__"] + [k for k in _parent_label_by_link if k not in ("__STANDALONE__", _i_lk)]
+                                _cur_p_val = str(_c_it.get("parent_link") or "__STANDALONE__")
+                                if _cur_p_val not in _p_opts:
+                                    _cur_p_val = "__STANDALONE__"
+                                _rel_pop.selectbox(
+                                    "Group under main story",
+                                    options=_p_opts,
+                                    index=_p_opts.index(_cur_p_val),
+                                    format_func=lambda k: _parent_label_by_link.get(k, k),
+                                    key=_par_k,
+                                    on_change=_change_export_parent_cb,
+                                    args=(_i_lk, _par_k),
+                                )
+                        with _r2_edit:
+                            _ed_pop = st.popover(
+                                "Edit",
+                                icon=":material/edit:",
+                                help="Quick edit headline, source, or summary",
+                                width="stretch",
+                                key=f"pop_edit_{_i_idx}_{_uid_h}",
+                                on_change="rerun",
+                            )
+                            if _ed_pop.open:
+                                _cur_tov = text_overrides.get(_i_lk) or {}
+                                with _ed_pop.form(f"quick_edit_{_uid_h}_{_i_idx}", clear_on_submit=False):
+                                    _qe_title = st.text_input("Headline", value=_cur_tov.get("title") or _i_title)
+                                    _qe_src = st.text_input("Source", value=_cur_tov.get("source") or _i_src)
+                                    _qe_body = st.text_area("Body / Summary", value=_cur_tov.get("body") if _cur_tov.get("body") is not None else (_c_it.get("content") or ""), height=130)
+                                    if st.form_submit_button("Save story edit", type="primary", width="stretch"):
+                                        text_overrides[_i_lk] = {
+                                            "digest_section": DIGEST_TO_DOCX_HEADING.get(_active_sec, "NEPAL-INTERNAL"),
+                                            "title": _qe_title.strip() or _i_title,
+                                            "source": _qe_src.strip() or _i_src,
+                                            "body": _qe_body.strip(),
+                                            "link": _i_lk,
+                                        }
+                                        st.toast("Saved inline edit!", icon=":material/check_circle:")
+                                        st.rerun()
+                        with _r2_open:
+                            if _i_lk:
+                                st.link_button("Source", _i_lk, icon=":material/open_in_new:", width="stretch")
 
-        st.write("")
-        c_csv, c_docx = st.columns(2)
-        with c_csv:
-            selected_link_set = {x.get("link") for x in selected_export_items if x.get("link")}
-            df_csv_out = df_export[df_export["Link"].isin(selected_link_set)] if selected_export_items else df_export.iloc[0:0]
-            csv_bytes = df_csv_out.to_csv(index=False).encode("utf-8-sig")
-            st.download_button(
-                label=f"CSV · {len(selected_export_items):,}",
-                help="Download selected records as CSV",
-                icon=":material/download:",
-                data=csv_bytes,
-                file_name=f"nepal_intelligence_export_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-                mime="text/csv",
-                disabled=(len(selected_export_items) == 0),
-                width="stretch"
+    # Compute selected items & export artifacts cleanly
+    selected_export_items = [x for x in filtered_digest_items if x.get("link") not in desel_links]
+    raw_items_for_docx = _build_docx_articles_from_selection(selected_export_items, merge_related=True, text_overrides=text_overrides)
+    merged_rel_count = max(0, len(selected_export_items) - len(raw_items_for_docx))
+    covered_sel_secs = sum(1 for s in DIGEST_CATEGORIES if any(x["app_category"] == s for x in selected_export_items))
+    rel_note = f" ({len(raw_items_for_docx)} stories + {merged_rel_count} related)" if merged_rel_count else ""
+    counter_slot.markdown(
+        f'<div class="counter-badge">{_ico("list", 13)} <b>{len(selected_export_items)} / {len(filtered_digest_items)}</b> digest items · <b>{covered_sel_secs}/7</b> sections{rel_note}</div>',
+        unsafe_allow_html=True,
+    )
+
+    digest_dt = filter_end_dt if (filter_end_dt and not is_to_current) else datetime.datetime.now(NEPAL_TZ)
+    day_num = digest_dt.day
+    day_suffix = "th" if 11 <= day_num <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(day_num % 10, "th")
+    digest_filename = f"NEPAL DAILY NEWS DIGEST-{day_num}{day_suffix} {digest_dt.strftime('%B  %Y')}.docx"
+
+    pinned_trending_titles = [
+        str(x.get("headline_en") or x.get("title") or "").strip()
+        for x in selected_export_items
+        if x.get("link") in trending_links and not x.get("is_related_child")
+    ]
+
+    if _exp_view == "Preview & Export":
+        if selected_export_items:
+            all_hl_options = [
+                str(a.get("headline_english") or a.get("title") or a.get("text") or "").strip()
+                for a in raw_items_for_docx
+                if str(a.get("headline_english") or a.get("title") or a.get("text") or "").strip()
+            ]
+            default_tr = [h for h in pinned_trending_titles if h in all_hl_options][:6] or all_hl_options[:6]
+            chosen_trending = st.multiselect(
+                "Today's Top Trending News (up to 6 headlines)",
+                options=all_hl_options,
+                default=default_tr,
+                max_selections=6,
+                key="univ_trending_multiselect",
+            )
+            st.session_state["docx_editor_trending"] = chosen_trending
+            st.session_state["docx_last_selected_items"] = selected_export_items
+
+            cur_fp = _compute_digest_fingerprint(selected_export_items, chosen_trending, text_overrides, sec_overrides, digest_dt)
+            preview_source_articles = st.session_state.get("docx_editor_articles")
+            if st.session_state.get("docx_ready_hash_univ") != cur_fp or not preview_source_articles:
+                preview_source_articles = raw_items_for_docx
+
+            _render_digest_preview_and_editor(
+                articles=preview_source_articles,
+                digest_dt=digest_dt,
+                digest_filename=digest_filename,
+                trending_headlines=chosen_trending,
             )
 
-        with c_docx:
-            if selected_export_items:
-                raw_items_for_docx = _build_docx_articles_from_selection(selected_export_items, merge_related=True)
+            # Secondary lightweight formats generated instantly from prepared items without blocking network calls
+            _md_txt, _html_txt = generate_digest_markdown_and_html(
+                articles=preview_source_articles,
+                report_date=digest_dt,
+                trending_headlines=chosen_trending,
+                translate_missing=False,
+            )
+            e_m1, e_m2 = st.columns(2, gap="small")
+            e_m1.download_button(
+                label="Download Printable Brief (.html)",
+                icon=":material/print:",
+                data=_html_txt.encode("utf-8"),
+                file_name=digest_filename.replace(".docx", ".html"),
+                mime="text/html",
+                width="stretch",
+                key="dl_univ_html_brief",
+            )
+            e_m2.download_button(
+                label="Download Markdown Digest (.md)",
+                icon=":material/markdown:",
+                data=_md_txt.encode("utf-8"),
+                file_name=digest_filename.replace(".docx", ".md"),
+                mime="text/markdown",
+                width="stretch",
+                key="dl_univ_md_brief",
+            )
+        else:
+            st.info("Select stories in Organize Digest or Bulk Grid to preview and export.")
 
-                digest_dt = filter_end_dt if (filter_end_dt and not is_to_current) else datetime.datetime.now(NEPAL_TZ)
-                day_num = digest_dt.day
-                day_suffix = "th" if 11 <= day_num <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(day_num % 10, "th")
-                digest_filename = f"NEPAL DAILY NEWS DIGEST-{day_num}{day_suffix} {digest_dt.strftime('%B  %Y')}.docx"
+    st.write("")
+    c_csv, c_docx = st.columns(2, gap="small")
+    with c_csv:
+        rows_csv = [
+            {
+                "Digest Section": it["app_category"],
+                "Stream": it["stream"],
+                "Headline / Text": (f"↳ {it['title']}" if it.get("is_related_child") else it["title"]),
+                "English Translation": it["headline_en"],
+                "Source / Author": it["source"],
+                "Language": it["language"],
+                "Published Date & Time": it["timestamp"],
+                "Link": it["link"],
+                "Content": it["content"],
+            }
+            for it in selected_export_items
+        ]
+        df_csv_out = pd.DataFrame(rows_csv)
+        csv_bytes = df_csv_out.to_csv(index=False).encode("utf-8-sig")
+        st.download_button(
+            label=f"CSV · {len(selected_export_items):,}",
+            help="Download selected digest records as structured CSV",
+            icon=":material/download:",
+            data=csv_bytes,
+            file_name=f"nepal_digest_export_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+            mime="text/csv",
+            disabled=(len(selected_export_items) == 0),
+            width="stretch",
+        )
 
-                univ_hash = hash((tuple(x["link"] for x in selected_export_items), digest_dt.strftime("%Y-%m-%d")))
+    with c_docx:
+        if selected_export_items:
+            chosen_tr_final = st.session_state.get("docx_editor_trending") or pinned_trending_titles[:6] or None
+            univ_hash = _compute_digest_fingerprint(selected_export_items, chosen_tr_final, text_overrides, sec_overrides, digest_dt)
 
-                if st.session_state.get("docx_ready_hash_univ") != univ_hash:
-                    if st.button(f"Word digest · {len(raw_items_for_docx):,}", help=f"Build Word digest ({len(selected_export_items)} selected, related stories merged as links)", icon=":material/description:", key="btn_prep_univ_docx", width="stretch", type="primary"):
-                        with st.spinner(f"Compiling NEPAL DAILY NEWS DIGEST ({digest_dt.strftime('%B %d, %Y')}) with full body text…"):
-                            from executive_docx_exporter import generate_executive_word_digest
-                            from nepal_fetcher import batch_fetch_full_content
-                            enriched_docx_items = batch_fetch_full_content(raw_items_for_docx, max_workers=25)
-                            st.session_state["docx_editor_articles"] = enriched_docx_items
-                            st.session_state["docx_editor_date"] = digest_dt
-                            st.session_state["docx_editor_filename"] = digest_filename
-                            st.session_state["docx_bytes_univ"] = generate_executive_word_digest(
-                                articles=enriched_docx_items,
-                                report_date=digest_dt,
-                                enrich_missing_sections=False,
-                            )
-                            st.session_state["docx_ready_hash_univ"] = univ_hash
-                        st.rerun()
-                else:
-                    d_col1, d_col2 = st.columns(2, gap="small")
-                    d_col1.download_button(
-                        label="Download .docx",
-                        help=digest_filename,
-                        icon=":material/download:",
-                        data=st.session_state["docx_bytes_univ"],
-                        file_name=digest_filename,
-                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        width="stretch",
-                        type="primary"
-                    )
-                    if d_col2.button("Preview & Edit", icon=":material/edit_document:", key="btn_preview_edit_docx", width="stretch"):
-                        _show_digest_editor_dialog()
+            if st.session_state.get("docx_ready_hash_univ") != univ_hash:
+                if st.button(f"Compile Word Digest · {len(raw_items_for_docx):,}", help=f"Build NEPAL DAILY NEWS DIGEST ({len(raw_items_for_docx)} stories + {merged_rel_count} related links)", icon=":material/description:", key="btn_prep_univ_docx", width="stretch", type="primary"):
+                    with st.spinner(f"Compiling NEPAL DAILY NEWS DIGEST ({digest_dt.strftime('%B %d, %Y')})…"):
+                        from nepal_fetcher import batch_fetch_full_content
+                        enriched_docx_items = batch_fetch_full_content(raw_items_for_docx, max_workers=25)
+                        st.session_state["docx_last_selected_items"] = selected_export_items
+                        st.session_state["docx_editor_articles"] = enriched_docx_items
+                        st.session_state["docx_editor_date"] = digest_dt
+                        st.session_state["docx_editor_filename"] = digest_filename
+                        st.session_state["docx_bytes_univ"] = generate_executive_word_digest(
+                            articles=enriched_docx_items,
+                            report_date=digest_dt,
+                            enrich_missing_sections=False,
+                            trending_headlines=chosen_tr_final,
+                            fetch_missing_full_text=False,
+                        )
+                        st.session_state["docx_ready_hash_univ"] = univ_hash
+                    st.rerun()
             else:
-                st.caption(":material/info: Select rows to build the Word digest.")
-    else:
-        render_empty_state("📊", "No export records", "Try adjusting the search keyword or selecting 'All Streams'.")
+                d_col1, d_col2 = st.columns(2, gap="small")
+                d_col1.download_button(
+                    label="Download .docx",
+                    help=digest_filename,
+                    icon=":material/download:",
+                    data=st.session_state["docx_bytes_univ"],
+                    file_name=digest_filename,
+                    mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    width="stretch",
+                    type="primary",
+                )
+                if d_col2.button("Preview & Edit", icon=":material/edit_document:", key="btn_preview_edit_docx", width="stretch"):
+                    _show_digest_editor_dialog()
+        else:
+            st.caption(":material/info: Select rows in the 7 Digest Categories to compile the Word digest.")
 
 
 if selected_nav in ("Social Media", "X"):

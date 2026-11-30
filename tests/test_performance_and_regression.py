@@ -657,9 +657,9 @@ class AppTestEndToEndRegressionTests(unittest.TestCase):
                     self.assertGreater(recorded[-1]["css_bytes"], 1000)
 
             # Verify topic filter on Live Feed + search filter + timeframe switch (Today) work cleanly
-            at.selectbox[0].set_value("🇮🇳 India Section").run()
+            at.selectbox[0].set_value("🇮🇳 India in Nepal").run()
             self.assertEqual(len(at.exception), 0)
-            self.assertIn("India Section", at.session_state["feed_sessions"]["live"]["filter_sig"])
+            self.assertIn("India in Nepal", at.session_state["feed_sessions"]["live"]["filter_sig"])
             at.session_state["committed_search_query"] = "oli"
             at.run()
             self.assertEqual(len(at.exception), 0)
@@ -818,7 +818,7 @@ class AppTestEndToEndRegressionTests(unittest.TestCase):
         self.assertIsNotNone(art)
         self.assertEqual(art["source"], "Annapurna Post")
         self.assertEqual(art["link"], "https://annapurnapost.com/story/511589/")
-        self.assertEqual(art["primary_section"], "Nepal – Economy")
+        self.assertEqual(art["primary_section"], "Economy")
         self.assertIn("Economy & Finance", art["secondary_tags"])
         self.assertNotIn("t.co", art["title"])
         self.assertNotIn("#", art["title"])
@@ -1294,7 +1294,7 @@ class AppTestEndToEndRegressionTests(unittest.TestCase):
         self.assertTrue(b_kw.get("is_x_boost"))
         self.assertEqual(len(b_arts), 1)
         self.assertEqual(b_arts[0]["link"], "https://ekantipur.com/business/2026/11/20/hydropower-deal-594mw.html")
-        self.assertEqual(b_arts[0]["primary_section"], "Nepal – Economy")
+        self.assertEqual(b_arts[0]["primary_section"], "Economy")
         self.assertIn("Economy & Finance", b_arts[0]["secondary_tags"])
 
         # 3) batch_upsert_articles skips existing URLs on is_x_boost=True AND reconciles/upgrades in place on RSS/HTML
@@ -1322,8 +1322,8 @@ class AppTestEndToEndRegressionTests(unittest.TestCase):
             "exact_time": "Nov 20, 11:56 AM NPT",
             "language": "Nepali",
             "portal_category": "National Daily",
-            "primary_section": "Nepal – Economy",
-            "sections": ["Nepal – Economy"],
+            "primary_section": "Economy",
+            "sections": ["Economy"],
             "secondary_tags": ["Economy & Finance", "India"],
             "classification_confidence": 0.92,
         }

@@ -118,16 +118,16 @@ class TestNewsStoreSQLBuilders(unittest.TestCase):
 
     def test_build_category_sql(self):
         # Specific category
-        sql_in = nepal_news_store._build_category_sql("🇮🇳 India Section")
-        self.assertIn("India Section", sql_in)
+        sql_in = nepal_news_store._build_category_sql("🇮🇳 India in Nepal")
+        self.assertIn("India in Nepal", sql_in)
         self.assertIn("primary_section", sql_in)
 
         # All categories (unfiltered)
-        sql_all = nepal_news_store._build_category_sql("🌐 All Categories")
+        sql_all = nepal_news_store._build_category_sql("🌐 All Topics")
         self.assertIsNone(sql_all)
 
-        # Classified only
-        sql_cls = nepal_news_store._build_category_sql("📂 Classified Only")
+        # Classified / Digest categories only
+        sql_cls = nepal_news_store._build_category_sql("📂 Digest Categories (7)")
         self.assertIn("primary_section IN", sql_cls)
 
     def test_npt_ts_formatting(self):
@@ -145,12 +145,12 @@ class TestSummarizerResilience(unittest.TestCase):
 
     def test_malformed_json_resilience(self):
         # Test fallback when JSON response from an LLM is surrounded by Markdown fences or malformed
-        raw_output = "```json\n{\"title\": \"Test News\", \"category\": \"Nepal – Internal\"}\n```"
+        raw_output = "```json\n{\"title\": \"Test News\", \"category\": \"Nepal Internal\"}\n```"
         clean = raw_output.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
         import json
         data = json.loads(clean)
         self.assertEqual(data["title"], "Test News")
-        self.assertEqual(data["category"], "Nepal – Internal")
+        self.assertEqual(data["category"], "Nepal Internal")
 
 
 if __name__ == "__main__":

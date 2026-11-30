@@ -15,29 +15,98 @@ NEPAL_TZ = zoneinfo.ZoneInfo("Asia/Kathmandu")
 DEFAULT_NEPAL_RELEVANCE_THRESHOLD = float(os.getenv("INDIA_MEDIA_RELEVANCE_THRESHOLD", "0.65"))
 BORDERLINE_NEPAL_RELEVANCE_FLOOR = 0.40
 
-STRUCTURED_CATEGORIES: List[str] = [
-    "India Section",
-    "China Section",
-    "Bangladesh Section",
-    "Pakistan Section",
-    "Nepal – Internal",
-    "Nepal – External",
-    "Nepal – Economy",
-    "Nepal – Others",
-    "International News",
+DIGEST_CATEGORIES: List[str] = [
+    "India in Nepal",
+    "China in Nepal",
+    "Bangladesh in Nepal",
+    "Pakistan in Nepal",
+    "Nepal Internal",
+    "Nepal-External",
+    "Economy",
 ]
 
-CATEGORY_ICONS: Dict[str, str] = {
-    "India Section": "🇮🇳",
-    "China Section": "🇨🇳",
-    "Bangladesh Section": "🇧🇩",
-    "Pakistan Section": "🇵🇰",
-    "Nepal – Internal": "🇳🇵",
-    "Nepal – External": "🌐",
-    "Nepal – Economy": "📈",
-    "Nepal – Others": "📌",
-    "International News": "🌍",
+NON_DIGEST_CATEGORIES: List[str] = [
+    "International News",
+    "Uncategorized",
+]
+
+STRUCTURED_CATEGORIES: List[str] = DIGEST_CATEGORIES + NON_DIGEST_CATEGORIES
+
+DIGEST_TO_DOCX_HEADING: Dict[str, str] = {
+    "India in Nepal": "INDIA IN NEPAL",
+    "China in Nepal": "CHINA IN NEPAL",
+    "Bangladesh in Nepal": "BANGLADESH IN NEPAL",
+    "Pakistan in Nepal": "PAKISTAN IN NEPAL",
+    "Nepal Internal": "NEPAL-INTERNAL",
+    "Nepal-External": "NEPAL-EXTERNAL",
+    "Economy": "ECONOMY",
 }
+
+CATEGORY_ICONS: Dict[str, str] = {
+    "India in Nepal": "🇮🇳",
+    "China in Nepal": "🇨🇳",
+    "Bangladesh in Nepal": "🇧🇩",
+    "Pakistan in Nepal": "🇵🇰",
+    "Nepal Internal": "🇳🇵",
+    "Nepal-External": "🌐",
+    "Economy": "📈",
+    "International News": "🌍",
+    "Uncategorized": "⚪",
+}
+
+CATEGORY_ALIASES: Dict[str, str] = {
+    "India Section": "India in Nepal",
+    "India in Nepal": "India in Nepal",
+    "INDIA IN NEPAL": "India in Nepal",
+    "China Section": "China in Nepal",
+    "China in Nepal": "China in Nepal",
+    "CHINA IN NEPAL": "China in Nepal",
+    "Bangladesh Section": "Bangladesh in Nepal",
+    "Bangladesh in Nepal": "Bangladesh in Nepal",
+    "BANGLADESH IN NEPAL": "Bangladesh in Nepal",
+    "Pakistan Section": "Pakistan in Nepal",
+    "Pakistan in Nepal": "Pakistan in Nepal",
+    "PAKISTAN IN NEPAL": "Pakistan in Nepal",
+    "Nepal – Internal": "Nepal Internal",
+    "Nepal - Internal": "Nepal Internal",
+    "Nepal – Internal Politics": "Nepal Internal",
+    "Nepal Internal": "Nepal Internal",
+    "Nepal Internal Politics": "Nepal Internal",
+    "NEPAL-INTERNAL": "Nepal Internal",
+    "NEPAL-INTERNAL POLITICS": "Nepal Internal",
+    "Nepal – External": "Nepal-External",
+    "Nepal - External": "Nepal-External",
+    "Nepal – External Relations (Others)": "Nepal-External",
+    "Nepal External": "Nepal-External",
+    "Nepal-External": "Nepal-External",
+    "NEPAL-EXTERNAL": "Nepal-External",
+    "Nepal – Economy": "Economy",
+    "Nepal - Economy": "Economy",
+    "Economy": "Economy",
+    "ECONOMY": "Economy",
+    "International News": "International News",
+    "International": "International News",
+    "Nepal – Others": "Uncategorized",
+    "Others": "Uncategorized",
+    "General": "Uncategorized",
+    "Uncategorized": "Uncategorized",
+    "Unclassified": "Uncategorized",
+}
+
+_CANONICAL_LOOKUP_CI: Dict[str, str] = {k.strip().lower(): v for k, v in CATEGORY_ALIASES.items()}
+_CANONICAL_LOOKUP_CI.update({c.lower(): c for c in STRUCTURED_CATEGORIES})
+
+
+def canonical_category(cat: Optional[str]) -> str:
+    """Normalizes any legacy or casing variant to the exact 7+2 canonical taxonomy."""
+    raw = str(cat or "").strip()
+    if not raw or raw.lower() in {"none", "null", "unassigned"}:
+        return "Uncategorized"
+    if raw in STRUCTURED_CATEGORIES:
+        return raw
+    if raw in CATEGORY_ALIASES:
+        return CATEGORY_ALIASES[raw]
+    return _CANONICAL_LOOKUP_CI.get(raw.lower(), raw)
 
 CANONICAL_X_CATEGORIES: List[str] = [
     "Government Agencies of Nepal",

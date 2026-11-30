@@ -19,7 +19,15 @@ import threading
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Dict, Any, Optional, Tuple
-from nepal_config import format_exc, TOP_NEPAL_NEWS_PORTALS
+from nepal_config import (
+    CATEGORY_ALIASES,
+    DIGEST_CATEGORIES,
+    NON_DIGEST_CATEGORIES,
+    STRUCTURED_CATEGORIES,
+    TOP_NEPAL_NEWS_PORTALS,
+    canonical_category,
+    format_exc,
+)
 
 
 def _active_portal_names_sql() -> str:
@@ -111,30 +119,10 @@ SEARCH_EXPANSIONS: Dict[str, List[str]] = {
     "election": ["election", "निर्वाचन", "उपनिर्वाचन", "मतदान"],
 }
 
-CATEGORY_ALIASES: Dict[str, str] = {
-    "India in Nepal": "India Section",
-    "China in Nepal": "China Section",
-    "Pakistan in Nepal": "Pakistan Section",
-    "Bangladesh in Nepal": "Bangladesh Section",
-    "Nepal – Internal Politics": "Nepal – Internal",
-    "Nepal – External Relations (Others)": "Nepal – External",
-    "Economy": "Nepal – Economy",
-    "Others": "Nepal – Others",
-}
-
-PREDEFINED_9_CATEGORIES = {
-    "India Section",
-    "China Section",
-    "Pakistan Section",
-    "Bangladesh Section",
-    "Nepal – Internal",
-    "Nepal – External",
-    "Nepal – Economy",
-    "Nepal – Others",
-    "International News",
-}
-CORE_8_CATEGORIES = PREDEFINED_9_CATEGORIES - {"Nepal – Others"}
-UNASSIGNED_CATEGORY_VALUES = ("", "uncategorized", "none", "null", "unassigned")
+PREDEFINED_9_CATEGORIES = set(STRUCTURED_CATEGORIES)
+DIGEST_7_CATEGORIES = set(DIGEST_CATEGORIES)
+CORE_8_CATEGORIES = DIGEST_7_CATEGORIES  # Backward compatibility alias for the 7 digest sections
+UNASSIGNED_CATEGORY_VALUES = ("", "uncategorized", "none", "null", "unassigned", "others", "nepal – others", "general")
 
 
 def expand_search_tokens(query: str) -> List[List[str]]:
@@ -203,38 +191,42 @@ def _build_category_sql(
     """Builds a PostgreSQL WHERE predicate matching filter_items_by_category semantics."""
     if not category_option or category_option.startswith("🌐 All"):
         return None
-    allowed = CORE_8_CATEGORIES if is_social else PREDEFINED_9_CATEGORIES
+    digest_allowed = DIGEST_7_CATEGORIES
     alias_rev: Dict[str, List[str]] = {}
     for old_k, new_v in CATEGORY_ALIASES.items():
-        alias_rev.setdefault(new_v, [new_v]).append(old_k)
+        alias_rev.setdefault(new_v, [new_v])
+        if old_k not in alias_rev[new_v]:
+            alias_rev[new_v].append(old_k)
 
     def _expand_cats(cats) -> List[str]:
         out: List[str] = []
+        seen = set()
         for c in cats:
-            out.extend(alias_rev.get(c, [c]))
+            for item in alias_rev.get(c, [c]):
+                if item not in seen:
+                    seen.add(item)
+                    out.append(item)
         return out
 
-    allowed_sql = ", ".join(esc_sql(c) for c in _expand_cats(sorted(allowed)))
-    if category_option.startswith("📂 Classified"):
+    if category_option.startswith("📂 Classified") or category_option.startswith("📂 Digest"):
+        allowed_sql = ", ".join(esc_sql(c) for c in _expand_cats(sorted(digest_allowed)))
         cond = f"({primary_col} IN ({allowed_sql})"
         if not is_social and sections_col:
-            sec_ors = " OR ".join(f"{sections_col} ILIKE {_esc_like(c)} ESCAPE '\\'" for c in _expand_cats(sorted(PREDEFINED_9_CATEGORIES)))
+            sec_ors = " OR ".join(f"{sections_col} ILIKE {_esc_like(c)} ESCAPE '\\'" for c in _expand_cats(sorted(digest_allowed)))
             cond += f" OR ({sec_ors})"
         return cond + ")"
 
-    if category_option.startswith("⚪ Unclassified"):
+    if category_option.startswith("⚪"):
         unass_sql = ", ".join(esc_sql(u) for u in UNASSIGNED_CATEGORY_VALUES)
-        if is_social:
-            return f"({primary_col} IS NULL OR LOWER(TRIM({primary_col})) IN ({unass_sql}) OR {primary_col} = 'Nepal – Others')"
-        pred_sql = ", ".join(esc_sql(c) for c in _expand_cats(sorted(PREDEFINED_9_CATEGORIES)))
+        pred_sql = ", ".join(esc_sql(c) for c in _expand_cats(sorted(DIGEST_7_CATEGORIES | {"International News"})))
         cond = f"(({primary_col} IS NULL OR LOWER(TRIM({primary_col})) IN ({unass_sql}) OR {primary_col} NOT IN ({pred_sql}))"
         if sections_col:
-            sec_ors = " OR ".join(f"{sections_col} ILIKE {_esc_like(c)} ESCAPE '\\'" for c in _expand_cats(sorted(PREDEFINED_9_CATEGORIES)))
+            sec_ors = " OR ".join(f"{sections_col} ILIKE {_esc_like(c)} ESCAPE '\\'" for c in _expand_cats(sorted(DIGEST_7_CATEGORIES | {"International News"})))
             cond += f" AND NOT ({sec_ors})"
         return cond + ")"
 
     raw_target = category_option.split(" ", 1)[1] if " " in category_option else category_option
-    target = CATEGORY_ALIASES.get(raw_target, raw_target)
+    target = canonical_category(raw_target)
     targets = _expand_cats([target])
     t_sql = ", ".join(esc_sql(t) for t in targets)
     cond = f"({primary_col} IN ({t_sql})"
@@ -753,8 +745,8 @@ def batch_upsert_articles(
             esc_sql(a.get("exact_time", "")),
             esc_sql(a.get("language", "Nepali")),
             esc_sql(a.get("portal_category", "")),
-            esc_sql(a.get("primary_section", "General")),
-            esc_sql(json.dumps(a.get("sections", [a.get("primary_section", "General")]))),
+            esc_sql(canonical_category(a.get("primary_section") or a.get("structured_category") or "Uncategorized")),
+            esc_sql(json.dumps([canonical_category(s) for s in (a.get("sections") or [a.get("primary_section") or "Uncategorized"])])),
             esc_sql(json.dumps(a.get("secondary_tags", []))),
             esc_sql(float(a.get("classification_confidence", 0.85))),
             esc_sql(1 if a.get("low_confidence") else 0),
@@ -825,12 +817,14 @@ def batch_upsert_articles(
                     ELSE articles.portal_category
                 END,
                 primary_section = CASE
+                    WHEN COALESCE(articles.manual_category_locked, FALSE) THEN articles.primary_section
                     WHEN articles.title IS DISTINCT FROM EXCLUDED.title
                          OR LENGTH(COALESCE(EXCLUDED.full_content, '')) > LENGTH(COALESCE(articles.full_content, ''))
                     THEN EXCLUDED.primary_section
                     ELSE articles.primary_section
                 END,
                 sections = CASE
+                    WHEN COALESCE(articles.manual_category_locked, FALSE) THEN articles.sections
                     WHEN articles.title IS DISTINCT FROM EXCLUDED.title
                          OR LENGTH(COALESCE(EXCLUDED.full_content, '')) > LENGTH(COALESCE(articles.full_content, ''))
                     THEN EXCLUDED.sections
@@ -1147,14 +1141,16 @@ def _hydrate_article_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     articles = []
     for d in rows:
         d["published_dt"] = _parse_npt_wallclock_ts(d.get("published_dt"))
+        d["primary_section"] = canonical_category(d.get("primary_section"))
         sec_raw = d.get("sections")
         if isinstance(sec_raw, list):
-            d["sections"] = sec_raw
+            d["sections"] = [canonical_category(s) for s in sec_raw] or [d["primary_section"]]
         else:
             try:
-                d["sections"] = json.loads(sec_raw or "[]")
+                parsed_sec = json.loads(sec_raw or "[]")
+                d["sections"] = [canonical_category(s) for s in parsed_sec] or [d["primary_section"]]
             except Exception:
-                d["sections"] = [d.get("primary_section")]
+                d["sections"] = [d["primary_section"]]
         tags_raw = d.get("secondary_tags")
         if isinstance(tags_raw, list):
             d["secondary_tags"] = tags_raw
@@ -1165,7 +1161,7 @@ def _hydrate_article_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 d["secondary_tags"] = []
         d["low_confidence"] = bool(d.get("low_confidence"))
         d["is_viral"] = bool(d.get("is_viral"))
-        d["structured_category"] = d.get("primary_section")
+        d["structured_category"] = d["primary_section"]
         articles.append(d)
     return articles
 
@@ -1174,28 +1170,34 @@ def _hydrate_indian_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Normalizes published_dt, JSON list fields, and stream metadata for Indian press rows."""
     for d in rows:
         d["published_dt"] = _parse_npt_wallclock_ts(d.get("published_dt"))
-        for col, default_val in (("sections", [d.get("primary_section") or "India Section"]), ("nepal_dimensions", []), ("secondary_tags", [])):
+        d["primary_section"] = canonical_category(d.get("primary_section") or "India in Nepal")
+        for col, default_val in (("sections", [d["primary_section"]]), ("nepal_dimensions", []), ("secondary_tags", [])):
             raw = d.get(col)
             if isinstance(raw, list):
+                if col == "sections":
+                    d[col] = [canonical_category(s) for s in raw] or [d["primary_section"]]
                 continue
             try:
-                d[col] = json.loads(raw or "[]") if raw else list(default_val)
+                parsed_v = json.loads(raw or "[]") if raw else list(default_val)
+                if col == "sections":
+                    parsed_v = [canonical_category(s) for s in parsed_v] or [d["primary_section"]]
+                d[col] = parsed_v
             except Exception:
                 d[col] = list(default_val)
-        if not d.get("structured_category"):
-            d["structured_category"] = d.get("primary_section") or "India Section"
+        d["structured_category"] = d["primary_section"]
         if not d.get("stream"):
             d["stream"] = "Indian Press"
     return rows
 
 
 def _hydrate_x_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Normalizes published_dt, relative timestamps, and platform for social post rows."""
+    """Normalizes published_dt, relative timestamps, category, and platform for social post rows."""
     now_npt = datetime.datetime.now(NEPAL_TZ)
     for p in rows:
         p["published_dt"] = _parse_utc_to_npt_ts(p.get("published_dt"))
         p["is_real_api"] = bool(p.get("is_real_api", True))
         p["verified"] = bool(p.get("verified", True))
+        p["structured_category"] = canonical_category(p.get("structured_category"))
         p["platform"] = str(p.get("platform") or ("facebook" if "facebook.com" in str(p.get("link", "")).lower() else "x")).lower()
         if not p.get("relative_time") and p.get("published_dt"):
             secs = (now_npt - p["published_dt"]).total_seconds()
@@ -1483,8 +1485,8 @@ def batch_upsert_indian_articles(articles: List[Dict[str, Any]]):
             pub_dt_npt = pub_dt.astimezone(NEPAL_TZ) if pub_dt.tzinfo else pub_dt
         else:
             pub_dt_npt = datetime.datetime.now(NEPAL_TZ)
-        prim_sec = a.get("primary_section") or "India Section"
-        secs = a.get("sections") or [prim_sec]
+        prim_sec = canonical_category(a.get("primary_section") or a.get("structured_category") or "India in Nepal")
+        secs = [canonical_category(s) for s in (a.get("sections") or [prim_sec])]
         sec_tags = a.get("secondary_tags") or []
         dims = a.get("nepal_dimensions") or []
         vals = [
@@ -1597,8 +1599,14 @@ def batch_upsert_indian_articles(articles: List[Dict[str, Any]]):
                     THEN EXCLUDED.exact_time
                     ELSE indian_media_articles.exact_time
                 END,
-                primary_section = COALESCE(NULLIF(EXCLUDED.primary_section, ''), indian_media_articles.primary_section),
+                primary_section = CASE
+                    WHEN COALESCE(indian_media_articles.manual_category_locked, FALSE)
+                    THEN indian_media_articles.primary_section
+                    ELSE COALESCE(NULLIF(EXCLUDED.primary_section, ''), indian_media_articles.primary_section)
+                END,
                 sections = CASE
+                    WHEN COALESCE(indian_media_articles.manual_category_locked, FALSE)
+                    THEN indian_media_articles.sections
                     WHEN COALESCE(EXCLUDED.sections, '') NOT IN ('', '[]')
                     THEN EXCLUDED.sections
                     ELSE indian_media_articles.sections
@@ -1733,6 +1741,68 @@ def update_article_link(old_link: str, new_link: str, canonical_id: str = "") ->
         query_supabase("\n".join(stmts))
     except Exception as exc:
         logger.debug(f"Failed to update article link in DB: {exc}")
+
+
+def update_story_category_in_db(
+    stream: str = "",
+    link: str = "",
+    canonical_id: str = "",
+    new_category: str = "Uncategorized",
+) -> bool:
+    """
+    Persists a manual editorial category assignment to Supabase PostgreSQL and locks
+    manual_category_locked = TRUE so subsequent automated scrapes do not overwrite it.
+    """
+    canon_cat = canonical_category(new_category)
+    clean_link = str(link or "").strip()
+    clean_cid = str(canonical_id or "").strip()
+    if not clean_link and not clean_cid:
+        return False
+
+    stream_low = str(stream or "").strip().lower()
+    if "social" in stream_low or stream_low in ("x", "facebook"):
+        targets = ("x_posts",)
+    elif "indian" in stream_low:
+        targets = ("indian_media_articles", "articles")
+    elif "nepali" in stream_low:
+        targets = ("articles", "indian_media_articles")
+    else:
+        targets = ("articles", "indian_media_articles", "x_posts")
+
+    stmts = []
+    for tbl in targets:
+        if tbl == "x_posts":
+            conds = []
+            if clean_cid:
+                conds.append(f"id = {esc_sql(clean_cid)}")
+            if clean_link:
+                conds.append(f"link = {esc_sql(clean_link)}")
+            stmts.append(
+                f"UPDATE x_posts SET structured_category = {esc_sql(canon_cat)}, "
+                f"manual_category_locked = TRUE, updated_at = NOW() "
+                f"WHERE {' OR '.join(conds)};"
+            )
+        else:
+            conds = []
+            if clean_cid:
+                conds.append(f"canonical_id = {esc_sql(clean_cid)}")
+            if clean_link:
+                conds.append(f"link = {esc_sql(clean_link)}")
+                conds.append(f"canonical_url = {esc_sql(clean_link)}")
+            secs_json = json.dumps([canon_cat])
+            stmts.append(
+                f"UPDATE {tbl} SET primary_section = {esc_sql(canon_cat)}, "
+                f"sections = {esc_sql(secs_json)}, "
+                f"classification_confidence = 1.0, low_confidence = FALSE, "
+                f"manual_category_locked = TRUE "
+                f"WHERE {' OR '.join(conds)};"
+            )
+    try:
+        query_supabase("\n".join(stmts))
+        return True
+    except Exception as exc:
+        logger.debug(f"Failed to persist manual category update: {exc}")
+        return False
 
 
 def heal_stored_google_news_links(batch_size: int = 150) -> int:
@@ -3076,7 +3146,7 @@ def save_x_posts(posts: List[Dict[str, Any]], batch_size: int = 250) -> int:
             title = p.get("title") or p.get("text", "")
             text = p.get("text", "")
             headline_en = p.get("headline_english", "")
-            cat = str(p.get("structured_category", "Others"))[:128]
+            cat = canonical_category(str(p.get("structured_category", "Uncategorized")))[:128]
             likes = int(p.get("likes") or 0)
             retweets = int(p.get("retweets") or 0)
             replies = int(p.get("replies") or 0)
@@ -3117,7 +3187,11 @@ def save_x_posts(posts: List[Dict[str, Any]], batch_size: int = 250) -> int:
                 replies = EXCLUDED.replies,
                 impressions = EXCLUDED.impressions,
                 engagement_score = EXCLUDED.engagement_score,
-                structured_category = EXCLUDED.structured_category,
+                structured_category = CASE
+                    WHEN COALESCE(x_posts.manual_category_locked, FALSE)
+                    THEN x_posts.structured_category
+                    ELSE EXCLUDED.structured_category
+                END,
                 sentiment = EXCLUDED.sentiment,
                 is_real_api = (x_posts.is_real_api OR EXCLUDED.is_real_api),
                 platform = EXCLUDED.platform,

@@ -42,17 +42,9 @@ _SOCIAL_HTTP_LOCAL = threading.local()
 _BATCH_CURSOR_LOCK = threading.Lock()
 _CURRENT_ACCOUNT_CURSOR: Optional[int] = None
 
-# Canonical 8 Structured Categories
-CANONICAL_CATEGORIES = [
-    "India in Nepal",
-    "China in Nepal",
-    "Pakistan in Nepal",
-    "Bangladesh in Nepal",
-    "Nepal – Internal Politics",
-    "Nepal – External Relations (Others)",
-    "Economy",
-    "Others"
-]
+from nepal_config import STRUCTURED_CATEGORIES
+
+CANONICAL_CATEGORIES = list(STRUCTURED_CATEGORIES)
 
 # News relevance patterns (Devanagari & English)
 _NEWS_KEYWORDS_DEV = [
@@ -106,17 +98,16 @@ def is_news_post(title: str, text: str) -> Tuple[bool, float, str]:
     """
     Evaluates whether a candidate post represents substantive news, politics, policy,
     or public governance. Strictly filters out personal greetings and commercial ads.
-    Returns (is_news, score, suggested_category).
+    Returns (is_news, score, canonical_category).
     """
     full_text = f"{title or ''} {text or ''}".strip()
     if len(full_text) < 15:
-        return False, 0.0, "Others"
+        return False, 0.0, "Uncategorized"
 
     # 1. Check for pure greetings without policy substance
     for pat in _GREETING_PATTERNS:
         if re.search(pat, full_text, re.IGNORECASE) and len(full_text) < 120:
-            # Short post containing a greeting pattern is considered non-news
-            return False, 0.1, "Others"
+            return False, 0.1, "Uncategorized"
 
     # 2. Score news relevance
     score = 0.0
@@ -137,29 +128,10 @@ def is_news_post(title: str, text: str) -> Tuple[bool, float, str]:
 
     is_news = (score >= 0.50)
 
-    # 3. Categorize into 8 Structured Categories
-    category = "Others"
-    if any(k in full_text for k in ["भारत", "मोदी", "नयाँ दिल्ली", "उत्तराखण्ड", "बिहार", "कालापानी", "लिपुलेक"]) or \
-       any(k in text_lower for k in ["india", "modi", "new delhi", "bihar", "uttarakhand", "kalapani"]):
-        category = "India in Nepal"
-    elif any(k in full_text for k in ["चीन", "बेइजिङ", "सि जिनपिङ", "तातोपानी", "केरुङ", "बीआरआई", "तिब्बत"]) or \
-         any(k in text_lower for k in ["china", "beijing", "xi jinping", "tatopani", "kerung", "bri", "tibet"]):
-        category = "China in Nepal"
-    elif any(k in full_text for k in ["पाकिस्तान", "इस्लामाबाद"]) or "pakistan" in text_lower or "islamabad" in text_lower:
-        category = "Pakistan in Nepal"
-    elif any(k in full_text for k in ["बंगलादेश", "ढाका"]) or "bangladesh" in text_lower or "dhaka" in text_lower:
-        category = "Bangladesh in Nepal"
-    elif any(k in full_text for k in ["अर्थतन्त्र", "बजेट", "राजस्व", "बैंक", "मुद्रास्फीति", "सहकारी", "ऋण", "सेयर", "उद्योग"]) or \
-         any(k in text_lower for k in ["economy", "budget", "revenue", "bank", "inflation", "cooperative", "debt", "stock", "industry"]):
-        category = "Economy"
-    elif any(k in full_text for k in ["अमेरिका", "युरोप", "बेलायत", "जापान", "एमसीसी", "संयुक्त राष्ट्रसंघ"]) or \
-         any(k in text_lower for k in ["usa", "america", "europe", "uk", "japan", "mcc", "united nations", "un"]):
-        category = "Nepal – External Relations (Others)"
-    elif any(k in full_text for k in ["संसद", "सरकार", "मन्त्री", "अदालत", "संविधान", "निर्वाचन", "कांग्रेस", "एमाले", "माओवादी", "रास्वपा", "राप्रपा"]) or \
-         any(k in text_lower for k in ["parliament", "cabinet", "court", "constitution", "election", "congress", "uml", "maoist", "rsp", "rpp"]):
-        category = "Nepal – Internal Politics"
-
-    return is_news, score, category
+    # 3. Classify using the unified editorial classification engine
+    from nepal_fetcher import classify_article_editorial
+    cls_res = classify_article_editorial(title or "", text or "", "", text or "")
+    return is_news, score, cls_res["primary_section"]
 
 
 def _parse_entry_dt(entry: Any, fallback_dt: Optional[datetime.datetime] = None) -> datetime.datetime:
@@ -620,30 +592,30 @@ def backfill_social_feeds_48h(hours: int = 48, max_workers: int = 12) -> Dict[st
 
     # 2. Canonical Topic Syndication Feeds for 48h
     topic_queries = [
-        ("facebook", "site:facebook.com Nepal politics when:2d", "Nepal – Internal Politics"),
-        ("facebook", "site:facebook.com Nepal government when:2d", "Nepal – Internal Politics"),
-        ("facebook", "site:facebook.com Nepal parliament when:2d", "Nepal – Internal Politics"),
+        ("facebook", "site:facebook.com Nepal politics when:2d", "Nepal Internal"),
+        ("facebook", "site:facebook.com Nepal government when:2d", "Nepal Internal"),
+        ("facebook", "site:facebook.com Nepal parliament when:2d", "Nepal Internal"),
         ("facebook", "site:facebook.com Nepal India when:2d", "India in Nepal"),
         ("facebook", "site:facebook.com Nepal China when:2d", "China in Nepal"),
         ("facebook", "site:facebook.com Nepal economy when:2d", "Economy"),
-        ("facebook", "site:facebook.com Nepal constitution court when:2d", "Nepal – Internal Politics"),
-        ("facebook", "site:facebook.com Nepal foreign ministry when:2d", "Nepal – External Relations (Others)"),
-        ("facebook", "site:facebook.com \"नेपाल\" राजनीति when:2d", "Nepal – Internal Politics"),
-        ("facebook", "site:facebook.com \"नेपाल\" सरकार when:2d", "Nepal – Internal Politics"),
-        ("facebook", "site:facebook.com \"नेपाल\" निर्वाचन when:2d", "Nepal – Internal Politics"),
+        ("facebook", "site:facebook.com Nepal constitution court when:2d", "Nepal Internal"),
+        ("facebook", "site:facebook.com Nepal foreign ministry when:2d", "Nepal-External"),
+        ("facebook", "site:facebook.com \"नेपाल\" राजनीति when:2d", "Nepal Internal"),
+        ("facebook", "site:facebook.com \"नेपाल\" सरकार when:2d", "Nepal Internal"),
+        ("facebook", "site:facebook.com \"नेपाल\" निर्वाचन when:2d", "Nepal Internal"),
         ("facebook", "site:facebook.com \"नेपाल\" अर्थतन्त्र when:2d", "Economy"),
-        ("x", "site:x.com Nepal politics when:2d", "Nepal – Internal Politics"),
-        ("x", "site:x.com Nepal government when:2d", "Nepal – Internal Politics"),
-        ("x", "site:x.com Nepal parliament when:2d", "Nepal – Internal Politics"),
+        ("x", "site:x.com Nepal politics when:2d", "Nepal Internal"),
+        ("x", "site:x.com Nepal government when:2d", "Nepal Internal"),
+        ("x", "site:x.com Nepal parliament when:2d", "Nepal Internal"),
         ("x", "site:x.com Nepal India when:2d", "India in Nepal"),
         ("x", "site:x.com Nepal China when:2d", "China in Nepal"),
         ("x", "site:x.com Nepal economy when:2d", "Economy"),
-        ("x", "site:x.com Nepal diplomacy when:2d", "Nepal – External Relations (Others)"),
-        ("x", "site:x.com Nepal constitution supreme court when:2d", "Nepal – Internal Politics"),
-        ("x", "site:x.com \"नेपाल\" राजनीति when:2d", "Nepal – Internal Politics"),
-        ("x", "site:x.com \"नेपाल\" सरकार when:2d", "Nepal – Internal Politics"),
-        ("x", "site:x.com \"नेपाल\" निर्वाचन when:2d", "Nepal – Internal Politics"),
-        ("x", "site:x.com \"नेपाल\" संसद when:2d", "Nepal – Internal Politics"),
+        ("x", "site:x.com Nepal diplomacy when:2d", "Nepal-External"),
+        ("x", "site:x.com Nepal constitution supreme court when:2d", "Nepal Internal"),
+        ("x", "site:x.com \"नेपाल\" राजनीति when:2d", "Nepal Internal"),
+        ("x", "site:x.com \"नेपाल\" सरकार when:2d", "Nepal Internal"),
+        ("x", "site:x.com \"नेपाल\" निर्वाचन when:2d", "Nepal Internal"),
+        ("x", "site:x.com \"नेपाल\" संसद when:2d", "Nepal Internal"),
     ]
 
     def _worker_topic(item: Tuple[str, str, str]) -> List[Dict[str, Any]]:
@@ -699,7 +671,7 @@ def backfill_social_feeds_48h(hours: int = 48, max_workers: int = 12) -> Dict[st
                     "title": clean_title[:90],
                     "text": body_text,
                     "headline_english": clean_title[:90],
-                    "structured_category": cat if cat != "Others" else default_cat,
+                    "structured_category": cat if cat != "Uncategorized" else default_cat,
                     "likes": 0,
                     "retweets": 0,
                     "replies": 0,

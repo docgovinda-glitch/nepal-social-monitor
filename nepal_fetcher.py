@@ -460,39 +460,37 @@ def classify_article_editorial(
     full_content: str = ""
 ) -> Dict[str, Any]:
     """
-    High-precision Editorial Classification Engine for Nepal Media & Intelligence Monitor.
-    Accurately classifies news into 9 structured canonical sections:
-    1. India Section
-    2. China Section
-    3. Bangladesh Section
-    4. Pakistan Section
-    5. Nepal – Internal
-    6. Nepal – External
-    7. Nepal – Economy
-    8. Nepal – Others
-    9. International News
-
-    Supports multi-section canonical associations (e.g. cross-listing bilateral stories
-    in both Country Section and Nepal – External), secondary thematic tags, and confidence scoring.
+    Precision Editorial Classification Engine aligned to the unified 7+2 taxonomy:
+    7 Daily Digest Categories:
+      1. India in Nepal
+      2. China in Nepal
+      3. Bangladesh in Nepal
+      4. Pakistan in Nepal
+      5. Nepal Internal (politics, governance, judiciary, security + major education, health, culture, sports, disasters)
+      6. Nepal-External (Nepal relations with other countries, regional forums, multilateral forums, UN)
+      7. Economy (only Nepal Economy)
+    2 Non-Digest Categories (excluded from Daily News Digest):
+      8. International News (global/foreign news with no substantive Nepal link)
+      9. Uncategorized (low-signal or ambiguous items needing editorial review)
     """
     title_str = (title or "").strip()
     sum_str = (summary or "").strip()
     body_str = (full_content or "").strip()[:1500]
     source_str = (source or "").strip()
+    source_lower = source_str.lower()
 
     title_lower = title_str.lower()
     full_text = f"{title_str} {sum_str} {body_str}".lower()
 
     scores = {
-        "India Section": 0,
-        "China Section": 0,
-        "Bangladesh Section": 0,
-        "Pakistan Section": 0,
-        "Nepal – Internal": 0,
-        "Nepal – External": 0,
-        "Nepal – Economy": 0,
+        "India in Nepal": 0,
+        "China in Nepal": 0,
+        "Bangladesh in Nepal": 0,
+        "Pakistan in Nepal": 0,
+        "Nepal Internal": 0,
+        "Nepal-External": 0,
+        "Economy": 0,
         "International News": 0,
-        "Nepal – Others": 0,
     }
     secondary_tags = set()
 
@@ -517,15 +515,31 @@ def classify_article_editorial(
             secondary_tags.add(tag_name)
         return matched
 
+    is_indian_source = any(
+        k in source_lower
+        for k in [
+            "indian express", "hindu", "tribune", "india today", "ndtv", "livemint",
+            "business standard", "amar ujala", "live hindustan", "jansatta",
+            "prabhat khabar", "the quint", "swarajya", "oneindia", "moneycontrol",
+        ]
+    )
+    is_nepali_portal = any(p["name"].lower() == source_lower for p in TOP_NEPAL_NEWS_PORTALS)
+
     # 1. Bilateral / Nepal Context Detector
     nepal_indicators = [
-        "nepal", "nepali", "nepalese", "kathmandu", "काठमाडौं", "काठमाडौँ", "नेपाल", "नेपाली",
-        "सिंहदरबार", "बालुवाटार", "द्विपक्षीय", "bilateral", "दौत्य", "ओली", "देउवा", "प्रचण्ड"
+        "nepal", "nepali", "nepalese", "kathmandu", "pokhara", "lumbini", "janakpur",
+        "birgunj", "biratnagar", "kalapani", "lipulekh", "limpiyadhura", "susta",
+        "rasuwagadhi", "tatopani", "kerung", "korala", "pancheshwar", "singha durbar",
+        "baluwatar", "nepse", "sebon", "rastra bank", "ciaa", "anfa", "tribhuvan university",
+        "काठमाडौं", "काठमाडौँ", "नेपाल", "नेपाली", "सिंहदरबार", "बालुवाटार", "द्विपक्षीय",
+        "दौत्य", "प्रदेश", "महानगर", "नगरपालिका", "गाउँपालिका", "ओली", "देउवा", "प्रचण्ड", "बालेन",
     ]
-    is_bilateral_nepal = any(k in full_text for k in nepal_indicators)
+    is_bilateral_nepal = any(k in full_text for k in nepal_indicators) or bool(
+        re.search(r"\b(nrb|nea|noc|can|npl|mec)\b", full_text)
+    )
 
     # -------------------------------------------------------------------------
-    # A. BANGLADESH SECTION
+    # A. BANGLADESH IN NEPAL
     # -------------------------------------------------------------------------
     bd_patterns = [
         "बंगलादेश", "बङ्गलादेश", "बंगलादेशी", "बङ्गलादेशी", "बंगलादेश दूतावास", "नेपाल-बंगलादेश",
@@ -536,16 +550,22 @@ def classify_article_editorial(
         "yunus", "tripartite power", "power export to bangladesh", "electricity to bangladesh",
         "rohanpur", "singhabad", "phulbari", "banglabandha", "tarique rahman", "khaleda zia"
     ]
+    bd_bilateral_explicit = [
+        "नेपाल-बंगलादेश", "नेपाल–बंगलादेश", "बंगलादेश दूतावास", "रोहनपुर", "सिंघावाद",
+        "फुलबारी", "बंगलाबन्ध", "नेपाल र बंगलादेश", "nepal-bangladesh", "bangladesh-nepal",
+        "bangladesh embassy", "tripartite power", "power export to bangladesh",
+        "electricity to bangladesh", "rohanpur", "singhabad", "phulbari", "banglabandha",
+    ]
     bd_regex = [
         r'\bdhaka\b',
         r'(?:^|[\s,।!?—\(\)\[\]"\'\/])ढाका(?:$|[\s,।!?—\(\)\[\]"\'\/]|मा|को|ले|सँग|सित|बाट|तिर)',
         r'\b40\s*mw\b'
     ]
-    if evaluate_patterns(bd_patterns, bd_regex, "Bangladesh Section", "Bangladesh"):
+    if evaluate_patterns(bd_patterns, bd_regex, "Bangladesh in Nepal", "Bangladesh"):
         secondary_tags.add("South Asia")
 
     # -------------------------------------------------------------------------
-    # B. PAKISTAN SECTION
+    # B. PAKISTAN IN NEPAL
     # -------------------------------------------------------------------------
     pak_patterns = [
         "पाकिस्तान", "पाकिस्तानी", "इस्लामाबाद", "पाकिस्तानी दूतावास", "नेपाल-पाकिस्तान", "शाहबाज सरिफ",
@@ -556,12 +576,16 @@ def classify_article_editorial(
         "pakistan scholarship", "karachi", "lahore", "rawalpindi", "psl", "pakistan super league",
         "pak army", "general munir", "bilawal bhutto", "cpec"
     ]
+    pak_bilateral_explicit = [
+        "पाकिस्तानी दूतावास", "नेपाल-पाकिस्तान", "नेपाल–पाकिस्तान", "पाकिस्तान छात्रवृत्ति",
+        "pakistan embassy", "nepal-pakistan", "pak-nepal", "pakistan scholarship", "ptap",
+    ]
     pak_regex = [r'\bislamabad\b', r'\bpti\b', r'\brawalpindi\b']
-    if evaluate_patterns(pak_patterns, pak_regex, "Pakistan Section", "Pakistan"):
+    if evaluate_patterns(pak_patterns, pak_regex, "Pakistan in Nepal", "Pakistan"):
         secondary_tags.add("Regional Security")
 
     # -------------------------------------------------------------------------
-    # C. CHINA SECTION
+    # C. CHINA IN NEPAL
     # -------------------------------------------------------------------------
     china_patterns = [
         "चीन", "चिनियाँ", "बेइजिङ", "सि चिनफिङ", "सी चिनफिङ", "बिआरआई", "केरुङ", "तातोपानी",
@@ -576,24 +600,32 @@ def classify_article_editorial(
         "chinese loan", "chinese grant", "exim bank", "shigatse", "humla border", "chinese aid",
         "communist party of china", "pla", "peoples liberation army", "wang yi", "taiwan"
     ]
+    china_bilateral_explicit = [
+        "नेपाल-चीन", "नेपाल–चीन", "चीन-नेपाल", "चिनियाँ दूतावास", "चिनियाँ अनुदान", "चिनियाँ लगानी",
+        "चिनियाँ सहयोग", "चिनियाँ ठेकेदार", "केरुङ", "तातोपानी", "रसुवागढी", "कोरला", "हिल्सा",
+        "किमाथाङ्का", "पोखरा विमानस्थल", "पोखरा अन्तर्राष्ट्रिय विमानस्थल",
+        "sino-nepal", "nepal-china", "china-nepal", "chinese embassy", "kerung", "kyirong",
+        "tatopani", "rasuwagadhi", "korala", "kimathanka", "hilsa", "humla border",
+        "chinese loan", "chinese grant", "chinese aid", "pokhara international airport",
+    ]
     china_regex = [r'\bbri\b', r'\bcpc\b', r'\bpla\b']
-    if evaluate_patterns(china_patterns, china_regex, "China Section", "China"):
+    if evaluate_patterns(china_patterns, china_regex, "China in Nepal", "China"):
         secondary_tags.add("Connectivity & BRI")
 
     # -------------------------------------------------------------------------
-    # D. INDIA SECTION
+    # D. INDIA IN NEPAL
     # -------------------------------------------------------------------------
     india_patterns = [
         "भारत", "भारतीय", "नयाँ दिल्ली", "दिल्ली", "नरेन्द्र मोदी", "मोदी", "जयशंकर", "नेपाल-भारत",
         "भारत-नेपाल", "भारतीय दूतावास", "रक्सौल", "लिपुलेक", "लिम्पियाधुरा", "कालापानी", "सुस्ता",
         "पञ्चेश्वर", "नेपालगन्ज नाका", "विराटनगर भन्सार", "खुला सीमा", "भारतीय सेना", "इपिजी",
         "नाकाबन्दी", "१९५० सन्धि", "१९५० को सन्धि", "सीमा विवाद", "एसएसबी", "विद्युत् निर्यात (भारत)",
-        "अयोध्या", "रामायण सर्किट", "सुनौली", "जोगबनी", "जयनगर", "कुर्था", "हिन्दुत्व", "बलिउड",
+        "अयोध्या", "रामायण सर्किट", "सुनौली", "जोगबनी", "जयनगर", "कुर्था", "लैनचौर",
         "अग्निपथ", "अग्निवीर", "गोर्खा भर्ती", "बिहार", "उत्तर प्रदेश", "उत्तराखण्ड", "पश्चिम बंगाल",
         "सिक्किम", "दार्जिलिङ", "सिलिगुडी", "अमित शाह", "राहुल गान्धी", "भाजपा", "बिजेपी", "लोकसभा",
         "राज्यसभा", "भारतीय सर्वोच्च अदालत",
         "india", "indian", "new delhi", "delhi", "modi", "narendra modi", "jaishankar", "amit shah",
-        "nepal-india", "indo-nepal", "india-nepal", "indian embassy", "lipulekh", "limpiyadhura",
+        "nepal-india", "indo-nepal", "india-nepal", "indian embassy", "lainchaur", "lipulekh", "limpiyadhura",
         "kalapani", "susta", "pancheshwar", "icp birgunj", "cross-border railway", "epg report",
         "1950 treaty", "blockade", "border dispute", "open border", "ssb", "power export to india",
         "electricity to india", "hindutva", "bollywood", "agniveer", "agnipath", "gorkha recruitment",
@@ -601,16 +633,24 @@ def classify_article_editorial(
         "west bengal", "sikkim", "darjeeling", "siliguri", "bjp", "lok sabha", "rajya sabha",
         "rahul gandhi", "isro", "reserve bank of india"
     ]
+    india_bilateral_explicit = [
+        "नेपाल-भारत", "भारत-नेपाल", "भारतीय दूतावास", "लैनचौर", "रक्सौल", "लिपुलेक",
+        "लिम्पियाधुरा", "कालापानी", "सुस्ता", "पञ्चेश्वर", "इपिजी", "१९५० सन्धि", "१९५० को सन्धि",
+        "सुनौली", "जोगबनी", "जयनगर", "कुर्था", "अग्निपथ", "गोर्खा भर्ती",
+        "nepal-india", "indo-nepal", "india-nepal", "indian embassy", "lainchaur", "lipulekh",
+        "limpiyadhura", "kalapani", "susta", "pancheshwar", "epg report", "1950 treaty",
+        "open border", "power export to india", "electricity to india", "gorkha recruitment",
+        "raxaul", "jogbani", "sunauli", "kakarbhitta", "icp birgunj",
+    ]
     india_regex = [r'\bbjp\b', r'\brbi\b', r'\bssb\b', r'\bisro\b', r'\bnda\b']
-    if evaluate_patterns(india_patterns, india_regex, "India Section", "India"):
+    if evaluate_patterns(india_patterns, india_regex, "India in Nepal", "India"):
         secondary_tags.add("Bilateral & Border")
-    # Native boost for Indian Media Press sources
-    if any(k in source_str.lower() for k in ["indian express", "hindu", "tribune", "india today", "ndtv", "livemint", "business standard", "amar ujala", "live hindustan", "jansatta", "prabhat khabar", "the quint", "swarajya", "oneindia", "moneycontrol"]):
-        scores["India Section"] += 2
+    if is_indian_source:
+        scores["India in Nepal"] += 3
         secondary_tags.add("Indian Press")
 
     # -------------------------------------------------------------------------
-    # E. NEPAL – INTERNAL
+    # E. NEPAL INTERNAL (Politics, Governance + Major Education, Health, Culture, Sports)
     # -------------------------------------------------------------------------
     internal_patterns = [
         "सरकार", "राजनीति", "संसद", "संसदीय", "निर्वाचन", "चुनाव", "संविधान", "मन्त्रिपरिषद्",
@@ -625,6 +665,16 @@ def classify_article_editorial(
         "सहकारी ठगी", "सहकारी छानबिन", "सूर्यदर्शन", "सुप्रिम सहकारी", "स्थानीय तह", "नगरपालिका",
         "गाउँपालिका", "मधेश प्रदेश", "तराई-मधेश", "जसपा", "जनमत पार्टी", "सिके राउत", "लोसपा",
         "नागरिक उन्मुक्ति", "रेशम चौधरी", "आन्दोलन", "हड्ताल", "शिक्षक आन्दोलन", "फास्ट ट्र्याक",
+        "प्रहरी", "पक्राउ",
+        # Major events across education, health, culture, sports & domestic society
+        "शिक्षा", "विश्वविद्यालय", "त्रिवि", "त्रिभुवन विश्वविद्यालय", "एसईई", "चिकित्सा शिक्षा",
+        "विद्यालय", "विद्यार्थी", "स्वास्थ्य", "अस्पताल", "डेंगु", "खोप", "स्वास्थ्य बीमा", "चिकित्सक",
+        "खेलकुद", "क्रिकेट", "क्यान", "नेपाल क्रिकेट", "टी-२०", "एनपिएल", "नेपाल प्रिमियर लिग",
+        "रोहित पौडेल", "दीपेन्द्र सिंह ऐरी", "सन्दीप लामिछाने", "पारस खड्का", "फुटबल", "एन्फा",
+        "चलचित्र", "फिल्म", "सिनेमा", "साहित्य", "पुस्तक", "मिस नेपाल", "टेकपाना",
+        "नेपाल टेलिकम", "एनसेल", "सगरमाथा", "हिमाल", "राष्ट्रिय निकुञ्ज", "चितवन निकुञ्ज",
+        "भूकम्प", "बाढी", "पहिरो", "मौसम", "वर्षा", "हिमपात", "शीतलहर", "चाडपर्व", "दशैं",
+        "दसैं", "तिहार", "छठ", "तीज", "ल्होसार", "माघी", "संस्कृति", "सम्पदा", "पशुपतिनाथ", "लुम्बिनी",
         "politics", "political", "parliament", "parliamentary", "cabinet", "election", "constitution",
         "prime minister", "pm oli", "deuba", "prachanda", "ravi lamichhane", "rabi lamichhane",
         "uml", "cpn-uml", "cpn uml", "nepali congress", "maoist centre", "rsp", "supreme court",
@@ -632,17 +682,25 @@ def classify_article_editorial(
         "balen shah", "mayor", "minister", "provincial", "ciaa", "anti-corruption", "singha durbar",
         "singhadurbar", "nepal government", "home ministry", "chief secretary", "civil service",
         "local governance", "municipality", "harka sampang", "cooperative fraud", "nepal police",
-        "bureaucracy", "citizenship bill", "national id", "hello sarkar", "cpn (uml)"
+        "bureaucracy", "citizenship bill", "national id", "hello sarkar", "cpn (uml)",
+        "tribhuvan university", "education ministry", "medical education", "university", "school",
+        "health ministry", "teaching hospital", "bir hospital", "patan hospital", "dengue", "vaccine",
+        "cricket", "can", "cricket association of nepal", "t20", "npl", "nepal premier league",
+        "rohit paudel", "paras khadka", "dipendra singh airee", "sandeep lamichhane", "football",
+        "anfa", "dashrath stadium", "literature", "miss nepal", "nepal telecom", "ncell",
+        "mount everest", "himalayas", "national park", "chitwan", "bardia", "earthquake", "flood",
+        "landslide", "weather forecast", "dashain", "tihar", "chhath", "heritage", "pashupatinath",
     ]
     internal_regex = [
         r'\bgov\b', r'\bgovernment\b', r'\bciaa\b', r'\brsp\b', r'\buml\b', r'\bkmc\b',
-        r'\bpmo\b', r'\bmoha\b', r'\bnc\b', r'\bannfsu\b', r'\byan\b'
+        r'\bpmo\b', r'\bmoha\b', r'\bnc\b', r'\bannfsu\b', r'\byan\b',
+        r'\bcan\b', r'\banfa\b', r'\bnpl\b', r'\bt20\b', r'\btu\b', r'\bneb\b',
     ]
-    if evaluate_patterns(internal_patterns, internal_regex, "Nepal – Internal", "Governance & Politics"):
+    if evaluate_patterns(internal_patterns, internal_regex, "Nepal Internal", "Domestic & Society"):
         secondary_tags.add("Domestic Affairs")
 
     # -------------------------------------------------------------------------
-    # F. NEPAL – EXTERNAL
+    # F. NEPAL-EXTERNAL (Nepal relations with other nations, regional & multilateral forums, UN)
     # -------------------------------------------------------------------------
     external_patterns = [
         "परराष्ट्र", "परराष्ट्रमन्त्री", "परराष्ट्र मन्त्रालय", "राजदूत", "दूतावास", "कूटनीतिक",
@@ -659,22 +717,22 @@ def classify_article_editorial(
         "embassy", "united states", "american", "washington", "mcc", "spp", "usaid", "peace corps",
         "dv lottery", "white house", "trump", "biden", "pentagon", "britain", "british", "gurkha pension",
         "european union", "europe", "france", "germany", "switzerland", "aviation blacklist",
-        "schengen", "united nations", "unicef", "undp", "peacekeeping", "peacekeepers", "world bank",
-        "saarc", "saarc secretariat", "saarc summit", "bimstec", "bimstec summit", "japan",
+        "schengen", "united nations", "unicef", "undp", "unesco", "peacekeeping", "peacekeepers", "world bank",
+        "saarc", "saarc secretariat", "saarc summit", "bimstec", "bimstec summit", "bbin", "japan",
         "jica", "south korea", "korea", "eps", "israel", "bipin joshi", "russia", "russian army",
         "ukraine", "qatar", "uae", "saudi", "malaysia", "foreign employment", "migrant worker",
-        "australia", "canada", "bhutan", "sri lanka", "foreign aid"
+        "australia", "canada", "bhutan", "sri lanka", "foreign aid", "ldc graduation", "cop31",
     ]
     external_regex = [
         r'\busa\b', r'\bu\.s\.\b', r'\beu\b', r'\bmcc\b', r'\bspp\b', r'\busaid\b',
         r'\bsaarc\b', r'\bbimstec\b', r'\bworld bank\b', r'\bimf\b', r'\badb\b', r'\bwto\b',
         r'\bmofa\b', r'\bun\b', r'\bunga\b', r'\bunifil\b'
     ]
-    if evaluate_patterns(external_patterns, external_regex, "Nepal – External", "Foreign Relations"):
+    if evaluate_patterns(external_patterns, external_regex, "Nepal-External", "Foreign Relations"):
         secondary_tags.add("Diplomacy")
 
     # -------------------------------------------------------------------------
-    # G. NEPAL – ECONOMY
+    # G. ECONOMY (STRICT: Only Nepal Economy)
     # -------------------------------------------------------------------------
     economy_patterns = [
         "अर्थतन्त्र", "बजेट", "आर्थिक", "बैंक", "बैंकिङ", "नेपाल राष्ट्र बैंक", "राष्ट्र बैंक",
@@ -702,11 +760,28 @@ def classify_article_editorial(
         r'\bnrb\b', r'\bgdp\b', r'\bnepse\b', r'\bsebon\b', r'\bipo\b', r'\bfdi\b',
         r'\bfncci\b', r'\bcni\b', r'\bforex\b', r'\bvat\b', r'\bnoc\b', r'\bnea\b'
     ]
-    if evaluate_patterns(economy_patterns, economy_regex, "Nepal – Economy", "Economy & Finance"):
+    if evaluate_patterns(economy_patterns, economy_regex, "Economy", "Economy & Finance"):
         secondary_tags.add("Markets & Trade")
 
+    # Foreign/global macro & market news without Nepal economic focus must NOT enter Economy
+    foreign_market_indicators = [
+        "wall street", "nasdaq", "dow jones", "s&p 500", "federal reserve", "sensex", "nifty",
+        "bse ", "nse ", "eurozone", "european central bank", "bank of england", "bank of japan",
+        "reserve bank of india", "rbi governor", "us treasury", "china gdp", "bitcoin",
+    ]
+    nepal_econ_anchors = [
+        "nepal", "नेपाल", "नेप्से", "nepse", "सेबोन", "sebon", "राष्ट्र बैंक", "rastra bank",
+        "nrb", "fncci", "रेमिट्यान्स", "remittance", "kathmandu", "काठमाडौं", "npr", "rs.", "रुपैयाँ",
+    ]
+    if scores["Economy"] > 0 and (
+        (any(k in full_text for k in foreign_market_indicators) and not any(k in full_text for k in nepal_econ_anchors))
+        or (not is_bilateral_nepal and not is_nepali_portal)
+    ):
+        scores["International News"] += scores["Economy"]
+        scores["Economy"] = 0
+
     # -------------------------------------------------------------------------
-    # H. INTERNATIONAL NEWS (Major global events without primary Nepal focus)
+    # H. INTERNATIONAL NEWS (Major global / third-country events without Nepal focus)
     # -------------------------------------------------------------------------
     intl_patterns = [
         "विश्व", "विश्व समाचार", "अन्तर्राष्ट्रिय समाचार", "युक्रेन युद्ध", "रुस-युक्रेन", "गाजा",
@@ -730,40 +805,29 @@ def classify_article_editorial(
         secondary_tags.add("World News")
 
     # -------------------------------------------------------------------------
-    # I. NEPAL – OTHERS (Sports, Culture, Entertainment, Environment, Disasters)
-    # -------------------------------------------------------------------------
-    others_patterns = [
-        "खेलकुद", "क्रिकेट", "क्यान", "नेपाल क्रिकेट", "टी-२०", "एनपिएल", "नेपाल प्रिमियर लिग",
-        "रोहित पौडेल", "दीपेन्द्र सिंह ऐरी", "सन्दीप लामिछाने", "पारस खड्का", "फुटबल", "एन्फा",
-        "चलचित्र", "फिल्म", "सिनेमा", "बक्स अफिस", "अभिनेता", "अभिनेत्री", "नायक", "नायिका",
-        "गीत", "संगीत", "गायक", "गायिका", "साहित्य", "पुस्तक", "मिस नेपाल", "टेकपाना",
-        "सूचना प्रविधि", "नेपाल टेलिकम", "एनसेल", "स्वास्थ्य", "अस्पताल", "डेंगु", "सगरमाथा",
-        "हिमाल", "राष्ट्रिय निकुञ्ज", "चितवन निकुञ्ज", "बाघ", "गैंडा", "भूकम्प", "बाढी",
-        "पहिरो", "मौसम", "वर्षा", "हिमपात", "शीतलहर", "चाडपर्व", "दशैं", "दसैं", "तिहार",
-        "छठ", "तीज", "ल्होसार", "माघी", "संस्कृति", "सम्पदा",
-        "cricket", "can", "cricket association of nepal", "t20", "npl", "nepal premier league",
-        "rohit paudel", "paras khadka", "dipendra singh airee", "sandeep lamichhane", "football",
-        "anfa", "kollywood", "nepali movie", "box office", "actor", "actress", "singer", "concert",
-        "literature", "miss nepal", "techpana", "nepal telecom", "ncell", "mount everest",
-        "himalayas", "national park", "chitwan", "bardia", "earthquake", "flood", "landslide",
-        "weather forecast", "rainfall", "snowfall", "cold wave", "dashain", "tihar", "chhath",
-        "heritage"
-    ]
-    others_regex = [r'\bcan\b', r'\banfa\b', r'\bnpl\b', r'\bt20\b']
-    if evaluate_patterns(others_patterns, others_regex, "Nepal – Others", "Culture & Society"):
-        secondary_tags.add("Sports & Lifestyle")
-
-    # -------------------------------------------------------------------------
     # Editorial Rule Balancing & Confidence Calculation
     # -------------------------------------------------------------------------
+    # Pure third-country domestic stories without Nepal context go to International News
+    explicit_bilat_map = {
+        "Bangladesh in Nepal": bd_bilateral_explicit,
+        "Pakistan in Nepal": pak_bilateral_explicit,
+        "China in Nepal": china_bilateral_explicit,
+        "India in Nepal": india_bilateral_explicit,
+    }
+    for c_sec, exp_terms in explicit_bilat_map.items():
+        if scores[c_sec] > 0 and not is_bilateral_nepal and not is_indian_source:
+            if not any(t in full_text for t in exp_terms):
+                scores["International News"] += scores[c_sec]
+                scores[c_sec] = 0
+
     # If it's a global story without substantive Nepal mentions, promote International News
-    if not is_bilateral_nepal:
-        if (scores["International News"] > 0 or scores["Nepal – External"] > 0) and \
-           scores["India Section"] < 3 and scores["China Section"] < 3 and scores["Bangladesh Section"] < 3 and scores["Pakistan Section"] < 3:
-            scores["International News"] += scores["Nepal – External"] + 2
-            scores["Nepal – External"] = 0
+    if not is_bilateral_nepal and not is_indian_source:
+        max_bilat = max(scores[k] for k in ("India in Nepal", "China in Nepal", "Bangladesh in Nepal", "Pakistan in Nepal"))
+        if (scores["International News"] > 0 or scores["Nepal-External"] > 0) and max_bilat < 3:
+            scores["International News"] += scores["Nepal-External"] + 2
+            scores["Nepal-External"] = 0
     elif scores["International News"] >= 3 and not is_bilateral_nepal:
-        scores["Nepal – External"] = max(0, scores["Nepal – External"] - 3)
+        scores["Nepal-External"] = max(0, scores["Nepal-External"] - 3)
 
     # Determine primary section
     sorted_cats = sorted(scores.items(), key=lambda x: x[1], reverse=True)
@@ -771,45 +835,34 @@ def classify_article_editorial(
     total_score = sum(scores.values())
 
     if top_score == 0:
-        if "indian" in source_str.lower() or "india" in source_str.lower():
-            primary = "India Section"
+        if is_indian_source:
+            primary = "India in Nepal"
             confidence = 0.65
         else:
-            primary = "Nepal – Others"
-            confidence = 0.40
+            primary = "Uncategorized"
+            confidence = 0.35
         low_confidence = True
     else:
         primary = top_cat
-        # Normalised confidence calculation
         ratio = top_score / max(1, total_score)
         confidence = min(0.98, max(0.40, round(ratio * 1.15, 2)))
-        low_confidence = (confidence < 0.60) or (top_score < 3)
+        low_confidence = (confidence < 0.60) or (top_score < 2)
 
     # Multi-section associations (Canonical cross-listing)
     sections = [primary]
 
-    # Bilateral Cross-listing: India/China/BD/Pak stories involving Nepal belong to both
-    if primary in ("India Section", "China Section", "Bangladesh Section", "Pakistan Section"):
-        if is_bilateral_nepal and "Nepal – External" not in sections:
-            sections.append("Nepal – External")
-    elif primary == "Nepal – External":
-        if scores["India Section"] >= 2 and "India Section" not in sections:
-            sections.append("India Section")
-        if scores["China Section"] >= 2 and "China Section" not in sections:
-            sections.append("China Section")
-        if scores["Bangladesh Section"] >= 2 and "Bangladesh Section" not in sections:
-            sections.append("Bangladesh Section")
-        if scores["Pakistan Section"] >= 2 and "Pakistan Section" not in sections:
-            sections.append("Pakistan Section")
+    if primary in ("India in Nepal", "China in Nepal", "Bangladesh in Nepal", "Pakistan in Nepal"):
+        if is_bilateral_nepal and "Nepal-External" not in sections:
+            sections.append("Nepal-External")
+    elif primary == "Nepal-External":
+        for c_sec in ("India in Nepal", "China in Nepal", "Bangladesh in Nepal", "Pakistan in Nepal"):
+            if scores[c_sec] >= 2 and c_sec not in sections:
+                sections.append(c_sec)
 
-    # Economic cross-border trade cross-listing
-    if primary == "Nepal – Economy":
-        if scores["India Section"] >= 2 and "India Section" not in sections:
-            sections.append("India Section")
-        if scores["China Section"] >= 2 and "China Section" not in sections:
-            sections.append("China Section")
-        if scores["Bangladesh Section"] >= 2 and "Bangladesh Section" not in sections:
-            sections.append("Bangladesh Section")
+    if primary == "Economy":
+        for c_sec in ("India in Nepal", "China in Nepal", "Bangladesh in Nepal"):
+            if scores[c_sec] >= 2 and c_sec not in sections:
+                sections.append(c_sec)
 
     return {
         "primary_section": primary,
@@ -2755,8 +2808,8 @@ def _build_indian_article_record(
     rel_eval: Dict[str, Any],
 ) -> Dict[str, Any]:
     cls_res = classify_article_editorial(raw_title, summary_text, src["name"], summary_text)
-    if "India Section" not in cls_res["sections"]:
-        cls_res["sections"].insert(0, "India Section")
+    if "India in Nepal" not in cls_res["sections"]:
+        cls_res["sections"].insert(0, "India in Nepal")
     clean_link = normalize_canonical_url(link_url) or link_url
     return {
         "canonical_id": generate_canonical_id(src["name"], clean_link, raw_title),

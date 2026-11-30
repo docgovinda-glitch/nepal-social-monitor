@@ -44,7 +44,7 @@ REFERENCE_NEWS_SECTIONS = [
     "CHINA IN NEPAL",
     "PAKISTAN IN NEPAL",
     "BANGLADESH IN NEPAL",
-    "NEPAL-INTERNAL POLITICS",
+    "NEPAL-INTERNAL",
     "NEPAL-EXTERNAL",
     "ECONOMY",
 ]
@@ -120,96 +120,91 @@ def format_editorial_source(raw_source: str, link: str = "") -> str:
     return src or "Nepal Media"
 
 
+def resolve_digest_category(article: Dict[str, Any]) -> Tuple[Optional[str], str]:
+    """
+    Deterministic 3-tier resolver mapping an article into the unified 7 Digest Categories
+    (returns `(canonical_category_or_None, provenance)`):
+      Tier 1: Explicit manual override (`digest_section` / `digest_section_override`)
+      Tier 2: Canonical normalized app classification (`primary_section` / `structured_category`)
+              Note: `International News` and `Uncategorized` are excluded from Daily Digest -> (None, "non_digest")
+      Tier 3: Weighted editorial classification fallback (`classify_article_editorial`) when unassigned/ambiguous
+    """
+    from nepal_config import (
+        DIGEST_CATEGORIES,
+        DIGEST_TO_DOCX_HEADING,
+        NON_DIGEST_CATEGORIES,
+        canonical_category,
+    )
+
+    _docx_to_app = {v.upper(): k for k, v in DIGEST_TO_DOCX_HEADING.items()}
+    _docx_to_app["NEPAL-INTERNAL POLITICS"] = "Nepal Internal"
+
+    # Tier 1: Explicit user override (either app name or uppercase DOCX heading)
+    explicit_raw = str(article.get("digest_section_override") or article.get("digest_section") or "").strip()
+    if explicit_raw:
+        if explicit_raw.upper() in _docx_to_app:
+            return _docx_to_app[explicit_raw.upper()], "manual"
+        canon_exp = canonical_category(explicit_raw)
+        if canon_exp in DIGEST_CATEGORIES:
+            return canon_exp, "manual"
+        if canon_exp in NON_DIGEST_CATEGORIES:
+            return None, "manual_excluded"
+
+    # Tier 2: Existing app classification (deterministic 1-to-1 bridge)
+    raw_app = str(
+        article.get("primary_section")
+        or article.get("structured_category")
+        or article.get("category")
+        or ""
+    ).strip()
+    if raw_app:
+        canon_app = canonical_category(raw_app)
+        if canon_app in DIGEST_CATEGORIES:
+            # Respect non-low-confidence app classification cleanly without keyword hijacking
+            if not article.get("low_confidence"):
+                return canon_app, "app_category"
+        elif canon_app in NON_DIGEST_CATEGORIES:
+            return None, "non_digest"
+
+    # Tier 3: Weighted fallback via unified classify_article_editorial
+    from nepal_fetcher import classify_article_editorial
+    cls_res = classify_article_editorial(
+        title=str(article.get("headline_english") or article.get("title") or article.get("text") or ""),
+        summary=str(article.get("summary") or ""),
+        source=str(article.get("source") or article.get("author_name") or article.get("stream") or ""),
+        full_content=str(article.get("full_content") or ""),
+    )
+    fallback_cat = canonical_category(cls_res.get("primary_section"))
+    if fallback_cat in DIGEST_CATEGORIES:
+        return fallback_cat, "weighted_fallback"
+
+    # If raw_app had a low-confidence digest tag, still honor it cleanly over dropping
+    if raw_app and canonical_category(raw_app) in DIGEST_CATEGORIES:
+        return canonical_category(raw_app), "app_category_low_conf"
+
+    return None, "non_digest"
+
+
 def classify_article_to_reference_section(article: Dict[str, Any]) -> str:
     """
-    Maps an article to one of the 7 ordered digest news sections:
-      1. INDIA IN NEPAL
-      2. CHINA IN NEPAL
-      3. PAKISTAN IN NEPAL
-      4. BANGLADESH IN NEPAL
-      5. NEPAL-INTERNAL POLITICS
-      6. NEPAL-EXTERNAL
-      7. ECONOMY
+    Maps an article to one of the 7 ordered uppercase DOCX section headings:
+      INDIA IN NEPAL, CHINA IN NEPAL, PAKISTAN IN NEPAL, BANGLADESH IN NEPAL,
+      NEPAL-INTERNAL, NEPAL-EXTERNAL, ECONOMY
+    (Falls back to NEPAL-INTERNAL if an article is unmapped and passed explicitly to DOCX generation.)
     """
-    explicit_sec = (article.get("digest_section") or "").strip().upper()
-    if explicit_sec in {
-        "INDIA IN NEPAL",
-        "CHINA IN NEPAL",
-        "PAKISTAN IN NEPAL",
-        "BANGLADESH IN NEPAL",
-        "NEPAL-INTERNAL POLITICS",
-        "NEPAL-EXTERNAL",
-        "ECONOMY",
-    }:
+    from nepal_config import DIGEST_TO_DOCX_HEADING
+
+    # Preserve legacy explicit DOCX header input if caller passed directly
+    explicit_sec = str(article.get("digest_section") or "").strip().upper()
+    if explicit_sec == "NEPAL-INTERNAL POLITICS":
+        return "NEPAL-INTERNAL"
+    if explicit_sec in REFERENCE_NEWS_SECTIONS:
         return explicit_sec
 
-    raw_cat = (article.get("structured_category") or article.get("category") or article.get("primary_section") or "").strip().lower()
-    stream = (article.get("stream") or "").strip().lower()
-    title = (article.get("headline_english") or article.get("title") or article.get("text") or "").strip().lower()
-    summary = (article.get("summary") or article.get("full_content") or "").strip().lower()[:600]
-    combined = f"{title} {summary}"
-
-    # 1. BANGLADESH IN NEPAL
-    if "bangladesh" in raw_cat or any(k in combined for k in ["bangladesh", "dhaka", "yunus"]):
-        return "BANGLADESH IN NEPAL"
-
-    # 2. PAKISTAN IN NEPAL
-    if "pakistan" in raw_cat or any(k in combined for k in ["pakistan", "pakistani", "islamabad", "lahore", "karachi"]):
-        return "PAKISTAN IN NEPAL"
-
-    # 3. CHINA IN NEPAL
-    if "china" in raw_cat or any(k in combined for k in ["china", "chinese", "beijing", "xizang", "tibet", "bri "]):
-        return "CHINA IN NEPAL"
-
-    # 4. INDIA IN NEPAL (Indian Press stream or explicit India/Indian bilateral stories)
-    has_india_kw = any(
-        k in combined
-        for k in [
-            "india", "indian", "new delhi", "misri", "modi", "jaishankar",
-            "lainchaur", "indo-nepal", "nepal-india", "bharatiya", "uttar pradesh", "bihar",
-        ]
-    )
-    if stream == "indian press" or ("india" in raw_cat and has_india_kw) or any(
-        k in title for k in ["india", "indian", "new delhi", "misri", "modi", "jaishankar", "indo-nepal", "nepal-india"]
-    ):
-        return "INDIA IN NEPAL"
-
-    # 5. ECONOMY
-    if (
-        "economy" in raw_cat
-        or "economic" in raw_cat
-        or any(
-            k in combined
-            for k in [
-                "economy", "economic", "sebon", "nepse", "stock market", "capital market",
-                "oil corporation", "noc ", "petroleum", "hydropower", "megawatt", "mw ",
-                "rastra bank", "nrb", "banking", "monetary", "fiscal", "budget", "revenue",
-                "tax", "export", "import", "trade deficit", "remittance", "inflation",
-                "investment", "industrial", "chamber of commerce", "fncci", "cni",
-                "data centre", "erp system", "gold price", "interest rate", "loan",
-            ]
-        )
-    ):
-        return "ECONOMY"
-
-    # 6. NEPAL-EXTERNAL
-    if (
-        "external" in raw_cat
-        or "international" in raw_cat
-        or any(
-            k in combined
-            for k in [
-                "ambassador", "embassy", "foreign policy", "diplomat", "diplomatic",
-                "bilateral", "united nations", "israel", "washington", "cop31", "bimstec", "saarc",
-                "european union", "middle east", "gulf", "uae", "qatar", "malaysia",
-                "foreign minister", "ministry of foreign affairs", "mofa", "envoy",
-            ]
-        )
-    ):
-        return "NEPAL-EXTERNAL"
-
-    # 7. Default to NEPAL-INTERNAL POLITICS
-    return "NEPAL-INTERNAL POLITICS"
+    canon_cat, _ = resolve_digest_category(article)
+    if canon_cat and canon_cat in DIGEST_TO_DOCX_HEADING:
+        return DIGEST_TO_DOCX_HEADING[canon_cat]
+    return "NEPAL-INTERNAL"
 
 
 def _title_tokens(title: str) -> set:
@@ -574,7 +569,7 @@ _DOCX_BYLINE_TIME_RE = re.compile(
 )
 
 
-def _clean_article_paragraphs(raw_body: str, fallback_title: str, max_paragraphs: int = 6) -> List[str]:
+def _clean_article_paragraphs(raw_body: str, fallback_title: str, max_paragraphs: int = 40) -> List[str]:
     """Splits and filters article body text, stripping author bios, cross-links, promos, hashtags, and breadcrumbs."""
     txt = html.unescape(raw_body or "").strip()
     if not txt:
@@ -618,37 +613,40 @@ def _clean_article_paragraphs(raw_body: str, fallback_title: str, max_paragraphs
     return cleaned
 
 
-def _prepare_article_for_digest(art: Dict[str, Any]) -> Dict[str, Any]:
+def _prepare_article_for_digest(art: Dict[str, Any], translate_missing: bool = True) -> Dict[str, Any]:
     """Ensures every exported article has a clean English headline and concise, clutter-free English paragraphs."""
     lang_raw = (art.get("language") or "").strip().lower()
     stream_raw = (art.get("stream") or "").strip().lower()
     lang_code = "hi" if (lang_raw == "hindi" or "indian" in stream_raw) else "ne"
 
     raw_title = html.unescape(art.get("headline_english") or art.get("title") or art.get("text") or "").strip()
-    if not raw_title or _has_devanagari(raw_title):
+    if translate_missing and (not raw_title or _has_devanagari(raw_title)):
         raw_title = _translate_ne_to_en(art.get("title") or art.get("text") or "", source_lang=lang_code)
     raw_title = re.sub(r"^[A-Za-z]+\s*:{2,}\s*", "", raw_title).strip()
     raw_title = normalize_english_proper_nouns(clean_journalistic_text(raw_title))
 
     raw_body = html.unescape(art.get("full_content") or art.get("summary") or art.get("text") or "").strip()
-    pre_cleaned = _clean_article_paragraphs(raw_body, raw_title, max_paragraphs=6)
+    pre_cleaned = _clean_article_paragraphs(raw_body, raw_title, max_paragraphs=40)
 
-    if any(_has_devanagari(p) for p in pre_cleaned):
+    if translate_missing and any(_has_devanagari(p) for p in pre_cleaned):
         joined_body = "\n\n".join(pre_cleaned)
         translated_body = _translate_ne_to_en(joined_body, source_lang=lang_code)
-        paras = _clean_article_paragraphs(translated_body, raw_title, max_paragraphs=6)
+        paras = _clean_article_paragraphs(translated_body, raw_title, max_paragraphs=40)
     else:
         paras = pre_cleaned
 
-    paras = [normalize_english_proper_nouns(p) for p in paras if p and not _has_devanagari(p)]
-    if not paras:
-        fallback_sum = normalize_english_proper_nouns(
-            _translate_ne_to_en((art.get("summary") or "").strip(), source_lang=lang_code)
-        )
-        if fallback_sum and not _has_devanagari(fallback_sum):
-            paras = [fallback_sum]
-        elif raw_title and not _has_devanagari(raw_title):
-            paras = [raw_title]
+    if translate_missing:
+        paras = [normalize_english_proper_nouns(p) for p in paras if p and not _has_devanagari(p)]
+        if not paras:
+            fallback_sum = normalize_english_proper_nouns(
+                _translate_ne_to_en((art.get("summary") or "").strip(), source_lang=lang_code)
+            )
+            if fallback_sum and not _has_devanagari(fallback_sum):
+                paras = [fallback_sum]
+            elif raw_title and not _has_devanagari(raw_title):
+                paras = [raw_title]
+    else:
+        paras = [normalize_english_proper_nouns(p) for p in paras if p] or ([raw_title] if raw_title else [])
 
     link = (art.get("link") or "").strip()
     source_label = format_editorial_source(art.get("source") or art.get("author_name") or "", link)
@@ -668,6 +666,8 @@ def generate_executive_word_digest(
     output_path: Optional[str] = None,
     report_date: Optional[datetime.datetime] = None,
     enrich_missing_sections: bool = False,
+    trending_headlines: Optional[List[str]] = None,
+    fetch_missing_full_text: bool = True,
 ) -> bytes:
     """
     Generates an Executive Word Document (.docx) using the master reference template
@@ -781,18 +781,19 @@ def generate_executive_word_digest(
         grouped_clusters[sec] = deduplicate_and_cluster_articles(grouped_raw[sec])
 
     # Fetch complete full text for ALL stories in the digest so every item covers the full text of the news
-    all_stories_to_enrich = []
-    for sec in REFERENCE_NEWS_SECTIONS:
-        for st_item in grouped_clusters[sec]:
-            if (st_item.get("link") or "").startswith("http"):
-                all_stories_to_enrich.append(st_item)
+    if fetch_missing_full_text:
+        all_stories_to_enrich = []
+        for sec in REFERENCE_NEWS_SECTIONS:
+            for st_item in grouped_clusters[sec]:
+                if (st_item.get("link") or "").startswith("http"):
+                    all_stories_to_enrich.append(st_item)
 
-    if all_stories_to_enrich:
-        try:
-            from nepal_fetcher import batch_fetch_full_content
-            batch_fetch_full_content(all_stories_to_enrich, max_workers=25)
-        except Exception:
-            pass
+        if all_stories_to_enrich:
+            try:
+                from nepal_fetcher import batch_fetch_full_content
+                batch_fetch_full_content(all_stories_to_enrich, max_workers=25)
+            except Exception:
+                pass
 
     # Prepare & translate (where needed) in parallel while preserving exact item order
     prepared_by_section: Dict[str, List[Dict[str, Any]]] = {sec: [] for sec in REFERENCE_NEWS_SECTIONS}
@@ -858,13 +859,7 @@ def generate_executive_word_digest(
 
             # 4) Body paragraphs (13pt Regular, left=720, justified) separated by empty spacer paragraphs
             for para_text in paragraphs:
-                is_subhead = (
-                    len(para_text) < 85
-                    and not para_text.endswith(".")
-                    and not para_text.endswith('"')
-                    and not para_text.endswith("'")
-                )
-                _append_p(_make_body_p(para_text, bold=is_subhead))
+                _append_p(_make_body_p(para_text, bold=False))
                 _append_p(_make_empty_spacer_p(left_indent=720, justify=True))
 
             # 5) Clickable Article URL Hyperlink
@@ -880,33 +875,37 @@ def generate_executive_word_digest(
                 _append_p(_make_empty_spacer_p(left_indent=720, justify=True))
 
     # 5. Final Section: 'Today’s Top Trending News' (matching P1339-P1350)
-    if trending_candidates:
+    if trending_candidates or trending_headlines:
         _append_p(_make_section_heading_p(TRENDING_SECTION_TITLE, use_left_indent=True))
         _append_p(_make_empty_spacer_p(left_indent=720, justify=True, red_shaded=True))
 
-        # Select representative top trending stories across active digest sections
-        top_trending: List[str] = []
-        section_quotas = [
-            ("INDIA IN NEPAL", 2),
-            ("CHINA IN NEPAL", 1),
-            ("PAKISTAN IN NEPAL", 1),
-            ("BANGLADESH IN NEPAL", 1),
-            ("NEPAL-INTERNAL POLITICS", 5),
-            ("NEPAL-EXTERNAL", 1),
-            ("ECONOMY", 1),
-        ]
-        for sec_name, quota in section_quotas:
-            for st_item in prepared_by_section.get(sec_name, [])[:quota]:
-                hl = st_item.get("headline", "")
-                if hl and hl not in top_trending:
+        if trending_headlines:
+            top_trending = [str(h).strip() for h in trending_headlines if str(h).strip()][:8]
+        else:
+            # Select representative top trending stories across active digest sections (6 items matching reference)
+            top_trending = []
+            section_quotas = [
+                ("INDIA IN NEPAL", 2),
+                ("CHINA IN NEPAL", 1),
+                ("PAKISTAN IN NEPAL", 1),
+                ("BANGLADESH IN NEPAL", 1),
+                ("NEPAL-INTERNAL", 3),
+                ("NEPAL-EXTERNAL", 1),
+                ("ECONOMY", 1),
+            ]
+            for sec_name, quota in section_quotas:
+                for st_item in prepared_by_section.get(sec_name, [])[:quota]:
+                    hl = st_item.get("headline", "")
+                    if hl and hl not in top_trending:
+                        top_trending.append(hl)
+            for hl in trending_candidates:
+                if len(top_trending) >= 6:
+                    break
+                if hl not in top_trending:
                     top_trending.append(hl)
-        for hl in trending_candidates:
-            if len(top_trending) >= 10:
-                break
-            if hl not in top_trending:
-                top_trending.append(hl)
+            top_trending = top_trending[:6]
 
-        for tr_headline in top_trending[:10]:
+        for tr_headline in top_trending:
             _append_p(_make_trending_item_p(tr_headline))
 
         # Trailing spacer paragraphs matching P1351-P1356
@@ -922,3 +921,93 @@ def generate_executive_word_digest(
             f.write(doc_bytes)
 
     return doc_bytes
+
+
+def generate_digest_markdown_and_html(
+    articles: List[Dict[str, Any]],
+    report_date: Optional[datetime.datetime] = None,
+    trending_headlines: Optional[List[str]] = None,
+    translate_missing: bool = False,
+) -> Tuple[str, str]:
+    """
+    Generates synchronized Markdown (.md) and printable HTML (.html) versions of the
+    NEPAL DAILY NEWS DIGEST using the same section classification, clean text
+    preparation, related links, and Today's Top Trending News structure.
+    """
+    if report_date is None:
+        report_date = datetime.datetime.now(NEPAL_TZ)
+    date_label = f"{report_date.strftime('%B')} {report_date.day}, {report_date.year}"
+
+    by_sec: Dict[str, List[Dict[str, Any]]] = {s: [] for s in REFERENCE_NEWS_SECTIONS}
+    auto_tr: List[str] = []
+    for art in articles:
+        sec = classify_article_to_reference_section(art)
+        prep = _prepare_article_for_digest(art, translate_missing=translate_missing)
+        by_sec.setdefault(sec, []).append(prep)
+        hl = str(prep.get("headline") or "").strip()
+        if hl and hl not in auto_tr:
+            auto_tr.append(hl)
+
+    tr_list = [str(h).strip() for h in (trending_headlines or auto_tr[:6]) if str(h).strip()][:6]
+
+    md_lines = [f"# NEPAL DAILY NEWS DIGEST", f"**{date_label}**", ""]
+    html_parts = [
+        "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>",
+        f"<title>NEPAL DAILY NEWS DIGEST — {html.escape(date_label)}</title>",
+        "<style>body{font-family:'Times New Roman',Georgia,serif;max-width:860px;margin:32px auto;padding:0 24px;color:#111;line-height:1.55;}"
+        "h1{text-align:center;font-size:26px;margin-bottom:4px;}h2.date{text-align:center;font-size:19px;margin-top:0;padding-bottom:10px;border-bottom:2px solid #D3081B;}"
+        ".sec{background:#F0F2F3;color:#D3081B;font-weight:700;padding:5px 10px;margin:22px 0 12px;font-size:15px;}"
+        ".hl{font-weight:700;font-style:italic;margin-bottom:2px;}.src{margin-left:18px;margin-bottom:8px;}"
+        ".para{margin:8px 0 8px 18px;text-align:justify;}.url{margin:6px 0 6px 18px;word-break:break-all;}"
+        "@media print{body{margin:12mm;}}</style></head><body>",
+        "<h1>NEPAL DAILY NEWS DIGEST</h1>",
+        f"<h2 class='date'>{html.escape(date_label)}</h2>",
+    ]
+
+    for sec in REFERENCE_NEWS_SECTIONS:
+        stories = by_sec.get(sec) or []
+        if not stories:
+            continue
+        md_lines.extend([f"## {sec}", ""])
+        html_parts.append(f"<div class='sec'>{html.escape(sec)}</div>")
+        for st_item in stories:
+            hl = str(st_item.get("headline") or "").strip()
+            src = str(st_item.get("source") or "").strip()
+            lnk = str(st_item.get("link") or "").strip()
+            rels = st_item.get("related_links") or []
+            paras = st_item.get("paragraphs") or []
+
+            md_lines.append(f"- ***{hl}***  ")
+            if src:
+                md_lines.append(f"  ({src})")
+            md_lines.append("")
+            html_parts.append(f"<div class='hl'>• {html.escape(hl)}</div>")
+            if src:
+                html_parts.append(f"<div class='src'>({html.escape(src)})</div>")
+
+            for p in paras:
+                md_lines.extend([p, ""])
+                html_parts.append(f"<p class='para'>{html.escape(p)}</p>")
+
+            if lnk:
+                md_lines.extend([lnk, ""])
+                esc_l = html.escape(lnk, quote=True)
+                html_parts.append(f"<div class='url'><a href='{esc_l}'>{html.escape(lnk)}</a></div>")
+            if rels:
+                md_lines.append("More related news:")
+                html_parts.append("<div class='para'>More related news:</div>")
+                for ru in rels:
+                    md_lines.append(f"- {ru}")
+                    esc_r = html.escape(ru, quote=True)
+                    html_parts.append(f"<div class='url'><a href='{esc_r}'>{html.escape(ru)}</a></div>")
+                md_lines.append("")
+
+    if tr_list:
+        md_lines.extend([f"## {TRENDING_SECTION_TITLE}", ""])
+        html_parts.append(f"<div class='sec'>{html.escape(TRENDING_SECTION_TITLE)}</div>")
+        for h in tr_list:
+            md_lines.append(f"- {h}")
+            html_parts.append(f"<div class='src'>• {html.escape(h)}</div>")
+
+    html_parts.append("</body></html>")
+    return "\n".join(md_lines), "\n".join(html_parts)
