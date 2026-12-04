@@ -1193,12 +1193,8 @@ def render_headline_card(item: Dict[str, Any], is_indian: bool = False, sent_tit
     if is_indian:
         pct = int(round(float(item.get("nepal_relevance_score", 0.75)) * 100))
         reason = html.escape(str(item.get("relevance_reason", "Substantive Nepal connection")), quote=True)
-        if item.get("relevance_status") == "borderline_review":
-            chips += f'<span class="hl-chip hl-chip--warn" title="Borderline · Nepal relevance {pct}% · {reason}">{_HL_ALERT_SVG}{pct}%</span>'
-        else:
+        if item.get("relevance_status") != "borderline_review":
             chips += f'<span class="hl-chip" title="Nepal relevance {pct}% · {reason}">{pct}%</span>'
-    elif item.get("low_confidence"):
-        chips += f'<span class="hl-chip hl-chip--warn" title="Needs review: classification confidence below 0.60">{_HL_ALERT_SVG}</span>'
     if sent_title:
         chips += f'<span class="hl-chip hl-chip--ok" title="{html.escape(sent_title, quote=True)}">{_HL_CHECK_SVG}</span>'
     else:
@@ -4015,13 +4011,42 @@ _RAIL_TOGGLE_JS = """
   try {
     var d2 = window.parent.document;
     function setAnalysisTip() {
-      var ab = d2.querySelector('.st-key-app_nav_seg button:nth-of-type(5)');
-      if (ab) {
-        if (ab.title !== 'Service coming soon') ab.title = 'Service coming soon';
-        ab.querySelectorAll('*').forEach(function(el) {
-          if (el.title !== 'Service coming soon') el.title = 'Service coming soon';
-        });
-      }
+      var btns = d2.querySelectorAll('.st-key-app_nav_seg button');
+      btns.forEach(function(ab) {
+        if ((ab.textContent || '').indexOf('Analysis') !== -1) {
+          if (ab.getAttribute('data-nm-soon') !== '1') {
+            ab.setAttribute('data-nm-soon', '1');
+            ab.title = 'Service coming soon';
+            ab.querySelectorAll('*').forEach(function(el) { el.title = 'Service coming soon'; });
+            function showSoonTip() {
+              var tip = d2.getElementById('nm-soon-tip');
+              if (!tip) {
+                tip = d2.createElement('div');
+                tip.id = 'nm-soon-tip';
+                tip.textContent = 'Service coming soon';
+                tip.style.cssText = 'position:fixed;z-index:999999;background:#1D1D1F;color:#fff;font-size:12px;font-weight:600;padding:6px 11px;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,0.2);pointer-events:none;white-space:nowrap;transition:opacity .12s ease;';
+                d2.body.appendChild(tip);
+              }
+              var r = ab.getBoundingClientRect();
+              tip.style.left = (r.right + 10) + 'px';
+              tip.style.top = (r.top + r.height / 2 - 14) + 'px';
+              tip.style.opacity = '1';
+              clearTimeout(tip._t);
+            }
+            function hideSoonTip() {
+              var tip = d2.getElementById('nm-soon-tip');
+              if (tip) tip.style.opacity = '0';
+            }
+            ab.addEventListener('mouseenter', showSoonTip);
+            ab.addEventListener('mouseleave', hideSoonTip);
+            ab.addEventListener('click', function() {
+              showSoonTip();
+              var tip = d2.getElementById('nm-soon-tip');
+              if (tip) tip._t = setTimeout(hideSoonTip, 2200);
+            });
+          }
+        }
+      });
     }
     setAnalysisTip();
     new MutationObserver(setAnalysisTip).observe(d2.body, { childList: true, subtree: true });

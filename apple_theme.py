@@ -3566,19 +3566,11 @@ APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _RAIL_CSS)
 _RAIL_ICONS_CSS = """
 /* ===== Rail icons: one consistent set (2px stroke, 26px), darker idle colour, filled when active ===== */
 
+.conf-review-badge, .hl-chip--warn { display: none !important; }
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(1):not(#z) [data-testid="stIconMaterial"],
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(2):not(#z) [data-testid="stIconMaterial"],
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(3):not(#z) [data-testid="stIconMaterial"],
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(4):not(#z) [data-testid="stIconMaterial"],
-.conf-review-badge { display: none !important; }
-.st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(5):not(#z) { opacity: 0.45 !important; cursor: not-allowed !important; position: relative !important; overflow: visible !important; }
-.st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(5):not(#z):hover::after {
-  content: "Service coming soon";
-  position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
-  background: #1D1D1F; color: #FFFFFF; font-size: 0.72rem; font-weight: 600;
-  padding: 5px 10px; border-radius: 8px; white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16); pointer-events: none; z-index: 9999;
-}
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(5):not(#z) [data-testid="stIconMaterial"],
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(6):not(#z) [data-testid="stIconMaterial"],
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(7):not(#z) [data-testid="stIconMaterial"],
@@ -3587,6 +3579,7 @@ _RAIL_ICONS_CSS = """
   display: inline-block !important; font-size: 0 !important; width: 20px !important; min-width: 20px !important; max-width: none !important; height: 20px !important; flex: 0 0 auto !important; background: currentColor !important;
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; -webkit-mask-size: contain; mask-size: contain;
 }
+.st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(5):not(#z) { opacity: 0.45 !important; cursor: not-allowed !important; }
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(1):not(#z) [data-testid="stIconMaterial"] { -webkit-mask-image: url("data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 4h11a1 1 0 0 1 1 1v15H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1z%22/%3E%3Cpath d=%22M17 9h3v9a2 2 0 0 1-2 2%22/%3E%3Cpath d=%22M8 8h6M8 12h6M8 16h3%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M5 4h11a1 1 0 0 1 1 1v15H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1z%22/%3E%3Cpath d=%22M17 9h3v9a2 2 0 0 1-2 2%22/%3E%3Cpath d=%22M8 8h6M8 12h6M8 16h3%22/%3E%3C/svg%3E"); }
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button[aria-checked="true"]:nth-of-type(1):not(#z) [data-testid="stIconMaterial"] { -webkit-mask-image: url("data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cdefs%3E%3Cmask id=%22m%22%3E%3Crect width=%2224%22 height=%2224%22 fill=%22white%22/%3E%3Cpath d=%22M8 8h6M8 12h6M8 16h3%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22/%3E%3C/mask%3E%3C/defs%3E%3Cpath d=%22M4.5 3.5h12a1.5 1.5 0 0 1 1.5 1.5v15.5H6.5a3 3 0 0 1-3-3V4.5a1 1 0 0 1 1-1z%22 fill=%22black%22 stroke=%22none%22 mask=%22url%28%23m%29%22/%3E%3Cpath d=%22M18 9h2a1 1 0 0 1 1 1v8a2.5 2.5 0 0 1-2.5 2.5%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 fill=%22none%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cdefs%3E%3Cmask id=%22m%22%3E%3Crect width=%2224%22 height=%2224%22 fill=%22white%22/%3E%3Cpath d=%22M8 8h6M8 12h6M8 16h3%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22/%3E%3C/mask%3E%3C/defs%3E%3Cpath d=%22M4.5 3.5h12a1.5 1.5 0 0 1 1.5 1.5v15.5H6.5a3 3 0 0 1-3-3V4.5a1 1 0 0 1 1-1z%22 fill=%22black%22 stroke=%22none%22 mask=%22url%28%23m%29%22/%3E%3Cpath d=%22M18 9h2a1 1 0 0 1 1 1v8a2.5 2.5 0 0 1-2.5 2.5%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 fill=%22none%22/%3E%3C/svg%3E"); }
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(2):not(#z) [data-testid="stIconMaterial"] { -webkit-mask-image: url("data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M2.5 19 9 8l4 7 2.5-4 6 8z%22/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M2.5 19 9 8l4 7 2.5-4 6 8z%22/%3E%3C/svg%3E"); }
