@@ -1259,10 +1259,7 @@ def render_apple_article_card(item: Dict[str, Any], is_indian: bool = False, sho
         source_tag = f'<span class="indian-portal-tag">{logo_html}<span>🇮🇳 {source_name}</span></span>'
         pct = int(round(float(item.get("nepal_relevance_score", 0.75)) * 100))
         reason = html.escape(str(item.get("relevance_reason", "Substantive Nepal connection")))
-        if item.get("relevance_status") == "borderline_review":
-            review_flag = f'<span class="conf-review-badge" title="Nepal relevance {pct}% · {reason}">⚠ {pct}%</span>'
-        else:
-            review_flag = f'<span class="pill pill--success" title="Nepal relevance · {reason}">{pct}%</span>'
+        review_flag = ""
     else:
         accent = category_slug(cat)
         logo_html = get_source_logo_html(raw_source, link=raw_link, is_indian=False, extra_class="hl-av--tag")
