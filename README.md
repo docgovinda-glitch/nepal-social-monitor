@@ -1,7 +1,7 @@
 # 🇳🇵 Nepal Media & Geo-Political Trends Monitor
 
 A real-time monitoring and classification tool designed to track:
-1. **Top 34 Leading Nepali and English Online News Portals** (with 8-category structured classification).
+1. **Top 35 Leading Nepali and English Online News Portals** (with 8-category structured classification).
 2. **Nepal in Indian Media** (Dedicated monitoring of how top Indian newspapers and digital portals report on Nepal).
 3. **Date & Timestamp Filter** (Select any exact date and time in Nepal Standard Time to view articles published from that point up to now).
 4. **Live Social Media Monitor** for **X (formerly Twitter)** and **Facebook** in **Nepal** (see [Social Monitoring Engineering Runbook](docs/SOCIAL_MONITORING_RUNBOOK.md)).
@@ -57,8 +57,8 @@ Every article published across Nepal's online news portals is automatically clas
 
 ---
 
-## 📰 Top 34 Monitored Nepali Media Portals
-- **Nepali (22):** eKantipur, Setopati, Annapurna Post, Naya Patrika, NepalKhabar, Gorkhapatra, News of Nepal, Nepal Aaja, Nepal News, OnlineKhabar, Ratopati, Nagarik News, Nepal Press, Baahrakhari, Himal Press, Deshsanchar, Shilapatra, Nepal Live, Image Khabar, Khabarhub, TechPana, ArthaSarokar.
+## 📰 Top 35 Monitored Nepali Media Portals
+- **Nepali (23):** eKantipur, Setopati, Annapurna Post, Naya Patrika, NepalKhabar, Gorkhapatra, News of Nepal, Nepal Aaja, Nepal News, OnlineKhabar, Ratopati, Nagarik News, Nepal Press, Baahrakhari, Himal Press, Deshsanchar, Shilapatra, Nepal Live, Image Khabar, Khabarhub, TechPana, ArthaSarokar, Kathmandu Pati.
 - **English (11):** The Kathmandu Post, The Himalayan Times, MyRepublica, The Annapurna Express, Setopati (EN), Rising Nepal, NepalKhabar (EN), Nepal News (EN), OnlineKhabar (EN), Ratopati (EN), Khabarhub (EN).
 
 ---

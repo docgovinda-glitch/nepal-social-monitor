@@ -180,6 +180,61 @@ def _get_current_user() -> Dict[str, Any]:
     return {"id": 0, "username": "admin", "display_name": "Administrator", "role": "admin", "status": "approved"}
 
 
+def _render_native_share_button(text: str, title: str = "", uid: str = "share") -> None:
+    """Renders a native Web Share button (falls back to clipboard copy on unsupported browsers)."""
+    payload_json = json.dumps((text or "").strip())
+    title_json = json.dumps((title or "").strip())
+    btn_id = f"nm_share_{re.sub(r'[^a-zA-Z0-9_]', '', uid)}"
+    components.html(
+        f"""
+        <div style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;">
+          <button id="{btn_id}" type="button" style="
+            width:100%;height:38px;border:none;border-radius:10px;
+            background:#0066CC;color:#FFFFFF;font-size:13.5px;font-weight:600;
+            cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;
+            transition:opacity .15s ease;
+          ">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
+              <polyline points="16 6 12 2 8 6"/>
+              <line x1="12" y1="2" x2="12" y2="15"/>
+            </svg>
+            <span id="{btn_id}_lbl">Share</span>
+          </button>
+        </div>
+        <script>
+        (function(){{
+          var btn = document.getElementById({json.dumps(btn_id)});
+          var lbl = document.getElementById({json.dumps(btn_id + "_lbl")});
+          var txt = {payload_json};
+          var ttl = {title_json};
+          if (!btn) return;
+          btn.addEventListener('click', async function(){{
+            try {{
+              var nav = (window.parent && window.parent.navigator && window.parent.navigator.share)
+                ? window.parent.navigator : navigator;
+              if (nav && nav.share) {{
+                await nav.share({{ title: ttl || undefined, text: txt }});
+                return;
+              }}
+            }} catch (e) {{
+              if (e && e.name === 'AbortError') return;
+            }}
+            try {{
+              await ((window.parent && window.parent.navigator && window.parent.navigator.clipboard)
+                ? window.parent.navigator.clipboard.writeText(txt)
+                : navigator.clipboard.writeText(txt));
+              if (lbl) lbl.textContent = 'Copied — paste anywhere';
+              setTimeout(function(){{ if (lbl) lbl.textContent = 'Share'; }}, 2000);
+            }} catch (err) {{}}
+          }});
+        }})();
+        </script>
+        """,
+        height=44,
+    )
+
+
 def _get_current_user_greenapi_config() -> Optional[Dict[str, Any]]:
     """Loads the logged-in user's assigned Green API config (cached in session_state)."""
     u = _get_current_user()
@@ -1731,9 +1786,22 @@ def _render_read_send_fragment(
     btn_icon = ":material/check:" if is_sent else ":material/send:"
     btn_help = f"Already sent to {dest_name}" if is_sent else f"Send to {dest_name}: latest saved translation (v{ver}) to {dest_name}"
 
+    from whatsapp_greenapi import is_sending_active
+    from nepal_summarizer import format_reader_copy_payload
+    _wa_direct_txt = format_reader_copy_payload(
+        headline=saved_headline,
+        full_body=saved_body,
+        source_url=ft_src,
+        whatsapp_bold=True,
+    )
+    _user_wa_cfg = _get_current_user_greenapi_config()
+    if not is_sending_active(session_approved=True, config=_user_wa_cfg):
+        _render_native_share_button(_wa_direct_txt, title=saved_headline, uid=f"rd_{item_uid}")
+        return
+
     _tg = targets if (targets and len(targets) > 1) else [{"name": dest_name, "id": selected_gid}]
     _multi = len(_tg) > 1
-    _bcols = st.columns(len(_tg), gap="small") if _multi else [st.container()]
+    _bcols = st.columns([1] * len(_tg) + [0.85], gap="small")
     _clicked = None
     for _i, _t in enumerate(_tg):
         _short = " ".join(_t["name"].split()[:2]) if _multi else btn_label
@@ -1750,6 +1818,8 @@ def _render_read_send_fragment(
                 width="stretch",
             ):
                 _clicked = _i
+    with _bcols[-1]:
+        _render_native_share_button(_wa_direct_txt, title=saved_headline, uid=f"rd_{item_uid}")
     if _clicked is None and st.session_state.get("pending_read_send") == cache_id:
         _clicked = st.session_state.pop("pending_read_dest", 0)
     st.session_state.pop("pending_read_send", None)
@@ -2334,9 +2404,15 @@ def _render_share_send_fragment(
     btn_icon = ":material/check:" if is_sent else ":material/send:"
     btn_help = f"Already sent to {dest_name}" if is_sent else f"Send to {dest_name}: latest saved draft (v{ver}) to {dest_name}"
 
+    from whatsapp_greenapi import is_sending_active
+    _user_wa_cfg = _get_current_user_greenapi_config()
+    if not is_sending_active(session_approved=True, config=_user_wa_cfg):
+        _render_native_share_button(saved_formatted, title="Share News Brief", uid=f"sh_{item_uid}")
+        return
+
     _tg = targets if (targets and len(targets) > 1) else [{"name": dest_name, "id": selected_gid}]
     _multi = len(_tg) > 1
-    _bcols = st.columns(len(_tg), gap="small") if _multi else [st.container()]
+    _bcols = st.columns([1] * len(_tg) + [0.85], gap="small")
     _clicked = None
     for _i, _t in enumerate(_tg):
         _short = " ".join(_t["name"].split()[:2]) if _multi else btn_label
@@ -2353,6 +2429,8 @@ def _render_share_send_fragment(
                 width="stretch",
             ):
                 _clicked = _i
+    with _bcols[-1]:
+        _render_native_share_button(saved_formatted, title="Share News Brief", uid=f"sh_{item_uid}")
     if _clicked is None and st.session_state.get("pending_share_send") == cache_id:
         _clicked = st.session_state.pop("pending_share_dest", 0)
     st.session_state.pop("pending_share_send", None)
@@ -2864,10 +2942,10 @@ def render_feed_item_with_actions(
         with cols[ci]:
             if st.button(
                 "",
-                icon=":material/share:",
+                icon=":material/link:",
                 type="primary",
                 key=f"btn_gen_{item_uid}",
-                help="Share to WhatsApp: English brief to review, copy or send",
+                help="Share brief: review, copy, or send",
                 width="stretch",
             ):
                 st.session_state["active_modal"] = {
@@ -3106,10 +3184,17 @@ def _build_card_wrapper_html(
             f'aria-label="Open original source" title="Open original publisher article">'
             f'<svg width="16" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>'
         )
+    _SHARE_LINK_SVG = (
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>'
+        '<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'
+        '</svg>'
+    )
     btns.append(
         f'<button type="button" class="feed-btn feed-btn--wa" data-action="share" data-uid="{html.escape(item_uid, quote=True)}" '
-        f'aria-label="Share to WhatsApp" title="Share to WhatsApp: English brief to review, copy or send">'
-        f'{_WA_SVG}</button>'
+        f'aria-label="Share brief" title="Share brief: review, copy, or send">'
+        f'{_SHARE_LINK_SVG}</button>'
     )
     return (
         f'<div class="feed-card-wrap" data-uid="{html.escape(item_uid, quote=True)}">'
@@ -3700,7 +3785,8 @@ NAV_ITEMS = [
     ("Nepali Media", "📰"),
     ("Indian Press", "🇮🇳"),
     ("Social Media", "💬"),
-    ("Analytics & Export", "📈"),
+    ("Analysis", "📊"),
+    ("Export", "📤"),
     ("System Health", "🩺"),
     ("Settings", "⚙️"),
     ("Log out", "🚪"),
@@ -3719,6 +3805,8 @@ def _resolve_nav_from_query_param() -> str:
         return "Live Feed"
     if param_nav in ("x", "twitter", "social", "social media"):
         return "Social Media"
+    if param_nav in ("analytics & export", "export"):
+        return "Export"
     for n, _ in NAV_ITEMS:
         if n.lower() == param_nav or (param_nav == "x" and n == "X") or (param_nav in ("live", "feed", "unified", "combined") and "Live" in n):
             return n
@@ -3870,7 +3958,8 @@ _WS_TAB_META = {
     "Indian Press": (":material/public:", "Outlets"),
     "Social Media": (":material/forum:", "Social"),
     "X": (":material/forum:", "Social"),
-    "Analytics & Export": (":material/ios_share:", "Export"),
+    "Analysis": (":material/insights:", "Analysis"),
+    "Export": (":material/ios_share:", "Export"),
     "System Health": (":material/monitor_heart:", "Health"),
     "Settings": (":material/settings:", "Settings"),
     "Log out": (":material/logout:", "Log out"),
@@ -3884,6 +3973,13 @@ def _ws_seg_label(name: str) -> str:
 
 def _on_ws_seg_change() -> None:
     chosen = st.session_state.get("app_nav_seg") or "Live Feed"
+    if chosen == "Analysis":
+        prev = st.session_state.get("app_nav_section") or "Live Feed"
+        if prev == "Analysis":
+            prev = "Live Feed"
+        st.session_state["app_nav_seg"] = prev
+        st.session_state["_analysis_coming_soon_toast"] = True
+        return
     if chosen == "Log out":
         st.session_state["app_nav_section"] = "Live Feed"
         st.session_state["app_nav_seg"] = "Live Feed"
@@ -3892,6 +3988,9 @@ def _on_ws_seg_change() -> None:
         return
     _select_workspace(chosen)
 
+
+if st.session_state.pop("_analysis_coming_soon_toast", False):
+    st.toast("Analysis service coming soon.", icon=":material/upcoming:")
 
 st.session_state["app_nav_seg"] = selected_nav
 
@@ -4063,7 +4162,8 @@ def _render_brand_sync() -> None:
             "Indian Press": f"{_n_in} outlets",
             "Social Media": f"{_n_x:,} voices",
             "X": f"{_n_x:,} voices",
-            "Analytics & Export": f"{_n_np + _n_in + _n_x:,} sources",
+            "Analysis": "Coming soon",
+            "Export": f"{_n_np + _n_in + _n_x:,} sources",
             "System Health": f"{_n_np + _n_in} portals",
         }
         _src_txt = _src_labels.get(selected_nav, "")
@@ -4089,7 +4189,8 @@ def _render_brand_sync() -> None:
         "Indian Press": "Indian Outlets",
         "Social Media": "Social Media",
         "X": "Social Media",
-        "Analytics & Export": "Analytics & Export",
+        "Analysis": "Analysis",
+        "Export": "Export",
         "System Health": "System Health",
     }
     _ws_counts_map = {
@@ -6036,31 +6137,22 @@ def render_export_analytics_section() -> None:
     desel_links = st.session_state.setdefault("deselected_links_univ", set())
     trending_links = st.session_state.setdefault("export_trending_links", set())
 
-    # Top compact summary + global Select All / Clear All across the 7 Digest Categories
-    _bar_l, _bar_sel, _bar_clr = st.columns([3.5, 0.9, 0.9], vertical_alignment="center")
-    counter_slot = _bar_l.empty()
-    if _bar_sel.button("Select All (7)", icon=":material/check_box:", key="btn_univ_sel_all", width="stretch"):
-        desel_links.difference_update(x.get("link") for x in filtered_digest_items if x.get("link"))
-        st.session_state["editor_ver_univ"] += 1
-        st.rerun()
-    if _bar_clr.button("Clear All", icon=":material/check_box_outline_blank:", key="btn_univ_clr_all", width="stretch"):
-        desel_links.update(x.get("link") for x in filtered_digest_items if x.get("link"))
-        st.session_state["editor_ver_univ"] += 1
-        st.rerun()
-
-    st.session_state.setdefault("univ_export_view", "Organize Digest")
-    _exp_view = st.segmented_control(
-        "Workspace",
-        options=["Organize Digest", "Bulk Grid", "Analytics", "Preview & Export"],
-        format_func=lambda v: {
-            "Organize Digest": ":material/folder_managed: Organize Digest",
-            "Bulk Grid": ":material/table_rows: Bulk Grid",
-            "Analytics": ":material/bar_chart: Analytics",
-            "Preview & Export": ":material/edit_document: Preview & Export",
-        }.get(v, v),
-        key="univ_export_view",
-        label_visibility="collapsed",
-    ) or "Organize Digest"
+    # Row 2: Workspace tabs (left) + compact Export & Counter bar (right)
+    _v_col, _exp_col = st.columns([2.2, 2.8], vertical_alignment="center")
+    with _v_col:
+        st.session_state.setdefault("univ_export_view", "Organize Digest")
+        _exp_view = st.segmented_control(
+            "Workspace",
+            options=["Organize Digest", "Bulk Grid", "Preview & Export"],
+            format_func=lambda v: {
+                "Organize Digest": ":material/folder_managed: Organize",
+                "Bulk Grid": ":material/table_rows: Bulk Grid",
+                "Preview & Export": ":material/edit_document: Preview",
+            }.get(v, v),
+            key="univ_export_view",
+            label_visibility="collapsed",
+        ) or "Organize Digest"
+    export_top_slot = _exp_col.container()
 
     import pandas as pd
 
@@ -6163,52 +6255,138 @@ def render_export_analytics_section() -> None:
                 if _it.get("link"):
                     _sec_stats.setdefault(_it["app_category"], []).append(_it)
 
+            _ALL_SECS_KEY = "__ALL_SEVEN__"
+            _sec_options = [_ALL_SECS_KEY] + list(DIGEST_CATEGORIES)
             _non_empty_secs = [s for s in DIGEST_CATEGORIES if _sec_stats.get(s)]
-            _cur_active_sec = canonical_category(st.session_state.get("univ_active_cat"))
-            if _cur_active_sec not in DIGEST_CATEGORIES:
-                _cur_active_sec = _non_empty_secs[0] if _non_empty_secs else DIGEST_CATEGORIES[0]
-                st.session_state["univ_active_cat"] = _cur_active_sec
+            _raw_active_sec = st.session_state.get("univ_active_cat")
+            if _raw_active_sec == _ALL_SECS_KEY:
+                _cur_active_sec = _ALL_SECS_KEY
+            else:
+                _cur_active_sec = canonical_category(_raw_active_sec)
+                if _cur_active_sec not in DIGEST_CATEGORIES:
+                    _cur_active_sec = _non_empty_secs[0] if _non_empty_secs else DIGEST_CATEGORIES[0]
+                    st.session_state["univ_active_cat"] = _cur_active_sec
 
             def _sec_fmt(s_name: str) -> str:
+                if s_name == _ALL_SECS_KEY:
+                    s_itms = [x for s in DIGEST_CATEGORIES for x in _sec_stats.get(s, [])]
+                    s_sel = sum(1 for x in s_itms if x["link"] not in desel_links)
+                    return f"📋 All Seven Sections ({s_sel}/{len(s_itms)})"
                 s_itms = _sec_stats.get(s_name, [])
                 s_sel = sum(1 for x in s_itms if x["link"] not in desel_links)
                 ico = CATEGORY_ICONS.get(s_name, "")
                 return f"{ico} {s_name} ({s_sel}/{len(s_itms)})"
 
-            _sel_col, _b_col1, _b_col2, _grp_col = st.columns([2.5, 0.9, 0.85, 0.95], vertical_alignment="center")
+            # Row 3: Section Dropdown + Search + Curation Actions popover
+            _sel_col, _q_col, _act_col = st.columns([2.1, 1.8, 0.9], vertical_alignment="center")
             _active_sec = _sel_col.selectbox(
                 "Digest Category to organize",
-                options=DIGEST_CATEGORIES,
-                index=DIGEST_CATEGORIES.index(_cur_active_sec),
+                options=_sec_options,
+                index=_sec_options.index(_cur_active_sec),
                 format_func=_sec_fmt,
                 key="univ_active_cat",
                 label_visibility="collapsed",
             )
-            _s_items = _sec_stats.get(_active_sec, [])
+            if _active_sec == _ALL_SECS_KEY:
+                _s_items = [x for s in DIGEST_CATEGORIES for x in _sec_stats.get(s, [])]
+            else:
+                _s_items = _sec_stats.get(_active_sec, [])
             _s_links = [x["link"] for x in _s_items]
-            if _b_col1.button("Select Section", icon=":material/check_box:", key="btn_org_cat_sel_all", width="stretch", disabled=(not _s_links)):
-                desel_links.difference_update(_s_links)
-                st.session_state["editor_ver_univ"] += 1
-                st.rerun()
-            if _b_col2.button("Clear Section", icon=":material/check_box_outline_blank:", key="btn_org_cat_clr_all", width="stretch", disabled=(not _s_links)):
-                desel_links.update(_s_links)
-                st.session_state["editor_ver_univ"] += 1
-                st.rerun()
-            with _grp_col:
-                st.toggle("Auto-group", key="univ_auto_group_toggle", help="Automatically group similar headlines under More related news:")
 
-            # Compact 7-section summary strip so coverage gaps stay visible while organizing
-            _cov_parts = []
-            for _sc in DIGEST_CATEGORIES:
-                _sc_items = _sec_stats.get(_sc, [])
-                _sc_sel = sum(1 for x in _sc_items if x["link"] not in desel_links)
-                _mark = "● " if _sc == _active_sec else ""
-                _cov_parts.append(f"{_mark}{CATEGORY_ICONS.get(_sc, '')} {_sc}: {_sc_sel}/{len(_sc_items)}")
-            st.caption("  ·  ".join(_cov_parts))
+            with _q_col:
+                _org_q = st.text_input(
+                    "Search stories",
+                    placeholder="Search headline or source…",
+                    key="univ_org_search",
+                    label_visibility="collapsed",
+                ).strip().lower()
+
+            with _act_col:
+                with st.popover("Actions", icon=":material/tune:", width="stretch"):
+                    _org_status = st.segmented_control(
+                        "Show",
+                        options=["All", "Selected", "Unselected"],
+                        default="All",
+                        key="univ_org_status_filter",
+                    ) or "All"
+                    st.toggle("Auto-group related", key="univ_auto_group_toggle", help="Group similar headlines under More related news:")
+                    st.divider()
+                    _ac1, _ac2 = st.columns(2, gap="small")
+                    if _ac1.button("Select Section", key="btn_org_cat_sel_all", width="stretch", disabled=(not _s_links)):
+                        desel_links.difference_update(_s_links)
+                        st.session_state["editor_ver_univ"] += 1
+                        st.rerun()
+                    if _ac2.button("Clear Section", key="btn_org_cat_clr_all", width="stretch", disabled=(not _s_links)):
+                        desel_links.update(_s_links)
+                        st.session_state["editor_ver_univ"] += 1
+                        st.rerun()
+                    if st.button("Top 3 per Section (21)", icon=":material/auto_awesome:", key="btn_univ_top3_sec", width="stretch"):
+                        _all_d_links = {x.get("link") for x in filtered_digest_items if x.get("link")}
+                        _keep_top3: set = set()
+                        _per_sec_cnt: Dict[str, int] = {}
+                        for _sit in filtered_digest_items:
+                            _slk = _sit.get("link")
+                            if not _slk or _sit.get("is_related_child"):
+                                continue
+                            _scat = _sit.get("app_category")
+                            if _per_sec_cnt.get(_scat, 0) < 3:
+                                _keep_top3.add(_slk)
+                                _per_sec_cnt[_scat] = _per_sec_cnt.get(_scat, 0) + 1
+                        desel_links.difference_update(_keep_top3)
+                        desel_links.update(_all_d_links - _keep_top3)
+                        st.session_state["editor_ver_univ"] += 1
+                        st.rerun()
+                    _ga1, _ga2 = st.columns(2, gap="small")
+                    if _ga1.button("Select All (7)", key="btn_univ_sel_all", width="stretch"):
+                        desel_links.difference_update(x.get("link") for x in filtered_digest_items if x.get("link"))
+                        st.session_state["editor_ver_univ"] += 1
+                        st.rerun()
+                    if _ga2.button("Clear All", key="btn_univ_clr_all", width="stretch"):
+                        desel_links.update(x.get("link") for x in filtered_digest_items if x.get("link"))
+                        st.session_state["editor_ver_univ"] += 1
+                        st.rerun()
 
             if not _s_items:
                 st.info(f"No stories in **{_active_sec}** under current Stream/Language filters.", icon=":material/inbox:")
             else:
+                _visible_items = _s_items
+                if _org_q:
+                    _visible_items = [
+                        x for x in _visible_items
+                        if _org_q in str(x.get("title") or "").lower()
+                        or _org_q in str(x.get("headline_en") or "").lower()
+                        or _org_q in str(x.get("source") or "").lower()
+                    ]
+                if _org_status == "Selected":
+                    _visible_items = [x for x in _visible_items if x.get("link") not in desel_links]
+                elif _org_status == "Unselected":
+                    _visible_items = [x for x in _visible_items if x.get("link") in desel_links]
+
+                _PAGE_SIZE = 25
+                _total_vis = len(_visible_items)
+                _total_pages = max(1, (_total_vis + _PAGE_SIZE - 1) // _PAGE_SIZE)
+                _page_ctx = f"{_active_sec}|{_org_q}|{_org_status}"
+                if st.session_state.get("_univ_org_page_ctx") != _page_ctx:
+                    st.session_state["_univ_org_page_ctx"] = _page_ctx
+                    st.session_state["univ_org_page"] = 0
+                _cur_page = max(0, min(int(st.session_state.get("univ_org_page", 0)), _total_pages - 1))
+                _start_i = _cur_page * _PAGE_SIZE
+                _end_i = min(_total_vis, _start_i + _PAGE_SIZE)
+                _page_items = _visible_items[_start_i:_end_i]
+
+                if _total_vis > _PAGE_SIZE:
+                    _pg_l, _pg_prev, _pg_next = st.columns([3.2, 0.9, 0.9], vertical_alignment="center")
+                    _pg_l.caption(f"Showing **{_start_i + 1}–{_end_i}** of **{_total_vis}** stories (Page {_cur_page + 1}/{_total_pages})")
+                    if _pg_prev.button("Prev", icon=":material/chevron_left:", key="btn_org_pg_prev", disabled=(_cur_page <= 0), width="stretch"):
+                        st.session_state["univ_org_page"] = _cur_page - 1
+                        st.rerun()
+                    if _pg_next.button("Next", icon=":material/chevron_right:", key="btn_org_pg_next", disabled=(_cur_page >= _total_pages - 1), width="stretch"):
+                        st.session_state["univ_org_page"] = _cur_page + 1
+                        st.rerun()
+
+                if not _page_items:
+                    st.info("No stories match your current search/filter.", icon=":material/search_off:")
+
                 def _toggle_export_item_cb(lk: str, chk_key: str) -> None:
                     if st.session_state.get(chk_key, True):
                         desel_links.discard(lk)
@@ -6222,55 +6400,24 @@ def render_export_analytics_section() -> None:
                         _persist_story_category_override(item_obj, _chosen_s, sec_overrides)
                         st.session_state["editor_ver_univ"] = int(st.session_state.get("editor_ver_univ", 0)) + 1
 
-                def _change_export_parent_cb(lk: str, p_sel_key: str) -> None:
-                    _chosen_p = st.session_state.get(p_sel_key)
-                    if _chosen_p == "__STANDALONE__":
-                        _parent_overrides[lk] = "__NONE__"
-                    elif _chosen_p:
-                        _parent_overrides[lk] = _chosen_p
-                        _p_obj = next((x for x in filtered_digest_items if x.get("link") == _chosen_p), None)
-                        if _p_obj:
-                            _persist_story_category_override(
-                                next((x for x in filtered_digest_items if x.get("link") == lk), {"link": lk}),
-                                _p_obj["app_category"],
-                                sec_overrides,
-                            )
-                    st.session_state["editor_ver_univ"] = int(st.session_state.get("editor_ver_univ", 0)) + 1
-
-                def _move_story_in_sec(idx_in_sec: int, target_idx: int) -> None:
-                    links_now = [sit["link"] for sit in _s_items]
-                    if not (0 <= idx_in_sec < len(links_now)) or not (0 <= target_idx < len(links_now)):
-                        return
-                    moved_lk = links_now.pop(idx_in_sec)
-                    links_now.insert(target_idx, moved_lk)
-                    for pos, s_lk in enumerate(links_now):
-                        order_ranks[s_lk] = pos * 10
-                    st.session_state["editor_ver_univ"] += 1
-
-                _all_main_candidates = [
-                    x for x in filtered_digest_items
-                    if not x.get("is_related_child") and x.get("link")
-                ]
-                _parent_label_by_link = {"__STANDALONE__": "Standalone (Main Story)"}
-                for _mc in _all_main_candidates:
-                    _mc_lk = str(_mc["link"])
-                    _parent_label_by_link[_mc_lk] = f"[{_mc['app_category']}] {str(_mc.get('title') or '')[:52]} ({_mc.get('source') or ''})"
-
-                for _i_idx, _c_it in enumerate(_s_items):
+                _sec_idx_by_link = {sit["link"]: s_pos for s_pos, sit in enumerate(_s_items)}
+                for _c_it in _page_items:
                     _i_lk = _c_it["link"]
+                    _i_idx = _sec_idx_by_link.get(_i_lk, 0)
                     _i_title = str(_c_it.get("title") or "").strip()
                     _i_src = str(_c_it.get("source") or "").strip()
                     _i_lang = str(_c_it.get("language") or "").strip()
+                    _item_cat = _c_it.get("app_category") or _active_sec
                     _is_child = bool(_c_it.get("is_related_child"))
                     _prefix = "↳ " if _is_child else ""
                     _uid_h = _stable_link_uid(_i_lk)
                     _chk_k = f"chk_bulk_c_{_i_idx}_{_uid_h}"
                     _cat_k = f"sel_bulk_cat_{_i_idx}_{_uid_h}"
-                    _par_k = f"sel_bulk_par_{_i_idx}_{_uid_h}"
-                    _meta_note = f"{_i_src} · {_i_lang}" + (" · Manual" if _c_it.get("category_source") == "manual" else "")
+                    _sec_badge = f"{CATEGORY_ICONS.get(_item_cat, '')} {_item_cat} · " if _active_sec == _ALL_SECS_KEY else ""
+                    _meta_note = f"{_sec_badge}{_i_src} · {_i_lang}" + (" · Manual" if _c_it.get("category_source") == "manual" else "")
 
                     with st.container(border=True):
-                        _r1_chk, _r1_top, _r1_up, _r1_dn, _r1_tr = st.columns([4.4, 0.36, 0.36, 0.36, 0.38], vertical_alignment="center")
+                        _r1_chk, _r1_sec = st.columns([3.8, 1.6], vertical_alignment="center")
                         with _r1_chk:
                             st.checkbox(
                                 f"{_prefix}{_i_title}",
@@ -6280,32 +6427,8 @@ def render_export_analytics_section() -> None:
                                 args=(_i_lk, _chk_k),
                             )
                             st.caption(_meta_note)
-                        if _r1_top.button("⤒", key=f"mv_top_{_i_idx}_{_uid_h}", disabled=(_i_idx == 0), help="Move to top of section"):
-                            _move_story_in_sec(_i_idx, 0)
-                            st.rerun()
-                        if _r1_up.button("↑", key=f"mv_up_{_i_idx}_{_uid_h}", disabled=(_i_idx == 0), help="Move up"):
-                            _move_story_in_sec(_i_idx, _i_idx - 1)
-                            st.rerun()
-                        if _r1_dn.button("↓", key=f"mv_dn_{_i_idx}_{_uid_h}", disabled=(_i_idx == len(_s_items) - 1), help="Move down"):
-                            _move_story_in_sec(_i_idx, _i_idx + 1)
-                            st.rerun()
-                        _is_tr = _i_lk in trending_links
-                        if _r1_tr.button(
-                            "★" if _is_tr else "☆",
-                            key=f"univ_org_trend_{_i_idx}_{_uid_h}",
-                            help="Pin/unpin in Today's Top Trending News",
-                            type=("primary" if _is_tr else "secondary"),
-                            width="stretch",
-                        ):
-                            if _is_tr:
-                                trending_links.discard(_i_lk)
-                            else:
-                                trending_links.add(_i_lk)
-                            st.rerun()
-
-                        _r2_sec, _r2_rel, _r2_edit, _r2_open = st.columns([1.8, 0.65, 0.65, 0.6], vertical_alignment="center")
-                        with _r2_sec:
-                            _cur_idx = STRUCTURED_CATEGORIES.index(_active_sec) if _active_sec in STRUCTURED_CATEGORIES else 4
+                        with _r1_sec:
+                            _cur_idx = STRUCTURED_CATEGORIES.index(_item_cat) if _item_cat in STRUCTURED_CATEGORIES else 4
                             st.selectbox(
                                 "Category",
                                 options=STRUCTURED_CATEGORIES,
@@ -6316,68 +6439,12 @@ def render_export_analytics_section() -> None:
                                 on_change=_change_export_sec_cb,
                                 args=(_c_it, _cat_k),
                             )
-                        with _r2_rel:
-                            _rel_pop = st.popover(
-                                "Related",
-                                icon=":material/link:",
-                                help="Link under another main story as More related news",
-                                width="stretch",
-                                key=f"pop_rel_{_i_idx}_{_uid_h}",
-                                on_change="rerun",
-                            )
-                            if _rel_pop.open:
-                                _p_opts = ["__STANDALONE__"] + [k for k in _parent_label_by_link if k not in ("__STANDALONE__", _i_lk)]
-                                _cur_p_val = str(_c_it.get("parent_link") or "__STANDALONE__")
-                                if _cur_p_val not in _p_opts:
-                                    _cur_p_val = "__STANDALONE__"
-                                _rel_pop.selectbox(
-                                    "Group under main story",
-                                    options=_p_opts,
-                                    index=_p_opts.index(_cur_p_val),
-                                    format_func=lambda k: _parent_label_by_link.get(k, k),
-                                    key=_par_k,
-                                    on_change=_change_export_parent_cb,
-                                    args=(_i_lk, _par_k),
-                                )
-                        with _r2_edit:
-                            _ed_pop = st.popover(
-                                "Edit",
-                                icon=":material/edit:",
-                                help="Quick edit headline, source, or summary",
-                                width="stretch",
-                                key=f"pop_edit_{_i_idx}_{_uid_h}",
-                                on_change="rerun",
-                            )
-                            if _ed_pop.open:
-                                _cur_tov = text_overrides.get(_i_lk) or {}
-                                with _ed_pop.form(f"quick_edit_{_uid_h}_{_i_idx}", clear_on_submit=False):
-                                    _qe_title = st.text_input("Headline", value=_cur_tov.get("title") or _i_title)
-                                    _qe_src = st.text_input("Source", value=_cur_tov.get("source") or _i_src)
-                                    _qe_body = st.text_area("Body / Summary", value=_cur_tov.get("body") if _cur_tov.get("body") is not None else (_c_it.get("content") or ""), height=130)
-                                    if st.form_submit_button("Save story edit", type="primary", width="stretch"):
-                                        text_overrides[_i_lk] = {
-                                            "digest_section": DIGEST_TO_DOCX_HEADING.get(_active_sec, "NEPAL-INTERNAL"),
-                                            "title": _qe_title.strip() or _i_title,
-                                            "source": _qe_src.strip() or _i_src,
-                                            "body": _qe_body.strip(),
-                                            "link": _i_lk,
-                                        }
-                                        st.toast("Saved inline edit!", icon=":material/check_circle:")
-                                        st.rerun()
-                        with _r2_open:
-                            if _i_lk:
-                                st.link_button("Source", _i_lk, icon=":material/open_in_new:", width="stretch")
 
     # Compute selected items & export artifacts cleanly
     selected_export_items = [x for x in filtered_digest_items if x.get("link") not in desel_links]
     raw_items_for_docx = _build_docx_articles_from_selection(selected_export_items, merge_related=True, text_overrides=text_overrides)
     merged_rel_count = max(0, len(selected_export_items) - len(raw_items_for_docx))
     covered_sel_secs = sum(1 for s in DIGEST_CATEGORIES if any(x["app_category"] == s for x in selected_export_items))
-    rel_note = f" ({len(raw_items_for_docx)} stories + {merged_rel_count} related)" if merged_rel_count else ""
-    counter_slot.markdown(
-        f'<div class="counter-badge">{_ico("list", 13)} <b>{len(selected_export_items)} / {len(filtered_digest_items)}</b> digest items · <b>{covered_sel_secs}/7</b> sections{rel_note}</div>',
-        unsafe_allow_html=True,
-    )
 
     digest_dt = filter_end_dt if (filter_end_dt and not is_to_current) else datetime.datetime.now(NEPAL_TZ)
     day_num = digest_dt.day
@@ -6449,80 +6516,86 @@ def render_export_analytics_section() -> None:
         else:
             st.info("Select stories in Organize Digest or Bulk Grid to preview and export.")
 
-    st.write("")
-    c_csv, c_docx = st.columns(2, gap="small")
-    with c_csv:
-        rows_csv = [
-            {
-                "Digest Section": it["app_category"],
-                "Stream": it["stream"],
-                "Headline / Text": (f"↳ {it['title']}" if it.get("is_related_child") else it["title"]),
-                "English Translation": it["headline_en"],
-                "Source / Author": it["source"],
-                "Language": it["language"],
-                "Published Date & Time": it["timestamp"],
-                "Link": it["link"],
-                "Content": it["content"],
-            }
-            for it in selected_export_items
-        ]
-        df_csv_out = pd.DataFrame(rows_csv)
-        csv_bytes = df_csv_out.to_csv(index=False).encode("utf-8-sig")
-        st.download_button(
-            label=f"CSV · {len(selected_export_items):,}",
-            help="Download selected digest records as structured CSV",
-            icon=":material/download:",
-            data=csv_bytes,
-            file_name=f"nepal_digest_export_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-            mime="text/csv",
-            disabled=(len(selected_export_items) == 0),
-            width="stretch",
+    with export_top_slot:
+        _eb_cnt, _eb_csv, _eb_docx = st.columns([0.95, 0.95, 1.45], vertical_alignment="center", gap="small")
+        _eb_cnt.markdown(
+            f'<div class="counter-badge" title="{covered_sel_secs}/7 sections">{_ico("list", 12)} <b>{len(selected_export_items)}/{len(filtered_digest_items)}</b></div>',
+            unsafe_allow_html=True,
         )
+        with _eb_csv:
+            rows_csv = [
+                {
+                    "Digest Section": it["app_category"],
+                    "Stream": it["stream"],
+                    "Headline / Text": (f"↳ {it['title']}" if it.get("is_related_child") else it["title"]),
+                    "English Translation": it["headline_en"],
+                    "Source / Author": it["source"],
+                    "Language": it["language"],
+                    "Published Date & Time": it["timestamp"],
+                    "Link": it["link"],
+                    "Content": it["content"],
+                }
+                for it in selected_export_items
+            ]
+            df_csv_out = pd.DataFrame(rows_csv)
+            csv_bytes = df_csv_out.to_csv(index=False).encode("utf-8-sig")
+            st.download_button(
+                label=f"CSV · {len(selected_export_items):,}",
+                help="Download selected digest records as structured CSV",
+                icon=":material/download:",
+                data=csv_bytes,
+                file_name=f"nepal_digest_export_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                mime="text/csv",
+                disabled=(len(selected_export_items) == 0),
+                width="stretch",
+            )
 
-    with c_docx:
-        if selected_export_items:
-            chosen_tr_final = st.session_state.get("docx_editor_trending") or pinned_trending_titles[:6] or None
-            univ_hash = _compute_digest_fingerprint(selected_export_items, chosen_tr_final, text_overrides, sec_overrides, digest_dt)
+        with _eb_docx:
+            if selected_export_items:
+                chosen_tr_final = st.session_state.get("docx_editor_trending") or pinned_trending_titles[:6] or None
+                univ_hash = _compute_digest_fingerprint(selected_export_items, chosen_tr_final, text_overrides, sec_overrides, digest_dt)
 
-            if st.session_state.get("docx_ready_hash_univ") != univ_hash:
-                if st.button(f"Compile Word Digest · {len(raw_items_for_docx):,}", help=f"Build NEPAL DAILY NEWS DIGEST ({len(raw_items_for_docx)} stories + {merged_rel_count} related links)", icon=":material/description:", key="btn_prep_univ_docx", width="stretch", type="primary"):
-                    with st.spinner(f"Compiling NEPAL DAILY NEWS DIGEST ({digest_dt.strftime('%B %d, %Y')})…"):
-                        from nepal_fetcher import batch_fetch_full_content
-                        enriched_docx_items = batch_fetch_full_content(raw_items_for_docx, max_workers=25)
-                        st.session_state["docx_last_selected_items"] = selected_export_items
-                        st.session_state["docx_editor_articles"] = enriched_docx_items
-                        st.session_state["docx_editor_date"] = digest_dt
-                        st.session_state["docx_editor_filename"] = digest_filename
-                        st.session_state["docx_bytes_univ"] = generate_executive_word_digest(
-                            articles=enriched_docx_items,
-                            report_date=digest_dt,
-                            enrich_missing_sections=False,
-                            trending_headlines=chosen_tr_final,
-                            fetch_missing_full_text=False,
-                        )
-                        st.session_state["docx_ready_hash_univ"] = univ_hash
-                    st.rerun()
+                if st.session_state.get("docx_ready_hash_univ") != univ_hash:
+                    if st.button(f"Compile .docx ({len(raw_items_for_docx):,})", help=f"Build NEPAL DAILY NEWS DIGEST ({len(raw_items_for_docx)} stories + {merged_rel_count} related links)", icon=":material/description:", key="btn_prep_univ_docx", width="stretch", type="primary"):
+                        with st.spinner(f"Compiling NEPAL DAILY NEWS DIGEST ({digest_dt.strftime('%B %d, %Y')})…"):
+                            from nepal_fetcher import batch_fetch_full_content
+                            enriched_docx_items = batch_fetch_full_content(raw_items_for_docx, max_workers=25)
+                            st.session_state["docx_last_selected_items"] = selected_export_items
+                            st.session_state["docx_editor_articles"] = enriched_docx_items
+                            st.session_state["docx_editor_date"] = digest_dt
+                            st.session_state["docx_editor_filename"] = digest_filename
+                            st.session_state["docx_bytes_univ"] = generate_executive_word_digest(
+                                articles=enriched_docx_items,
+                                report_date=digest_dt,
+                                enrich_missing_sections=False,
+                                trending_headlines=chosen_tr_final,
+                                fetch_missing_full_text=False,
+                            )
+                            st.session_state["docx_ready_hash_univ"] = univ_hash
+                        st.rerun()
+                else:
+                    d_col1, d_col2 = st.columns([1.3, 0.8], gap="small")
+                    d_col1.download_button(
+                        label="Download .docx",
+                        help=digest_filename,
+                        icon=":material/download:",
+                        data=st.session_state["docx_bytes_univ"],
+                        file_name=digest_filename,
+                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        width="stretch",
+                        type="primary",
+                    )
+                    if d_col2.button("Edit", icon=":material/edit_document:", key="btn_preview_edit_docx", help="Preview & Edit Digest", width="stretch"):
+                        _show_digest_editor_dialog()
             else:
-                d_col1, d_col2 = st.columns(2, gap="small")
-                d_col1.download_button(
-                    label="Download .docx",
-                    help=digest_filename,
-                    icon=":material/download:",
-                    data=st.session_state["docx_bytes_univ"],
-                    file_name=digest_filename,
-                    mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    width="stretch",
-                    type="primary",
-                )
-                if d_col2.button("Preview & Edit", icon=":material/edit_document:", key="btn_preview_edit_docx", width="stretch"):
-                    _show_digest_editor_dialog()
-        else:
-            st.caption(":material/info: Select rows in the 7 Digest Categories to compile the Word digest.")
+                st.caption(":material/info: Select rows to compile.")
 
 
 if selected_nav in ("Social Media", "X"):
     render_x_section()
-elif selected_nav == "Analytics & Export":
+elif selected_nav == "Analysis":
+    render_empty_state("📊", "Analysis — Service Coming Soon", "Deep trend intelligence and cross-portal analytics are coming soon.")
+elif selected_nav in ("Export", "Analytics & Export"):
     render_export_analytics_section()
 
 
@@ -6852,7 +6925,7 @@ def render_system_health_section() -> None:
         boost_pill_html = f'<span class="pill">{_ico("bolt", 11)} @{html.escape(s_boost_h)}</span>' if s_boost_h else ""
 
         _hc_url = html.escape(src.get("url", ""), quote=True)
-        st.markdown(f"""
+        st.markdown("\n".join(line.lstrip() for line in f"""
         <div class="health-card {card_accent}">
             <div class="health-card__head">
                 <div class="health-card__title">
@@ -6871,7 +6944,7 @@ def render_system_health_section() -> None:
                 <a class="hc-link" href="{_hc_url}" target="_blank" rel="noopener noreferrer" title="Open source endpoint" aria-label="Open source endpoint"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
             </div>
         </div>
-        """, unsafe_allow_html=True)
+        """.splitlines()), unsafe_allow_html=True)
 
         sc1, sc2, sc3, sc4 = st.columns([1.5, 1.5, 1.5, 1.5])
         with sc1:
