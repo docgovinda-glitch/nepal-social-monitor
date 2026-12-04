@@ -2513,7 +2513,7 @@ def _render_share_send_fragment(
             st.error(f"{wa_status.get('error') or 'Failed to send WhatsApp message.'} Your draft is preserved — click Confirm to Send to retry.")
 
 
-@st.dialog("WhatsApp", width="medium", icon=":material/chat:", on_dismiss=_clear_active_modal)
+@st.dialog("Brief", width="medium", icon=":material/article:", on_dismiss=_clear_active_modal)
 def _show_share_dialog() -> None:
     ctx = st.session_state.get("active_modal") or {}
     item = ctx.get("item") or {}
