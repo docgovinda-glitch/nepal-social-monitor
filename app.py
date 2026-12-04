@@ -4015,6 +4015,15 @@ _RAIL_TOGGLE_JS = """
     });
     d.body.appendChild(b);
   } catch (e) {}
+  try {
+    var d2 = window.parent.document;
+    function setAnalysisTip() {
+      var ab = d2.querySelector('.st-key-app_nav_seg button:nth-of-type(5)');
+      if (ab && ab.title !== 'Service coming soon') { ab.title = 'Service coming soon'; }
+    }
+    setAnalysisTip();
+    new MutationObserver(setAnalysisTip).observe(d2.body, { childList: true, subtree: true });
+  } catch (e2) {}
 })();
 </script>
 <script>
