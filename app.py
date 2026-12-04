@@ -400,8 +400,15 @@ def check_password() -> bool:
                 <div class="auth-right-sub">Sign in or request an account</div>
             </div>
             """, unsafe_allow_html=True)
-            tab_signin, tab_signup = st.tabs(["Sign In", "Request Access"])
-            with tab_signin:
+            auth_mode = st.segmented_control(
+                "Auth Mode",
+                options=["Sign In", "Request Access"],
+                default="Sign In",
+                key="auth_mode_seg",
+                label_visibility="collapsed",
+                width="stretch",
+            ) or "Sign In"
+            if auth_mode == "Sign In":
                 with st.form("auth_form", clear_on_submit=False):
                     uname = st.text_input("First Name", placeholder="First Name (or admin)", key="auth_username")
                     pwd = st.text_input("Password", type="password", placeholder="Password", key="auth_password")
@@ -428,7 +435,7 @@ def check_password() -> bool:
                     else:
                         st.error(err_msg or "Invalid first name or password.")
 
-            with tab_signup:
+            else:
                 with st.form("signup_form", clear_on_submit=True):
                     su_first = st.text_input("First Name*", placeholder="e.g. Sita", key="su_first_name")
                     su_mid = st.text_input("Middle Name (Optional)", placeholder="Optional", key="su_middle_name")
@@ -1260,7 +1267,7 @@ def render_apple_article_card(item: Dict[str, Any], is_indian: bool = False, sho
         accent = category_slug(cat)
         logo_html = get_source_logo_html(raw_source, link=raw_link, is_indian=False, extra_class="hl-av--tag")
         source_tag = f'<span class="portal-tag">{logo_html}<span>{source_name}</span></span>'
-        review_flag = '<span class="conf-review-badge" title="Needs review — classification confidence below 0.60, pending editorial verification">⚠<span class="rv-word"> Review</span></span>' if item.get("low_confidence") else ""
+        review_flag = ""
 
     sec_tags_html = _render_article_tags_html(item, is_indian=is_indian) if show_tags else ""
 
@@ -3978,7 +3985,6 @@ def _on_ws_seg_change() -> None:
         if prev == "Analysis":
             prev = "Live Feed"
         st.session_state["app_nav_seg"] = prev
-        st.session_state["_analysis_coming_soon_toast"] = True
         return
     if chosen == "Log out":
         st.session_state["app_nav_section"] = "Live Feed"
@@ -3988,9 +3994,6 @@ def _on_ws_seg_change() -> None:
         return
     _select_workspace(chosen)
 
-
-if st.session_state.pop("_analysis_coming_soon_toast", False):
-    st.toast("Analysis service coming soon.", icon=":material/upcoming:")
 
 st.session_state["app_nav_seg"] = selected_nav
 

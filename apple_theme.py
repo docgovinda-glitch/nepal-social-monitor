@@ -3570,7 +3570,14 @@ _RAIL_ICONS_CSS = """
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(2):not(#z) [data-testid="stIconMaterial"],
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(3):not(#z) [data-testid="stIconMaterial"],
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(4):not(#z) [data-testid="stIconMaterial"],
-.st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(5):not(#z) { opacity: 0.45 !important; cursor: not-allowed !important; }
+.st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(5):not(#z) { opacity: 0.45 !important; cursor: not-allowed !important; position: relative !important; overflow: visible !important; }
+.st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(5):not(#z):hover::after {
+  content: "Service coming soon";
+  position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
+  background: #1D1D1F; color: #FFFFFF; font-size: 0.72rem; font-weight: 600;
+  padding: 5px 10px; border-radius: 8px; white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16); pointer-events: none; z-index: 9999;
+}
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(5):not(#z) [data-testid="stIconMaterial"],
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(6):not(#z) [data-testid="stIconMaterial"],
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(7):not(#z) [data-testid="stIconMaterial"],
@@ -3875,7 +3882,8 @@ _AUTH_INK_CSS = """
   display: flex !important; flex-direction: column !important; justify-content: center !important;
 }
 @media (max-width: 768px) {
-  .block-container:not(#a):not(#b) { padding-top: 8px !important; padding-bottom: 8px !important; padding-left: 10px !important; padding-right: 10px !important; }
+  .block-container:not(#a):not(#b) { padding: 12px !important; width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; }
+  .st-key-auth_split_card:not(#a):not(#b) { width: 100% !important; max-width: 100% !important; margin: 0 auto !important; box-sizing: border-box !important; }
   .st-key-auth_split_card div[data-testid="stHorizontalBlock"]:not(div[data-testid="stForm"] *):not(#a):not(#b) {
     display: flex !important;
     flex-direction: column !important;
@@ -3905,32 +3913,47 @@ _AUTH_INK_CSS = """
   height: 100% !important;
 }
 .st-key-auth_split_card div[data-testid="stTabs"] [role="tablist"] {
-  background: rgba(0, 0, 0, 0.05) !important;
-  border-radius: 10px !important;
-  padding: 3px !important;
+  background: rgba(0, 0, 0, 0.055) !important;
+  border-radius: 11px !important;
+  padding: 4px !important;
   gap: 4px !important;
   margin-bottom: 12px !important;
   border-bottom: 0 !important;
+  box-shadow: none !important;
 }
 .st-key-auth_split_card div[data-testid="stTabs"] [role="tab"] {
   flex: 1 1 0 !important;
   justify-content: center !important;
   border-radius: 8px !important;
-  padding: 6px 12px !important;
+  padding: 7px 12px !important;
+  min-height: 0 !important;
+  height: auto !important;
   font-size: 0.82rem !important;
   font-weight: 600 !important;
   color: var(--label-3, #6E6E73) !important;
   border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
   transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease !important;
+}
+.st-key-auth_split_card div[data-testid="stTabs"] [role="tab"]::after,
+.st-key-auth_split_card div[data-testid="stTabs"] [role="tab"]::before,
+.st-key-auth_split_card div[data-testid="stTabs"] [role="tablist"]::after {
+  display: none !important;
+  content: none !important;
 }
 .st-key-auth_split_card div[data-testid="stTabs"] [role="tab"][aria-selected="true"] {
   background: #FFFFFF !important;
   color: #0066CC !important;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08) !important;
+  font-weight: 650 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.10), 0 0 0 0.5px rgba(0, 0, 0, 0.04) !important;
 }
 .st-key-auth_split_card div[data-testid="stTabs"] [data-baseweb="tab-highlight"],
-.st-key-auth_split_card div[data-testid="stTabs"] [data-baseweb="tab-border"] {
+.st-key-auth_split_card div[data-testid="stTabs"] [data-baseweb="tab-border"],
+.st-key-auth_split_card div[data-testid="stTabs"] [data-testid="stTabHighlight"] {
   display: none !important;
+  height: 0 !important;
+  opacity: 0 !important;
 }
 .st-key-auth_split_card div[data-testid="stTextInput"] label p {
   font-size: 0.78rem !important; font-weight: 600 !important; color: var(--label-2, #3A3A3C) !important;
