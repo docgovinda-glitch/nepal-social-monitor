@@ -4016,7 +4016,12 @@ _RAIL_TOGGLE_JS = """
     var d2 = window.parent.document;
     function setAnalysisTip() {
       var ab = d2.querySelector('.st-key-app_nav_seg button:nth-of-type(5)');
-      if (ab && ab.title !== 'Service coming soon') { ab.title = 'Service coming soon'; }
+      if (ab) {
+        if (ab.title !== 'Service coming soon') ab.title = 'Service coming soon';
+        ab.querySelectorAll('*').forEach(function(el) {
+          if (el.title !== 'Service coming soon') el.title = 'Service coming soon';
+        });
+      }
     }
     setAnalysisTip();
     new MutationObserver(setAnalysisTip).observe(d2.body, { childList: true, subtree: true });

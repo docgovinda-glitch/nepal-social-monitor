@@ -3570,6 +3570,7 @@ _RAIL_ICONS_CSS = """
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(2):not(#z) [data-testid="stIconMaterial"],
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(3):not(#z) [data-testid="stIconMaterial"],
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(4):not(#z) [data-testid="stIconMaterial"],
+.conf-review-badge { display: none !important; }
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(5):not(#z) { opacity: 0.45 !important; cursor: not-allowed !important; position: relative !important; overflow: visible !important; }
 .st-key-app_nav_seg:not(#a):not(#b):not(#c):not(#d) button:nth-of-type(5):not(#z):hover::after {
   content: "Service coming soon";
