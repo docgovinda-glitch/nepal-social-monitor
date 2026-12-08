@@ -3249,6 +3249,7 @@ _HEADLINE_UX_CSS = """
     .hl-time { flex: none; white-space: nowrap; }
     .hl-sp { flex: 1 1 0; min-width: 0; }
     .hl-chip { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 2px 8px; border-radius: 999px; background: var(--fill); color: var(--label-2); font-size: 0.7rem; font-weight: 650; }
+    .hl-chip--cat { background: var(--label-2); color: var(--surface, #FFFFFF); }
     .hl-chip--warn { background: var(--amber-soft); color: var(--amber); }
     .hl-chip--ok { background: var(--green-soft); color: var(--green); padding: 2px 6px; }
     .hl-title { margin: 0 !important; padding: 0 !important; font-size: 1.02rem !important; font-weight: 650 !important; line-height: 1.4 !important; letter-spacing: -0.012em !important; text-wrap: pretty; }

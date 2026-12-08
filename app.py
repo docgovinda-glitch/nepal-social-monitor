@@ -1225,7 +1225,7 @@ def render_headline_card(item: Dict[str, Any], is_indian: bool = False, sent_tit
     rel = html.escape(str(item.get("relative_time") or "Recent"))
     exact = html.escape(str(item.get("exact_time") or ""), quote=True)
 
-    chips = f'<span class="hl-chip">{html.escape(str(cat))}</span>' if cat else ""
+    chips = f'<span class="hl-chip hl-chip--cat">{html.escape(str(cat))}</span>' if cat else ""
     if is_indian:
         pct = int(round(float(item.get("nepal_relevance_score", 0.75)) * 100))
         reason = html.escape(str(item.get("relevance_reason", "Substantive Nepal connection")), quote=True)
@@ -1263,7 +1263,7 @@ def _render_article_tags_html(item: Dict[str, Any], is_indian: bool = False) -> 
     if not sec_tags:
         return ""
     shown = sec_tags[:3]
-    chips = f'<span class="hl-chip">{html.escape(str(cat))}</span>' if cat else "".join(f'<span class="sec-tag-chip">#{html.escape(str(t))}</span>' for t in shown)
+    chips = f'<span class="hl-chip hl-chip--cat">{html.escape(str(cat))}</span>' if cat else "".join(f'<span class="sec-tag-chip">#{html.escape(str(t))}</span>' for t in shown)
     if len(shown) > 1:
         hidden = ", ".join(f"#{html.escape(str(t))}" for t in shown[1:])
         chips += f'<span class="sec-tag-chip sec-tag-more" title="{hidden}">+{len(shown) - 1}</span>'
