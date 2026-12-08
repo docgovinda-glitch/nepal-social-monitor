@@ -1969,7 +1969,12 @@ def _show_read_in_app_dialog() -> None:
     st.session_state.setdefault("wa_item_status", {})
 
     if st.session_state.pop("pending_read_translate", None) == cache_id:
-        from nepal_summarizer import extract_on_demand_full_article
+        import importlib
+        import inspect as _insp
+        import nepal_summarizer as _ns_mod
+        if "use_ai_translation" not in _insp.signature(_ns_mod.extract_on_demand_full_article).parameters:
+            importlib.reload(_ns_mod)
+        extract_on_demand_full_article = _ns_mod.extract_on_demand_full_article
         _use_ai_tr = bool(st.session_state.pop("pending_read_translate_ai", False))
         with st.container(key="busy_pill_read_tr"):
             _tr_ph = st.empty()

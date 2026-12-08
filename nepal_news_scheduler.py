@@ -640,7 +640,7 @@ def run_ai_low_confidence_reclassification_sweep(batch_size: int = 5) -> int:
             WHERE COALESCE(manual_category_locked, FALSE) = FALSE
               AND (
                   primary_section = 'Uncategorized'
-                  OR COALESCE(low_confidence, FALSE) = TRUE
+                  OR COALESCE(low_confidence, 0) = 1
               )
               AND published_dt >= NOW() - INTERVAL '48 hours'
             ORDER BY published_dt DESC
@@ -660,7 +660,7 @@ def run_ai_low_confidence_reclassification_sweep(batch_size: int = 5) -> int:
                 FROM articles
                 WHERE COALESCE(manual_category_locked, FALSE) = FALSE
                   AND primary_section <> 'Uncategorized'
-                  AND COALESCE(low_confidence, FALSE) = FALSE
+                  AND COALESCE(low_confidence, 0) = 0
                   AND published_dt >= NOW() - INTERVAL '24 hours'
                   AND NOT EXISTS (
                       SELECT 1 FROM ai_response_cache c
@@ -716,7 +716,7 @@ def run_ai_low_confidence_reclassification_sweep(batch_size: int = 5) -> int:
                     SET primary_section = {esc_sql(new_cat)},
                         sections = {esc_sql(secs_json)},
                         classification_confidence = 0.85,
-                        low_confidence = FALSE
+                        low_confidence = 0
                     WHERE canonical_id = {esc_sql(cid)}
                       AND COALESCE(manual_category_locked, FALSE) = FALSE;
                     """
