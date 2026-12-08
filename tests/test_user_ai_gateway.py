@@ -400,11 +400,118 @@ class TestUserAiGateway(unittest.TestCase):
         import os
 
         with (
-            patch.dict(os.environ, {"LOCAL_AI_BASE_URL": "auto"}),
-            patch("nepal_ai._get_published_tunnel_url", return_value="https://auto-tunnel.trycloudflare.com/v1"),
+            patch.dict(os.environ, {"LOCAL_AI_BASE_URL": "auto", "LOCAL_AI_API_KEY": ""}, clear=False),
+            patch("nepal_ai._get_published_tunnel_info", return_value=("https://ai.gkshah.com.np/v1", "synced_key_xyz")),
         ):
-            self.assertEqual(nepal_ai._get_local_ai_base_url(), "https://auto-tunnel.trycloudflare.com/v1")
+            self.assertEqual(nepal_ai._get_local_ai_base_url(), "https://ai.gkshah.com.np/v1")
             self.assertTrue(nepal_ai.is_local_ai_remote())
+            self.assertEqual(nepal_ai._get_local_ai_api_key(), "synced_key_xyz")
+            self.assertEqual(nepal_ai._ai_request_headers(), {"Authorization": "Bearer synced_key_xyz"})
+
+    def test_geopolitical_analytics_snapshot_and_multiformat_reports(self):
+        import datetime
+        import nepal_analytics
+
+        now_dt = datetime.datetime.now(datetime.timezone.utc)
+        bundle = {
+            "nepali": [
+                {
+                    "title": "नेपाल र भारतबीच जलविद्युत व्यापार सम्झौतामा हस्ताक्षर",
+                    "headline_english": "Nepal and India sign hydropower trade agreement",
+                    "summary": "Officials welcomed the cross-border electricity transmission partnership.",
+                    "primary_section": "India in Nepal",
+                    "source": "Setopati",
+                    "published_dt": now_dt,
+                    "exact_time": "Today 15:00",
+                    "link": "https://setopati.com/hydro",
+                },
+                {
+                    "title": "Kathmandu border protest sparks clash concern",
+                    "headline_english": "Kathmandu border protest sparks clash concern",
+                    "summary": "Police arrested demonstrators during a border treaty dispute.",
+                    "primary_section": "China in Nepal",
+                    "source": "The Kathmandu Post",
+                    "published_dt": now_dt - datetime.timedelta(hours=1),
+                    "exact_time": "Today 14:00",
+                    "link": "https://kathmandupost.com/border",
+                },
+            ],
+            "indian": [
+                {
+                    "title": "New Delhi summit reviews bilateral transit corridor",
+                    "headline_english": "New Delhi summit reviews bilateral transit corridor",
+                    "summary": "Foreign ministry envoys discussed railway and port transit.",
+                    "primary_section": "India in Nepal",
+                    "source": "The Hindu",
+                    "published_dt": now_dt,
+                    "exact_time": "Today 14:45",
+                    "link": "https://thehindu.com/nepal",
+                }
+            ],
+            "x": [
+                {
+                    "text": "Border dispute and blockade tension rising on social feeds",
+                    "structured_category": "India in Nepal",
+                    "platform": "x",
+                    "author_name": "Test Analyst",
+                    "handle": "test_analyst",
+                    "sentiment": "Alert / Critical",
+                    "published_dt": now_dt,
+                    "exact_time": "Today 15:10",
+                    "link": "https://x.com/test_analyst/status/1",
+                },
+                {
+                    "text": "UN delegation welcomed new investment grant for Nepal",
+                    "structured_category": "Nepal-External",
+                    "platform": "facebook",
+                    "author_name": "Diplomacy Watch",
+                    "handle": "dipwatch",
+                    "sentiment": "Positive",
+                    "published_dt": now_dt,
+                    "exact_time": "Today 15:05",
+                    "link": "https://facebook.com/dipwatch/1",
+                },
+            ],
+        }
+
+        snap = nepal_analytics.build_analytics_snapshot(bundle)
+        self.assertEqual(snap["total_count"], 5)
+        self.assertEqual(snap["geo_count"], 5)
+        self.assertEqual(snap["india_count"], 3)
+        self.assertEqual(snap["china_count"], 1)
+        self.assertEqual(snap["external_count"], 1)
+        self.assertIn("Energy & Hydropower", snap["theme_counts"])
+        self.assertIn("Border & Sovereignty", snap["theme_counts"])
+
+        # Custom report generation (deterministic fallback for restricted user + multi-format exports)
+        with patch("auth_store.get_user_ai_config", return_value={"user_id": 9, "ai_enabled": False}):
+            rep = nepal_ai.generate_custom_intelligence_report(
+                items=snap["records"],
+                report_title="Nepal Geopolitical Test Report",
+                template_name="Executive Geopolitical Brief",
+                custom_instructions="Focus on hydropower and border issues.",
+                metrics_summary=nepal_analytics.format_metrics_summary_for_prompt(snap, snap["records"]),
+                timeframe_label="12h",
+                user={"id": 9, "username": "viewer9", "role": "user"},
+            )
+            self.assertTrue(rep["ok"])
+            self.assertFalse(rep["ai_powered"])
+            self.assertIn("Nepal Geopolitical Test Report", rep["report_markdown"])
+
+        docx_bytes = nepal_analytics.export_report_docx(
+            "Nepal Geopolitical Test Report", rep["report_markdown"], "12h", rep["engine_label"], snap, snap["records"]
+        )
+        self.assertTrue(docx_bytes.startswith(b"PK"))
+        html_out = nepal_analytics.export_report_html(
+            "Nepal Geopolitical Test Report", rep["report_markdown"], "12h", rep["engine_label"], snap, snap["records"]
+        )
+        self.assertIn("<!DOCTYPE html>", html_out)
+        csv_out = nepal_analytics.export_report_csv(snap["records"])
+        self.assertIn("India in Nepal", csv_out)
+        txt_out = nepal_analytics.export_report_txt(
+            "Nepal Geopolitical Test Report", rep["report_markdown"], "12h", rep["engine_label"]
+        )
+        self.assertIn("NEPAL GEOPOLITICAL TEST REPORT", txt_out)
 
 
 if __name__ == "__main__":

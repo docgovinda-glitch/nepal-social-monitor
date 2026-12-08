@@ -69,39 +69,50 @@ def _get_ai_setting(key: str, default: str = "") -> str:
 
 _TUNNEL_CACHE_KEY = "__system_tunnel_url__"
 _TUNNEL_MEM_LOCK = threading.Lock()
-_TUNNEL_MEM_VAL: Tuple[float, str] = (0.0, "")
+_TUNNEL_MEM_VAL: Tuple[float, str, str] = (0.0, "", "")
 
 
-def publish_tunnel_url_to_supabase(base_url: str) -> bool:
-    """Publishes the active Cloudflare Tunnel URL to Supabase so Streamlit Cloud auto-discovers it."""
+def publish_tunnel_url_to_supabase(base_url: str, api_key: str = "") -> bool:
+    """Publishes the active Cloudflare Tunnel URL (and encrypted API key) to Supabase so Streamlit Cloud auto-discovers both."""
     clean_url = (base_url or "").strip().rstrip("/")
     if not clean_url:
         return False
     if not clean_url.endswith("/v1"):
         clean_url = f"{clean_url}/v1"
+    raw_key = (api_key or _get_ai_setting("LOCAL_AI_API_KEY", "")).strip()
+    enc_key = ""
+    if raw_key:
+        try:
+            from auth_store import encrypt_secret
+            enc_key = encrypt_secret(raw_key)
+        except Exception:
+            enc_key = ""
     try:
+        payload: Dict[str, Any] = {"base_url": clean_url, "updated_at": time.time()}
+        if enc_key:
+            payload["enc_api_key"] = enc_key
         _save_cached_response(
             _TUNNEL_CACHE_KEY,
             feature="system_tunnel",
             item_id="local_gpu_tunnel",
-            payload={"base_url": clean_url, "updated_at": time.time()},
+            payload=payload,
         )
         with _TUNNEL_MEM_LOCK:
             global _TUNNEL_MEM_VAL
-            _TUNNEL_MEM_VAL = (time.time(), clean_url)
+            _TUNNEL_MEM_VAL = (time.time(), clean_url, raw_key)
         return True
     except Exception:
         return False
 
 
-def _get_published_tunnel_url(ttl_secs: float = 60.0) -> str:
-    """Fetches the latest auto-published tunnel URL from Supabase with a 60s in-memory TTL."""
+def _get_published_tunnel_info(ttl_secs: float = 60.0) -> Tuple[str, str]:
+    """Fetches (base_url, decrypted_api_key) from Supabase with a 60s in-memory TTL."""
     global _TUNNEL_MEM_VAL
     now = time.time()
     with _TUNNEL_MEM_LOCK:
-        ts, cached_url = _TUNNEL_MEM_VAL
+        ts, cached_url, cached_key = _TUNNEL_MEM_VAL
         if (now - ts) < ttl_secs and cached_url:
-            return cached_url
+            return cached_url, cached_key
     try:
         from nepal_news_store import esc_sql, query_supabase
         rows = query_supabase(
@@ -112,12 +123,24 @@ def _get_published_tunnel_url(ttl_secs: float = 60.0) -> str:
             val = json.loads(raw) if isinstance(raw, str) else raw
             if isinstance(val, dict) and val.get("base_url"):
                 url_str = str(val["base_url"]).strip().rstrip("/")
+                dec_key = ""
+                if val.get("enc_api_key"):
+                    try:
+                        from auth_store import decrypt_secret
+                        dec_key = decrypt_secret(str(val["enc_api_key"]))
+                    except Exception:
+                        dec_key = ""
                 with _TUNNEL_MEM_LOCK:
-                    _TUNNEL_MEM_VAL = (now, url_str)
-                return url_str
+                    _TUNNEL_MEM_VAL = (now, url_str, dec_key)
+                return url_str, dec_key
     except Exception:
         pass
-    return ""
+    return "", ""
+
+
+def _get_published_tunnel_url(ttl_secs: float = 60.0) -> str:
+    """Fetches the latest auto-published tunnel URL from Supabase with a 60s in-memory TTL."""
+    return _get_published_tunnel_info(ttl_secs=ttl_secs)[0]
 
 
 def _get_local_ai_base_url() -> str:
@@ -139,7 +162,12 @@ def _get_local_ai_health_url() -> str:
 
 
 def _get_local_ai_api_key() -> str:
-    return _get_ai_setting("LOCAL_AI_API_KEY", "")
+    direct = _get_ai_setting("LOCAL_AI_API_KEY", "")
+    if direct:
+        return direct
+    if not os.path.isfile(LOCAL_AI_BIN) or _get_ai_setting("LOCAL_AI_BASE_URL", "").lower() == "auto":
+        return _get_published_tunnel_info()[1]
+    return ""
 
 
 def _ai_request_headers() -> Dict[str, str]:
@@ -850,11 +878,22 @@ def stream_ask_the_monitor(
             completion_tokens=max(1, approx_out_chars // 4),
             latency_ms=int((time.perf_counter() - t0) * 1000),
         )
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code if exc.response is not None else 0
+        _log_ai_usage(user, feature="qa", fallback_used=True)
+        if code in (401, 403):
+            yield (
+                "\n\n*(Authentication error `401 Unauthorized` from Local GPU tunnel. "
+                "Verify `LOCAL_AI_API_KEY` in Streamlit Cloud Secrets matches your host `.env`, or restart `run_local_tunnel.sh` to auto-sync it.)*"
+            )
+        else:
+            _record_ai_failure(f"HTTP_{code}")
+            yield f"\n\n*(Local GPU server returned HTTP {code}. Please retry in a few seconds.)*"
     except Exception as exc:
         _record_ai_failure(type(exc).__name__)
         _log_ai_usage(user, feature="qa", fallback_used=True)
         yield (
-            "\n\n*(Local Vulkan GPU server is currently offline. "
+            "\n\n*(Local Vulkan GPU server is currently offline or unreachable. "
             "An administrator can start it in **Settings → Local AI Engine** or via `./run_local_ai.sh`.)*"
         )
     finally:
@@ -1535,4 +1574,163 @@ def translate_article_chunked_ai(
         "translated_title": translated_title,
         "translated_text": full_tr,
         "engine_label": LOCAL_AI_MODEL_LABEL,
+    }
+
+
+def generate_custom_intelligence_report(
+    items: List[Dict[str, Any]],
+    report_title: str,
+    template_name: str = "Executive Geopolitical Brief",
+    custom_instructions: str = "",
+    metrics_summary: str = "",
+    timeframe_label: str = "",
+    user: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Synthesizes a structured executive intelligence report grounded in `items` and `metrics_summary`,
+    tailored to `template_name` and the user's `custom_instructions`. Falls back deterministically
+    to a structured analytical digest when AI is disabled or offline.
+    """
+    clean_items = [it for it in (items or []) if isinstance(it, dict)]
+    if not clean_items:
+        return {"ok": False, "error": "no_items", "report_markdown": "", "ai_powered": False}
+
+    def _deterministic_report() -> Dict[str, Any]:
+        from collections import Counter
+
+        by_cat: Counter = Counter()
+        by_stream: Counter = Counter()
+        by_tone: Counter = Counter()
+        for it in clean_items:
+            by_cat[str(it.get("category") or "Uncategorized")] += 1
+            by_stream[str(it.get("stream") or "News")] += 1
+            by_tone[str(it.get("tone") or it.get("sentiment") or "Neutral")] += 1
+
+        lines = [
+            f"## {report_title}",
+            f"**Window:** {timeframe_label or 'Active Timeframe'}  |  **Template:** {template_name}  |  **Sample:** {len(clean_items)} items",
+            "",
+            "### 1. Executive Coverage & Sentiment Snapshot",
+        ]
+        if metrics_summary:
+            lines.append(metrics_summary)
+        cat_line = ", ".join(f"**{k}** ({v})" for k, v in by_cat.most_common(6))
+        stream_line = ", ".join(f"**{k}** ({v})" for k, v in by_stream.most_common())
+        tone_line = ", ".join(f"**{k}** ({v})" for k, v in by_tone.most_common())
+        lines.extend([
+            f"- **Streams Covered:** {stream_line}",
+            f"- **Primary Tracks:** {cat_line}",
+            f"- **Tone & Sentiment Mix:** {tone_line}",
+            "",
+            "### 2. Key Developments by Track",
+        ])
+        grouped: Dict[str, List[Dict[str, Any]]] = {}
+        for it in clean_items[:24]:
+            grouped.setdefault(str(it.get("category") or "General"), []).append(it)
+        for cat_name, grp in grouped.items():
+            lines.append(f"#### {cat_name}")
+            for idx_g, g_it in enumerate(grp[:5], 1):
+                hl = re.sub(r"\s+", " ", str(g_it.get("headline_en") or g_it.get("title") or "")).strip()[:180]
+                src = str(g_it.get("source") or "Source")
+                tone = str(g_it.get("tone") or g_it.get("sentiment") or "Neutral")
+                lines.append(f"- **{hl}** — *{src}* (`{tone}`)")
+            lines.append("")
+        return {
+            "ok": True,
+            "ai_powered": False,
+            "engine_label": "Deterministic Analytical Engine",
+            "report_markdown": "\n".join(lines).strip(),
+        }
+
+    access = check_user_ai_access(user, feature="digest")
+    if not access["allowed"]:
+        return _deterministic_report()
+
+    ctx_lines: List[str] = []
+    for idx, it in enumerate(clean_items[:18], 1):
+        st_lbl = str(it.get("stream") or "News")
+        src = str(it.get("source") or "")
+        cat = str(it.get("category") or "")
+        tone = str(it.get("tone") or it.get("sentiment") or "Neutral")
+        hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()[:150]
+        snip = re.sub(r"\s+", " ", str(it.get("summary") or "")).strip()[:190]
+        ctx_lines.append(f"[{idx}] ({st_lbl} | {src} | {cat} | Tone: {tone}) {hl} — {snip}")
+
+    template_guidance = {
+        "Executive Geopolitical Brief": (
+            "Structure into: 1) Executive Assessment, 2) Bilateral & Geopolitical Dynamics (India, China, External), "
+            "3) Media vs. Social Sentiment Signals, and 4) Watchlist & Implications."
+        ),
+        "Bilateral Deep-Dive (India / China / External)": (
+            "Structure into: 1) Key Bilateral Developments, 2) Cross-Border Press vs. Domestic Framing, "
+            "3) Diplomatic/Economic Friction & Cooperation Points, and 4) Outlook."
+        ),
+        "Media vs. Social Sentiment Assessment": (
+            "Structure into: 1) Mainstream Press Tone Overview, 2) Social Media Public Mood & Alert Signals, "
+            "3) Narrative Divergence (where public reaction differs from press), and 4) Key Voices."
+        ),
+        "Daily Diplomatic Situation Report (SITREP)": (
+            "Use crisp diplomatic SITREP headings: 1) BLUF (Bottom Line Up Front), 2) Political & Security Updates, "
+            "3) Foreign & Economic Relations, 4) Public & Social Pulse."
+        ),
+        "Custom User Specification": "Follow the user's custom instructions below precisely for structure, tone, and sections.",
+    }.get(template_name, "Use clear markdown headings, concise analytical bullets, and inline [1], [2] citations.")
+
+    user_instr = (custom_instructions or "").strip()
+    fp = f"{template_name}|{user_instr}|{timeframe_label}|" + "|".join(ctx_lines[:10])
+    ckey = _make_cache_key("custom_report_v1", report_title[:40], fp)
+    cached = _get_cached_response(ckey)
+    if cached and cached.get("report_markdown"):
+        _log_ai_usage(user, feature="digest", cached_hit=True)
+        return {
+            "ok": True,
+            "ai_powered": True,
+            "cached": True,
+            "engine_label": f"{LOCAL_AI_MODEL_LABEL} (Cached)",
+            "report_markdown": str(cached["report_markdown"]),
+        }
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are a senior South Asian Geopolitical & Media Intelligence Analyst writing a professional "
+                "briefing on Nepal. Use ONLY the provided monitored evidence and metrics—do not invent facts. "
+                "Cite numbered evidence inline like [1], [2]. Write crisp, publication-grade Markdown.\n"
+                f"Template Guidance: {template_guidance}"
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"Report Title: {report_title}\n"
+                + (f"Timeframe: {timeframe_label}\n" if timeframe_label else "")
+                + (f"Quantitative Snapshot:\n{metrics_summary}\n\n" if metrics_summary else "")
+                + (f"User Custom Instructions (HIGHEST PRIORITY):\n{user_instr}\n\n" if user_instr else "")
+                + "Monitored Evidence:\n"
+                + "\n".join(ctx_lines)
+            ),
+        },
+    ]
+
+    res = _call_local_chat_completion(messages, max_tokens=780, temperature=0.2, interactive=True)
+    if not res.get("ok") or not res.get("text"):
+        _log_ai_usage(user, feature="digest", fallback_used=True)
+        return _deterministic_report()
+
+    md_out = res["text"].strip()
+    _save_cached_response(ckey, feature="digest", item_id=report_title[:60], payload={"report_markdown": md_out})
+    _log_ai_usage(
+        user,
+        feature="digest",
+        prompt_tokens=res.get("prompt_tokens", 0),
+        completion_tokens=res.get("completion_tokens", 0),
+        latency_ms=res.get("latency_ms", 0),
+    )
+    return {
+        "ok": True,
+        "ai_powered": True,
+        "cached": False,
+        "engine_label": LOCAL_AI_MODEL_LABEL,
+        "report_markdown": md_out,
     }

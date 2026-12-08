@@ -6920,203 +6920,752 @@ def _select_qa_evidence_items(question: str, all_items: List[Dict[str, Any]], ma
     return [x[2] for x in scored[:max_items]]
 
 
-def _render_analytics_dashboard_tab(
-    ana_bundle: Dict[str, Any],
+def _render_geopolitics_view(
+    snap: Dict[str, Any],
+    tf_lbl: str,
     is_online: bool,
     cur_u: Dict[str, Any],
     ai_allowed: bool,
 ) -> None:
-    """Renders real-time KPIs, category distribution, hourly velocity, top sources, and social sentiment."""
+    """Executive analytics for Nepal geopolitics, bilateral tracks, and international politics."""
     import altair as alt
     import pandas as pd
-    from collections import Counter
+    from nepal_analytics import GEOPOLITICAL_CATEGORIES
 
-    nep_items = ana_bundle.get("nepali") or []
-    ind_items = ana_bundle.get("indian") or []
-    soc_items = ana_bundle.get("x") or []
-    total_n = len(nep_items) + len(ind_items) + len(soc_items)
+    records = snap["records"]
+    geo_records = snap["geo_records"]
+    total_n = snap["total_count"]
+    sparks = snap["sparklines"]
 
-    if total_n == 0:
-        render_empty_state(
-            "📊",
-            "No items in active timeframe",
-            "Widen the date/time filter above to view coverage analytics across Nepali portals, Indian press, and social media.",
+    k1, k2, k3, k4 = st.columns(4, gap="small")
+    with k1:
+        st.metric(
+            "Geopolitical & foreign share",
+            f"{snap['geo_count']:,}",
+            f"{snap['geo_share_pct']}% of {total_n:,} items",
+            delta_arrow="off",
+            border=True,
+            chart_data=sparks["geo"],
+            chart_type="area",
+        )
+    with k2:
+        in_share = round((snap["india_count"] / max(1, snap["geo_count"])) * 100, 1) if snap["geo_count"] else 0.0
+        st.metric(
+            "India–Nepal track",
+            f"{snap['india_count']:,}",
+            f"{in_share}% of geopolitical items",
+            delta_arrow="off",
+            border=True,
+            chart_data=sparks["india"],
+            chart_type="line",
+        )
+    with k3:
+        cn_share = round((snap["china_count"] / max(1, snap["geo_count"])) * 100, 1) if snap["geo_count"] else 0.0
+        st.metric(
+            "China–Nepal track",
+            f"{snap['china_count']:,}",
+            f"{cn_share}% of geopolitical items",
+            delta_arrow="off",
+            border=True,
+            chart_data=sparks["china"],
+            chart_type="line",
+        )
+    with k4:
+        multi_n = snap["external_count"] + snap["regional_count"] + snap["intl_count"]
+        st.metric(
+            "External, South Asia & global",
+            f"{multi_n:,}",
+            f"Ext {snap['external_count']} · BD/PK {snap['regional_count']} · Intl {snap['intl_count']}",
+            delta_arrow="off",
+            border=True,
+            chart_data=sparks["ext"],
+            chart_type="bar",
+        )
+
+    if not geo_records:
+        st.info(
+            "No geopolitical or foreign-policy items in the current timeframe. Widen the date window above (for example, 24h or 7d) to analyze bilateral and international dynamics.",
+            icon=":material/public:",
+            title="No geopolitical items in window",
         )
         return
 
-    india_nepal_n = (
-        sum(1 for a in nep_items if canonical_category(a.get("primary_section") or a.get("structured_category")) == "India in Nepal")
-        + sum(1 for a in ind_items if canonical_category(a.get("primary_section") or a.get("structured_category")) == "India in Nepal")
-        + sum(1 for p in soc_items if canonical_category(p.get("structured_category")) == "India in Nepal")
-    )
-    india_pct = round((india_nepal_n / total_n) * 100, 1) if total_n else 0.0
-    fb_n = sum(1 for p in soc_items if str(p.get("platform") or "").lower() == "facebook")
-    x_n = len(soc_items) - fb_n
-
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Total Monitored", f"{total_n:,}", f"{len(nep_items):,} NP · {len(ind_items):,} IN")
-    k2.metric("News Portals + Press", f"{len(nep_items) + len(ind_items):,}", f"{len(nep_items):,} Nepali · {len(ind_items):,} Indian")
-    k3.metric("Social Voices", f"{len(soc_items):,}", f"{x_n:,} X · {fb_n:,} Facebook")
-    k4.metric("India-Nepal Focus", f"{india_nepal_n:,}", f"{india_pct}% of window")
-
-    # Optional 1-click AI Window Synthesis
-    if ai_allowed and is_online:
+    c_mat, c_vel = st.columns(2, gap="medium")
+    with c_mat:
         with st.container(border=True):
-            ac1, ac2 = st.columns([3.4, 1.2], vertical_alignment="center")
-            with ac1:
-                st.markdown("**AI Window Takeaways** · `✨ Gemma 3 4B · Local GPU`")
-                st.caption("Synthesize the top emerging developments across this analytics window on your local GPU.")
-            with ac2:
-                if st.button(
-                    "Summarize Window",
-                    icon=":material/auto_awesome:",
-                    key="btn_ana_ai_summary",
-                    width="stretch",
-                ):
-                    from nepal_ai import generate_ai_trending_headlines
-                    _pool = []
-                    for a in (nep_items[:25] + ind_items[:15]):
-                        _pool.append({
-                            "title": (a.get("headline_english") or a.get("title") or "").strip(),
-                            "source": a.get("source", ""),
-                            "app_category": canonical_category(a.get("primary_section") or a.get("structured_category")),
-                        })
-                    for p in soc_items[:15]:
-                        _pool.append({
-                            "title": (p.get("text") or "").strip()[:140],
-                            "source": p.get("author_name") or p.get("handle") or "Social",
-                            "app_category": canonical_category(p.get("structured_category")),
-                        })
-                    with st.spinner("Synthesizing analytics window on Local GPU…"):
-                        _syn = generate_ai_trending_headlines(items=_pool, max_bullets=5, user=cur_u)
-                    st.session_state.pop("_user_ai_cfg_cache", None)
-                    if _syn.get("ok") and _syn.get("headlines"):
-                        st.session_state["ana_ai_window_bullets"] = _syn["headlines"]
-                        st.session_state["ana_ai_window_eng"] = _syn.get("engine_label") or "Gemma 3 4B · Local GPU"
-                        st.toast("Analytics takeaways generated by Local GPU AI", icon=":material/auto_awesome:")
-                        st.rerun()
-                    else:
-                        st.warning("Local GPU AI server is temporarily busy or offline.")
-            if st.session_state.get("ana_ai_window_bullets"):
-                st.caption(f"✨ Generated by {st.session_state.get('ana_ai_window_eng', 'Local GPU AI')}")
-                for b_txt in st.session_state["ana_ai_window_bullets"]:
-                    st.markdown(f"- {b_txt}")
-
-    # Row 1: Category Distribution + Hourly Stream Timeline
-    c_left, c_right = st.columns(2, gap="medium")
-    with c_left:
-        with st.container(border=True):
-            st.markdown("##### Category Distribution")
-            cat_counts: Counter = Counter()
-            for a in nep_items + ind_items:
-                cat_counts[canonical_category(a.get("primary_section") or a.get("structured_category"))] += 1
-            for p in soc_items:
-                cat_counts[canonical_category(p.get("structured_category"))] += 1
-            df_cat = pd.DataFrame(
-                [{"Category": k, "Items": v} for k, v in cat_counts.most_common()]
-            )
-            if not df_cat.empty:
-                chart_cat = (
-                    alt.Chart(df_cat)
-                    .mark_bar(cornerRadiusEnd=4, color="#0071E3")
-                    .encode(
-                        x=alt.X("Items:Q", title="Items"),
-                        y=alt.Y("Category:N", sort="-x", title=None),
-                        tooltip=["Category", "Items"],
-                    )
-                    .properties(height=270)
-                )
-                st.altair_chart(chart_cat, width="stretch")
-
-    with c_right:
-        with st.container(border=True):
-            st.markdown("##### Coverage Velocity Over Time")
-            t_rows = []
-            for stream_lbl, seq in (("Nepali Media", nep_items), ("Indian Press", ind_items), ("Social Media", soc_items)):
-                for it in seq:
-                    dt_v = it.get("published_dt")
-                    if dt_v:
-                        t_rows.append({"Hour": dt_v.replace(minute=0, second=0, microsecond=0), "Stream": stream_lbl})
-            if t_rows:
-                df_time = pd.DataFrame(t_rows).groupby(["Hour", "Stream"]).size().reset_index(name="Items")
-                chart_time = (
-                    alt.Chart(df_time)
-                    .mark_line(point=True, strokeWidth=2.2)
-                    .encode(
-                        x=alt.X("Hour:T", title=None),
-                        y=alt.Y("Items:Q", title="Items / hr"),
-                        color=alt.Color("Stream:N", legend=alt.Legend(orient="bottom")),
-                        tooltip=["Hour:T", "Stream", "Items"],
-                    )
-                    .properties(height=270)
-                )
-                st.altair_chart(chart_time, width="stretch")
-            else:
-                st.info("No timestamped items available for timeline chart.")
-
-    # Row 2: Top Active Sources + Social Sentiment Breakdown
-    s_left, s_right = st.columns(2, gap="medium")
-    with s_left:
-        with st.container(border=True):
-            st.markdown("##### Top Active Sources")
-            src_counts: Counter = Counter()
-            for a in nep_items + ind_items:
-                src_name = str(a.get("source") or "").strip()
-                if src_name:
-                    src_counts[src_name] += 1
-            for p in soc_items:
-                src_name = str(p.get("author_name") or p.get("handle") or "").strip()
-                if src_name:
-                    src_counts[src_name] += 1
-            df_src = pd.DataFrame([{"Source": k, "Items": v} for k, v in src_counts.most_common(10)])
-            if not df_src.empty:
-                chart_src = (
-                    alt.Chart(df_src)
-                    .mark_bar(cornerRadiusEnd=4, color="#34C759")
-                    .encode(
-                        x=alt.X("Items:Q", title="Items"),
-                        y=alt.Y("Source:N", sort="-x", title=None),
-                        tooltip=["Source", "Items"],
-                    )
-                    .properties(height=260)
-                )
-                st.altair_chart(chart_src, width="stretch")
-
-    with s_right:
-        with st.container(border=True):
-            st.markdown("##### Social Sentiment & Alert Signals")
-            sent_counts: Counter = Counter()
-            for p in soc_items:
-                sent_counts[str(p.get("sentiment") or "Neutral").strip()] += 1
-            if sent_counts:
-                df_sent = pd.DataFrame([{"Sentiment": k, "Posts": v} for k, v in sent_counts.most_common()])
-                chart_sent = (
-                    alt.Chart(df_sent)
+            st.markdown("**Bilateral & international framing by stream**")
+            st.caption("Compares Nepali newsrooms, Indian press, and social voices across foreign-policy tracks.")
+            mat_rows = [
+                {"Track": r["category"], "Stream": r["stream"]}
+                for r in geo_records
+                if r["category"] in GEOPOLITICAL_CATEGORIES
+            ]
+            if mat_rows:
+                df_mat = pd.DataFrame(mat_rows).groupby(["Track", "Stream"]).size().reset_index(name="Items")
+                ch_mat = (
+                    alt.Chart(df_mat)
                     .mark_bar(cornerRadiusEnd=4)
                     .encode(
-                        x=alt.X("Posts:Q", title="Social Posts"),
-                        y=alt.Y("Sentiment:N", sort="-x", title=None),
+                        x=alt.X("Items:Q", title="Monitored items"),
+                        y=alt.Y("Track:N", sort="-x", title=None),
                         color=alt.Color(
-                            "Sentiment:N",
+                            "Stream:N",
                             scale=alt.Scale(
-                                domain=["Alert / Critical", "Negative", "Neutral", "Positive"],
-                                range=["#FF3B30", "#FF9500", "#8E8E93", "#34C759"],
+                                domain=["Nepali Media", "Indian Press", "Social Media"],
+                                range=["#0071E3", "#FF9500", "#5856D6"],
                             ),
-                            legend=None,
+                            legend=alt.Legend(orient="bottom", title=None),
                         ),
-                        tooltip=["Sentiment", "Posts"],
+                        tooltip=["Track", "Stream", "Items"],
                     )
-                    .properties(height=260)
+                    .properties(height=275)
                 )
-                st.altair_chart(chart_sent, width="stretch")
+                st.altair_chart(ch_mat, width="stretch", alt="Bilateral and international coverage by stream")
+
+    with c_vel:
+        with st.container(border=True):
+            st.markdown("**Diplomatic & geopolitical sub-themes**")
+            st.caption("Key thematic drivers extracted across bilateral and international stories.")
+            th_items = sorted(snap["theme_counts"].items(), key=lambda kv: kv[1], reverse=True)
+            if th_items:
+                df_th = pd.DataFrame([{"Theme": k, "Mentions": v} for k, v in th_items])
+                ch_th = (
+                    alt.Chart(df_th)
+                    .mark_bar(cornerRadiusEnd=4, color="#0A84FF")
+                    .encode(
+                        x=alt.X("Mentions:Q", title="Tagged items"),
+                        y=alt.Y("Theme:N", sort="-x", title=None),
+                        tooltip=["Theme", "Mentions"],
+                    )
+                    .properties(height=275)
+                )
+                st.altair_chart(ch_th, width="stretch", alt="Geopolitical sub-themes frequency")
+
+    # Track explorer + optional 1-click AI Geopolitical Brief
+    with st.container(border=True):
+        f_col1, f_col2 = st.columns([3.3, 1.3], vertical_alignment="center")
+        with f_col1:
+            track_pick = st.segmented_control(
+                "Geopolitical track filter",
+                options=[
+                    "All Geopolitics",
+                    "India in Nepal",
+                    "China in Nepal",
+                    "Nepal-External",
+                    "South Asia (BD/PK)",
+                    "International News",
+                ],
+                default="All Geopolitics",
+                key="ana_geo_track_pick",
+                label_visibility="collapsed",
+            ) or "All Geopolitics"
+        with f_col2:
+            gen_geo_ai = st.button(
+                "AI Geopolitical Brief",
+                icon=":material/auto_awesome:",
+                key="btn_ana_geo_brief",
+                disabled=not (ai_allowed and is_online),
+                help="Synthesize an executive assessment of the selected geopolitical track on Local GPU AI",
+                width="stretch",
+            )
+
+        if track_pick == "All Geopolitics":
+            track_items = geo_records
+        elif track_pick == "South Asia (BD/PK)":
+            track_items = [r for r in geo_records if r["category"] in ("Bangladesh in Nepal", "Pakistan in Nepal")]
+        else:
+            track_items = [r for r in geo_records if r["category"] == track_pick]
+
+        if gen_geo_ai and track_items:
+            from nepal_ai import generate_custom_intelligence_report
+            from nepal_analytics import format_metrics_summary_for_prompt
+            with st.spinner(f"Synthesizing {track_pick} assessment on Local GPU…"):
+                rep = generate_custom_intelligence_report(
+                    items=track_items,
+                    report_title=f"{track_pick} — Geopolitical Assessment",
+                    template_name="Bilateral Deep-Dive (India / China / External)",
+                    metrics_summary=format_metrics_summary_for_prompt(snap, track_items),
+                    timeframe_label=tf_lbl,
+                    user=cur_u,
+                )
+            st.session_state.pop("_user_ai_cfg_cache", None)
+            if rep.get("ok") and rep.get("report_markdown"):
+                st.session_state["ana_geo_ai_md"] = rep["report_markdown"]
+                st.session_state["ana_geo_ai_lbl"] = f"{track_pick} · {rep.get('engine_label', 'Local GPU AI')}"
+                st.toast(f"Generated {track_pick} brief ({rep.get('engine_label', '')})", icon=":material/auto_awesome:")
+
+        if st.session_state.get("ana_geo_ai_md"):
+            with st.expander(f"✨ AI Assessment — {st.session_state.get('ana_geo_ai_lbl', '')}", expanded=True):
+                st.markdown(st.session_state["ana_geo_ai_md"])
+
+        df_geo_tbl = pd.DataFrame([
+            {
+                "Track": r["category"],
+                "Stream": r["stream"],
+                "Source": r["source"],
+                "Headline / Post": r["headline_en"] or r["title"],
+                "Tone": r["sentiment"],
+                "Themes": ", ".join(r["themes"][:2]),
+                "Time": r["timestamp"],
+                "Link": r["link"],
+            }
+            for r in track_items[:60]
+        ])
+        if not df_geo_tbl.empty:
+            st.dataframe(
+                df_geo_tbl,
+                width="stretch",
+                hide_index=True,
+                height=310,
+                column_config={
+                    "Link": st.column_config.LinkColumn("Source URL", display_text="Open ↗"),
+                },
+                alt="Filtered geopolitical and foreign policy items",
+            )
+        else:
+            st.caption(f"No items for **{track_pick}** in this timeframe.")
+
+
+def _render_sentiment_view(snap: Dict[str, Any]) -> None:
+    """Compares Overall Mainstream Media Sentiment vs. Social Media Sentiment."""
+    import altair as alt
+    import pandas as pd
+    from nepal_analytics import SENTIMENT_ORDER, sentiment_index_descriptor
+
+    m_idx = snap["media_sentiment_index"]
+    s_idx = snap["social_sentiment_index"]
+    div = snap["sentiment_divergence"]
+    media_recs = snap["media_records"]
+    social_recs = snap["social_records"]
+
+    k1, k2, k3, k4 = st.columns(4, gap="small")
+    with k1:
+        st.metric(
+            "Overall media tone index",
+            f"{m_idx:+d} / 100",
+            f"{sentiment_index_descriptor(m_idx)} ({len(media_recs):,} articles)",
+            delta_arrow="off",
+            border=True,
+        )
+    with k2:
+        st.metric(
+            "Social media sentiment index",
+            f"{s_idx:+d} / 100",
+            f"{sentiment_index_descriptor(s_idx)} ({len(social_recs):,} posts)",
+            delta_arrow="off",
+            border=True,
+        )
+    with k3:
+        div_lbl = "Social more critical than press" if div < -5 else ("Social more positive than press" if div > 5 else "Aligned with mainstream press")
+        st.metric(
+            "Media–social divergence",
+            f"{div:+d} pts",
+            div_lbl,
+            delta_arrow="off",
+            border=True,
+        )
+    with k4:
+        m_al = snap["media_tone_counts"].get("Alert / Critical", 0)
+        s_al = snap["social_tone_counts"].get("Alert / Critical", 0)
+        st.metric(
+            "Alert & critical signals",
+            f"{snap['alert_count']:,}",
+            f"{m_al:,} press · {s_al:,} social",
+            delta_arrow="off",
+            border=True,
+        )
+
+    tone_scale = alt.Scale(
+        domain=list(SENTIMENT_ORDER),
+        range=["#FF3B30", "#FF9500", "#8E8E93", "#34C759"],
+    )
+
+    c1, c2 = st.columns(2, gap="medium")
+    with c1:
+        with st.container(border=True):
+            st.markdown("**Mainstream media tone by category**")
+            st.caption("Tone distribution across Nepali news portals and Indian press coverage.")
+            if media_recs:
+                df_m = (
+                    pd.DataFrame([{"Category": r["category"], "Tone": r["sentiment"]} for r in media_recs])
+                    .groupby(["Category", "Tone"])
+                    .size()
+                    .reset_index(name="Articles")
+                )
+                ch_m = (
+                    alt.Chart(df_m)
+                    .mark_bar(cornerRadiusEnd=3)
+                    .encode(
+                        x=alt.X("Articles:Q", title="Articles"),
+                        y=alt.Y("Category:N", sort="-x", title=None),
+                        color=alt.Color("Tone:N", scale=tone_scale, legend=alt.Legend(orient="bottom", title=None)),
+                        tooltip=["Category", "Tone", "Articles"],
+                    )
+                    .properties(height=285)
+                )
+                st.altair_chart(ch_m, width="stretch", alt="Mainstream media tone by category")
             else:
-                st.info("No social posts in the active timeframe.")
+                st.caption("No mainstream press articles in active timeframe.")
+
+    with c2:
+        with st.container(border=True):
+            st.markdown("**Social media sentiment by platform & track**")
+            st.caption("Public mood across monitored X handles and Facebook pages.")
+            if social_recs:
+                df_s = (
+                    pd.DataFrame([
+                        {"Category": f"{r['category']} ({r['platform']})", "Sentiment": r["sentiment"]}
+                        for r in social_recs
+                    ])
+                    .groupby(["Category", "Sentiment"])
+                    .size()
+                    .reset_index(name="Posts")
+                )
+                ch_s = (
+                    alt.Chart(df_s)
+                    .mark_bar(cornerRadiusEnd=3)
+                    .encode(
+                        x=alt.X("Posts:Q", title="Social posts"),
+                        y=alt.Y("Category:N", sort="-x", title=None),
+                        color=alt.Color("Sentiment:N", scale=tone_scale, legend=alt.Legend(orient="bottom", title=None)),
+                        tooltip=["Category", "Sentiment", "Posts"],
+                    )
+                    .properties(height=285)
+                )
+                st.altair_chart(ch_s, width="stretch", alt="Social media sentiment by platform and category")
+            else:
+                st.caption("No social posts in active timeframe.")
+
+    # High-priority Alert / Friction Watchlist
+    alert_items = [r for r in snap["records"] if r["sentiment"] in ("Alert / Critical", "Negative")]
+    with st.container(border=True):
+        st.markdown("**High-alert & friction watchlist (press + social)**")
+        if alert_items:
+            df_al = pd.DataFrame([
+                {
+                    "Signal": r["sentiment"],
+                    "Stream": f"{r['stream']}" + (f" · {r['platform']}" if r["is_social"] else ""),
+                    "Category": r["category"],
+                    "Source / Voice": r["source"],
+                    "Headline / Post": r["headline_en"] or r["title"],
+                    "Time": r["timestamp"],
+                    "Link": r["link"],
+                }
+                for r in alert_items[:40]
+            ])
+            st.dataframe(
+                df_al,
+                width="stretch",
+                hide_index=True,
+                height=280,
+                column_config={
+                    "Link": st.column_config.LinkColumn("Source", display_text="Open ↗"),
+                },
+                alt="High-alert and critical sentiment items",
+            )
+        else:
+            st.caption("No high-alert or friction items detected in this timeframe.")
+
+
+def _render_custom_queries_view(
+    snap: Dict[str, Any],
+    tf_lbl: str,
+    gpu_health: Dict[str, Any],
+    access: Dict[str, Any],
+    ai_cfg: Dict[str, Any],
+    cur_u: Dict[str, Any],
+) -> None:
+    """Scoped custom intelligence Q&A grounded in monitored evidence."""
+    from nepal_ai import stream_ask_the_monitor
+    from nepal_analytics import GEOPOLITICAL_CATEGORIES
+
+    if not access.get("allowed"):
+        reason = access.get("reason")
+        if reason == "daily_limit_reached":
+            st.warning(
+                f"You have used all {ai_cfg.get('daily_request_limit', 0)} AI requests for the past 24 hours. "
+                "Ask an administrator in Settings to raise your daily limit, or use the Geopolitics and Sentiment views.",
+                icon=":material/hourglass_top:",
+                title="24-hour AI request limit reached",
+            )
+        else:
+            render_empty_state(
+                "🔒",
+                "Custom AI Queries — Restricted Access",
+                "Local GPU AI is enabled for selected accounts. Ask an administrator to enable AI access in Settings → All Users.",
+            )
+        return
+
+    is_online = bool(gpu_health.get("online"))
+    lim = int(ai_cfg.get("daily_request_limit") or 0)
+    used = int(ai_cfg.get("calls_24h") or 0)
+    quota_lbl = f"{used} used (24h · Unlimited)" if lim == 0 else f"{used} / {lim} requests (24h)"
+
+    st.session_state.setdefault("ai_qa_messages", [])
+
+    with st.container(border=True):
+        hc1, hc2, hc3 = st.columns([2.4, 2.2, 0.9], vertical_alignment="center")
+        with hc1:
+            eng_dot = "🟢" if is_online else "⚪"
+            mode_tag = "Remote Tunnel" if gpu_health.get("is_remote") else "Local GPU"
+            eng_txt = f"{eng_dot} {gpu_health.get('model', 'Gemma 3 4B')} ({mode_tag}) · {'Online' if is_online else 'Offline'}"
+            st.markdown(f"**Custom Intelligence Query** · `{eng_txt}`")
+            st.caption(f"Window: {tf_lbl} · {quota_lbl}")
+        with hc2:
+            scope_pick = st.segmented_control(
+                "Evidence focus",
+                options=["All Streams", "Geopolitics Only", "India–Nepal", "China–Nepal", "Social Pulse"],
+                default="All Streams",
+                key="ana_qa_scope_pick",
+                label_visibility="collapsed",
+            ) or "All Streams"
+        with hc3:
+            if st.button("Clear chat", icon=":material/refresh:", key="btn_clear_ai_qa", disabled=not bool(st.session_state["ai_qa_messages"]), width="stretch"):
+                st.session_state["ai_qa_messages"] = []
+                st.rerun()
+
+    all_recs = snap["records"]
+    if scope_pick == "Geopolitics Only":
+        scoped_pool = [r for r in all_recs if r["category"] in GEOPOLITICAL_CATEGORIES]
+    elif scope_pick == "India–Nepal":
+        scoped_pool = [r for r in all_recs if r["category"] == "India in Nepal"]
+    elif scope_pick == "China–Nepal":
+        scoped_pool = [r for r in all_recs if r["category"] == "China in Nepal"]
+    elif scope_pick == "Social Pulse":
+        scoped_pool = [r for r in all_recs if r["is_social"]]
+    else:
+        scoped_pool = all_recs
+
+    if not is_online:
+        is_adm = str(cur_u.get("role") or "").lower() == "admin"
+        msg_off = (
+            "Local Vulkan GPU server (`llama-server`) is currently unreachable. "
+            + ("Check **Settings → Local AI Engine** (or verify your iMac & `ai.gkshah.com.np` tunnel are running)." if is_adm
+               else "Ask an administrator to start the Local AI Engine.")
+        )
+        st.info(msg_off, icon=":material/memory:", title="Local GPU engine offline")
+
+    suggestions = {
+        ":material/public: Geopolitical overview": "Analyze the most significant geopolitical and foreign-policy developments involving Nepal in this window.",
+        ":material/handshake: India vs. China dynamics": "Compare the latest India-Nepal and China-Nepal developments, diplomatic signals, and media framing.",
+        ":material/monitoring: Media vs. social mood": "How does public sentiment on social media compare with mainstream press coverage right now?",
+        ":material/warning: Emerging risks & alerts": "Identify the top critical alerts, disputes, or political friction points requiring monitoring.",
+    }
+
+    for msg in st.session_state["ai_qa_messages"]:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+            refs = msg.get("sources") or []
+            if refs:
+                with st.expander(f"Referenced sources ({len(refs)})", expanded=False):
+                    for idx_r, r_it in enumerate(refs, 1):
+                        r_hl = r_it.get("headline_en") or r_it.get("title") or "Source"
+                        r_lk = r_it.get("link") or ""
+                        r_tn = r_it.get("sentiment") or "Neutral"
+                        if r_lk:
+                            st.markdown(f"**[{idx_r}]** [{r_hl}]({r_lk}) — *{r_it.get('source', '')}* ({r_it.get('stream', '')} · `{r_tn}`)")
+                        else:
+                            st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}* (`{r_tn}`)")
+
+    prompt = st.chat_input(
+        f"Ask a custom question across {len(scoped_pool):,} {scope_pick.lower()} items…",
+        submit_mode="stop",
+        disabled=not is_online,
+    )
+
+    if not st.session_state["ai_qa_messages"] and is_online:
+        sug_slot = st.empty()
+        picked = sug_slot.pills(
+            "Starter intelligence queries",
+            options=list(suggestions.keys()),
+            label_visibility="collapsed",
+            key="ai_qa_starter_pills",
+        )
+        if picked:
+            prompt = suggestions[picked]
+        if prompt:
+            sug_slot.empty()
+
+    if prompt:
+        st.session_state["ai_qa_messages"].append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
+
+        with st.chat_message("assistant"):
+            pool_for_q = scoped_pool if scoped_pool else all_recs
+            with st.status(":shimmer[Retrieving grounded evidence…]", type="compact") as st_box:
+                matched_items = _select_qa_evidence_items(prompt, pool_for_q, max_items=12)
+                st_box.update(label=f"Grounded on {len(matched_items)} monitored items ({scope_pick}) · ✨ Gemma 3 4B · Local GPU", state="complete")
+            answer_txt = st.write_stream(
+                stream_ask_the_monitor(
+                    question=prompt,
+                    context_items=matched_items,
+                    timeframe_label=tf_lbl,
+                    user=cur_u,
+                )
+            )
+            if matched_items:
+                with st.expander(f"Referenced sources ({len(matched_items)})", expanded=False):
+                    for idx_r, r_it in enumerate(matched_items, 1):
+                        r_hl = r_it.get("headline_en") or r_it.get("title") or "Source"
+                        r_lk = r_it.get("link") or ""
+                        r_tn = r_it.get("sentiment") or "Neutral"
+                        if r_lk:
+                            st.markdown(f"**[{idx_r}]** [{r_hl}]({r_lk}) — *{r_it.get('source', '')}* ({r_it.get('stream', '')} · `{r_tn}`)")
+                        else:
+                            st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}* (`{r_tn}`)")
+
+        st.session_state.pop("_user_ai_cfg_cache", None)
+        st.session_state["ai_qa_messages"].append({
+            "role": "assistant",
+            "content": str(answer_txt or ""),
+            "sources": matched_items,
+        })
+
+
+def _render_custom_report_builder_view(
+    snap: Dict[str, Any],
+    tf_lbl: str,
+    is_online: bool,
+    cur_u: Dict[str, Any],
+) -> None:
+    """Generates custom analytical reports tailored to user instructions and downloadable in DOCX, HTML, MD, CSV, or TXT."""
+    from nepal_ai import generate_custom_intelligence_report
+    from nepal_analytics import (
+        GEOPOLITICAL_CATEGORIES,
+        export_report_csv,
+        export_report_docx,
+        export_report_html,
+        export_report_txt,
+        format_metrics_summary_for_prompt,
+    )
+    from nepal_config import STRUCTURED_CATEGORIES
+
+    all_recs = snap["records"]
+    if not all_recs:
+        st.info("No monitored items in the current timeframe to build a report. Widen the timeframe filter above.", icon=":material/description:")
+        return
+
+    with st.container(border=True):
+        st.markdown("**Custom Intelligence Report Specification**")
+        st.caption(
+            "Configure exact tracks, streams, report template, custom instructions, and output format. "
+            "Synthesizes via Local GPU AI when online, with automatic deterministic analytical fallback when offline."
+        )
+        with st.form("ana_custom_report_form", clear_on_submit=False):
+            r_c1, r_c2 = st.columns([1.6, 1.4], gap="medium")
+            with r_c1:
+                rep_title = st.text_input(
+                    "Report title",
+                    value="Nepal Geopolitical & Media Intelligence Brief",
+                    key="ana_rep_title",
+                )
+                rep_template = st.selectbox(
+                    "Report structure / style",
+                    options=[
+                        "Executive Geopolitical Brief",
+                        "Bilateral Deep-Dive (India / China / External)",
+                        "Media vs. Social Sentiment Assessment",
+                        "Daily Diplomatic Situation Report (SITREP)",
+                        "Custom User Specification",
+                    ],
+                    key="ana_rep_template",
+                )
+            with r_c2:
+                avail_cats = [c for c in STRUCTURED_CATEGORIES if c != "Uncategorized"] + ["Uncategorized"]
+                default_cats = [c for c in GEOPOLITICAL_CATEGORIES if snap["category_counts"].get(c, 0) > 0] or avail_cats[:5]
+                rep_cats = st.multiselect(
+                    "Included categories / tracks",
+                    options=avail_cats,
+                    default=default_cats,
+                    key="ana_rep_cats",
+                )
+                rep_streams = st.multiselect(
+                    "Included streams",
+                    options=["Nepali Media", "Indian Press", "Social Media"],
+                    default=["Nepali Media", "Indian Press", "Social Media"],
+                    key="ana_rep_streams",
+                )
+
+            f_c1, f_c2 = st.columns([2.2, 1.0], gap="medium")
+            with f_c1:
+                rep_custom = st.text_area(
+                    "Custom instructions (how you want the report written & structured)",
+                    placeholder=(
+                        "Example: Focus on India-Nepal hydropower and border diplomacy, contrast Indian press framing "
+                        "with Nepali social media reaction, and end with 3 actionable diplomatic takeaways."
+                    ),
+                    height=88,
+                    key="ana_rep_custom_instr",
+                )
+            with f_c2:
+                rep_kw = st.text_input(
+                    "Optional keyword filter",
+                    placeholder="e.g. hydropower, BRI, treaty",
+                    key="ana_rep_kw",
+                )
+                rep_format_pref = st.selectbox(
+                    "Primary export format",
+                    options=[
+                        "Word Document (.docx)",
+                        "Executive HTML / Print-to-PDF (.html)",
+                        "Markdown (.md)",
+                        "WhatsApp / Plain Text (.txt)",
+                        "Filtered Dataset (.csv)",
+                    ],
+                    key="ana_rep_fmt",
+                )
+
+            gen_submit = st.form_submit_button(
+                "Generate Custom Report" + (" (Local GPU AI)" if is_online else " (Deterministic Mode)"),
+                icon=":material/auto_awesome:" if is_online else ":material/bolt:",
+                type="primary",
+                width="stretch",
+            )
+
+    if gen_submit:
+        kw_terms = [t.strip().lower() for t in (rep_kw or "").split(",") if t.strip()]
+        filtered = []
+        for r in all_recs:
+            if rep_cats and r["category"] not in rep_cats:
+                continue
+            if rep_streams and r["stream"] not in rep_streams:
+                continue
+            if kw_terms:
+                blob = f"{r['title']} {r['headline_en']} {r['summary']} {r['source']}".lower()
+                if not any(k in blob for k in kw_terms):
+                    continue
+            filtered.append(r)
+
+        if not filtered:
+            st.warning("No monitored items matched your selected categories/streams/keywords. Broaden the filters and retry.", icon=":material/filter_alt_off:")
+        else:
+            metrics_txt = format_metrics_summary_for_prompt(snap, filtered)
+            with st.spinner("Generating tailored intelligence report…"):
+                res_rep = generate_custom_intelligence_report(
+                    items=filtered,
+                    report_title=rep_title.strip() or "Nepal Intelligence Report",
+                    template_name=rep_template,
+                    custom_instructions=rep_custom,
+                    metrics_summary=metrics_txt,
+                    timeframe_label=tf_lbl,
+                    user=cur_u,
+                )
+            st.session_state.pop("_user_ai_cfg_cache", None)
+            if res_rep.get("ok"):
+                st.session_state["ana_built_report"] = {
+                    "title": rep_title.strip() or "Nepal Intelligence Report",
+                    "markdown": res_rep["report_markdown"],
+                    "engine_label": res_rep.get("engine_label", "Analytical Engine"),
+                    "ai_powered": bool(res_rep.get("ai_powered")),
+                    "timeframe": tf_lbl,
+                    "primary_format": rep_format_pref,
+                    "items": filtered[:40],
+                }
+                st.toast(f"Report generated ({res_rep.get('engine_label', '')})", icon=":material/check_circle:")
+
+    built = st.session_state.get("ana_built_report")
+    if built:
+        with st.container(border=True):
+            eng_badge = f"✨ AI · {built['engine_label']}" if built.get("ai_powered") else f"⚡ {built['engine_label']}"
+            st.caption(f"{eng_badge} · {len(built['items'])} grounded items · Window: {built['timeframe']}")
+
+            # Editable preview so user can fine-tune before exporting in any format
+            edited_md = st.text_area(
+                "Report preview & editor (Markdown)",
+                value=built["markdown"],
+                height=300,
+                key="ana_built_report_editor",
+            )
+            built["markdown"] = edited_md
+
+            slug = re.sub(r"[^a-z0-9]+", "_", built["title"].lower()).strip("_") or "nepal_intelligence_report"
+            docx_bytes = export_report_docx(
+                report_title=built["title"],
+                report_markdown=edited_md,
+                timeframe_label=built["timeframe"],
+                engine_label=built["engine_label"],
+                snap=snap,
+                items=built["items"],
+            )
+            html_str = export_report_html(
+                report_title=built["title"],
+                report_markdown=edited_md,
+                timeframe_label=built["timeframe"],
+                engine_label=built["engine_label"],
+                snap=snap,
+                items=built["items"],
+            )
+            txt_str = export_report_txt(
+                report_title=built["title"],
+                report_markdown=edited_md,
+                timeframe_label=built["timeframe"],
+                engine_label=built["engine_label"],
+            )
+            csv_str = export_report_csv(built["items"])
+
+            d1, d2, d3, d4, d5 = st.columns(5, gap="small")
+            pref = built.get("primary_format", "")
+            with d1:
+                st.download_button(
+                    "Word (.docx)",
+                    data=docx_bytes,
+                    file_name=f"{slug}.docx",
+                    mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    icon=":material/description:",
+                    type="primary" if ".docx" in pref else "secondary",
+                    width="stretch",
+                )
+            with d2:
+                st.download_button(
+                    "HTML / PDF (.html)",
+                    data=html_str.encode("utf-8"),
+                    file_name=f"{slug}.html",
+                    mime="text/html",
+                    icon=":material/language:",
+                    type="primary" if ".html" in pref else "secondary",
+                    width="stretch",
+                )
+            with d3:
+                st.download_button(
+                    "Markdown (.md)",
+                    data=edited_md.encode("utf-8"),
+                    file_name=f"{slug}.md",
+                    mime="text/markdown",
+                    icon=":material/article:",
+                    type="primary" if ".md" in pref else "secondary",
+                    width="stretch",
+                )
+            with d4:
+                st.download_button(
+                    "Briefing (.txt)",
+                    data=txt_str.encode("utf-8"),
+                    file_name=f"{slug}.txt",
+                    mime="text/plain",
+                    icon=":material/chat_paste_go:",
+                    type="primary" if ".txt" in pref else "secondary",
+                    width="stretch",
+                )
+            with d5:
+                st.download_button(
+                    "Dataset (.csv)",
+                    data=csv_str.encode("utf-8"),
+                    file_name=f"{slug}_data.csv",
+                    mime="text/csv",
+                    icon=":material/table_view:",
+                    type="primary" if ".csv" in pref else "secondary",
+                    width="stretch",
+                )
+
+            with st.expander("Rendered executive preview", expanded=True):
+                st.markdown(edited_md)
 
 
 @st.fragment
 def render_ai_analysis_section() -> None:
-    """Analytics Dashboard (all users) + Per-user gated 'Ask the Monitor' Local GPU AI Q&A workspace."""
-    from nepal_ai import check_local_ai_server_health, check_user_ai_access, stream_ask_the_monitor
+    """Professional Geopolitical, International, Media/Social Sentiment, Custom Q&A & Report Builder workspace."""
+    from nepal_ai import check_local_ai_server_health, check_user_ai_access
+    from nepal_analytics import build_analytics_snapshot
 
     _toolbar_columns("ai", {}, only_theme=True, show_timeframe=True)
 
@@ -7125,183 +7674,57 @@ def render_ai_analysis_section() -> None:
     ai_cfg = access.get("config") or _get_current_user_ai_config()
     gpu_health = check_local_ai_server_health(timeout=1.2)
     is_online = bool(gpu_health.get("online"))
+    tf_lbl = f"{fmt_short(filter_start_dt)} → {fmt_short(filter_end_dt)}"
 
     _ana_bundle = get_cached_analytics_bundle(
         start_iso=cache_start_dt.isoformat() if cache_start_dt else "",
         end_iso=cache_end_dt.isoformat() if cache_end_dt else "",
-        limit=250,
+        limit=350,
         data_version=_data_ver,
     )
+    snap = build_analytics_snapshot(_ana_bundle)
 
-    ana_tab_dash, ana_tab_qa = st.tabs(["📊 Analytics Dashboard", "✨ Ask the Monitor (AI Q&A)"])
+    view_options = [
+        ":material/public: Geopolitics & Foreign Policy",
+        ":material/monitoring: Media & Social Sentiment",
+        ":material/chat: Custom Queries (AI Q&A)",
+        ":material/description: Custom Report Builder",
+    ]
+    active_view = st.segmented_control(
+        "Analysis workspace section",
+        options=view_options,
+        default=view_options[0],
+        key="ana_workspace_view_seg",
+        label_visibility="collapsed",
+        width="stretch",
+    ) or view_options[0]
 
-    with ana_tab_dash:
-        _render_analytics_dashboard_tab(
-            _ana_bundle,
+    if active_view == view_options[0]:
+        _render_geopolitics_view(
+            snap,
+            tf_lbl=tf_lbl,
             is_online=is_online,
             cur_u=cur_u,
             ai_allowed=bool(access.get("allowed")),
         )
-
-    with ana_tab_qa:
-        if not access.get("allowed"):
-            reason = access.get("reason")
-            if reason == "daily_limit_reached":
-                st.warning(
-                    f"You have used all {ai_cfg.get('daily_request_limit', 0)} AI requests for the past 24 hours. "
-                    "Ask an administrator in Settings to raise your daily limit, or continue using the Analytics Dashboard.",
-                    icon=":material/hourglass_top:",
-                    title="24-hour AI request limit reached",
-                )
-            else:
-                render_empty_state(
-                    "🔒",
-                    "AI Intelligence — Restricted Access",
-                    "Local GPU AI ('Ask the Monitor' and AI Executive Briefs) is enabled only for selected accounts. "
-                    "Ask an administrator to enable AI access for your account in Settings → All Users.",
-                )
-            return
-
-        lim = int(ai_cfg.get("daily_request_limit") or 0)
-        used = int(ai_cfg.get("calls_24h") or 0)
-        quota_lbl = f"{used} used (24h · Unlimited)" if lim == 0 else f"{used} / {lim} requests (24h)"
-        evidence_pool: List[Dict[str, Any]] = []
-        for a in _ana_bundle.get("nepali", []):
-            evidence_pool.append({
-                "stream": "Nepali Media",
-                "title": (a.get("title") or "").strip(),
-                "headline_en": (a.get("headline_english") or "").strip(),
-                "summary": (a.get("summary") or "").strip(),
-                "category": canonical_category(a.get("primary_section") or a.get("structured_category")),
-                "source": a.get("source", "Nepali Media"),
-                "timestamp": a.get("exact_time") or a.get("relative_time", ""),
-                "published_dt": a.get("published_dt"),
-                "link": a.get("link", ""),
-            })
-        for a in _ana_bundle.get("indian", []):
-            evidence_pool.append({
-                "stream": "Indian Press",
-                "title": (a.get("title") or "").strip(),
-                "headline_en": (a.get("headline_english") or "").strip(),
-                "summary": (a.get("summary") or "").strip(),
-                "category": canonical_category(a.get("primary_section") or a.get("structured_category")),
-                "source": a.get("source", "Indian Press"),
-                "timestamp": a.get("exact_time") or a.get("relative_time", ""),
-                "published_dt": a.get("published_dt"),
-                "link": a.get("link", ""),
-            })
-        for p in _ana_bundle.get("x", []):
-            evidence_pool.append({
-                "stream": "Social Media",
-                "title": (p.get("text") or "").strip()[:140],
-                "headline_en": "",
-                "summary": (p.get("text") or "").strip(),
-                "category": canonical_category(p.get("structured_category")),
-                "source": f"{p.get('author_name', '')} ({p.get('handle', '')})".strip(),
-                "timestamp": p.get("exact_time") or p.get("relative_time", ""),
-                "published_dt": p.get("published_dt"),
-                "link": p.get("link", ""),
-            })
-        evidence_pool.sort(key=lambda x: x.get("published_dt") or MIN_DATE, reverse=True)
-
-        st.session_state.setdefault("ai_qa_messages", [])
-
-        with st.container(border=True):
-            h_c1, h_c2 = st.columns([3.6, 1.0], vertical_alignment="center")
-            with h_c1:
-                eng_dot = "🟢" if is_online else "⚪"
-                eng_txt = f"{eng_dot} {gpu_health.get('model', 'Local GPU')} · {'Online' if is_online else 'Offline'}"
-                st.markdown(f"**Ask the Monitor** · `{eng_txt}`")
-                st.caption(f"{len(evidence_pool):,} stories in active timeframe · {quota_lbl}")
-            with h_c2:
-                if st.session_state["ai_qa_messages"]:
-                    if st.button("Clear chat", icon=":material/refresh:", key="btn_clear_ai_qa", width="stretch"):
-                        st.session_state["ai_qa_messages"] = []
-                        st.rerun()
-
-        if not is_online:
-            is_adm = str(cur_u.get("role") or "").lower() == "admin"
-            msg_off = (
-                "Local Vulkan GPU server (`llama-server` on port 8081) is currently stopped. "
-                + ("Open **Settings → Local AI Engine** to start it with one click, or run `./run_local_ai.sh`." if is_adm
-                   else "Ask an administrator to start the Local AI Engine in Settings.")
-            )
-            st.info(msg_off, icon=":material/memory:", title="Local GPU engine offline")
-
-        suggestions = {
-            ":material/summarize: Top geopolitical highlights": "Summarize the top geopolitical and domestic political developments in the active window.",
-            ":material/handshake: India & China in Nepal": "What are the latest stories covering India in Nepal and China in Nepal?",
-            ":material/trending_up: Economy & markets": "Summarize the key Nepal economy, banking, or trade developments in this timeframe.",
-            ":material/forum: Social media reactions": "What are political leaders and analysts discussing on social media right now?",
-        }
-
-        for msg in st.session_state["ai_qa_messages"]:
-            with st.chat_message(msg["role"]):
-                st.markdown(msg["content"])
-                refs = msg.get("sources") or []
-                if refs:
-                    with st.expander(f"Referenced sources ({len(refs)})", expanded=False):
-                        for idx_r, r_it in enumerate(refs, 1):
-                            r_hl = r_it.get("headline_en") or r_it.get("title") or "Source"
-                            r_lk = r_it.get("link") or ""
-                            if r_lk:
-                                st.markdown(f"**[{idx_r}]** [{r_hl}]({r_lk}) — *{r_it.get('source', '')}* ({r_it.get('stream', '')})")
-                            else:
-                                st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}*")
-
-        prompt = st.chat_input(
-            "Ask about Nepal politics, bilateral affairs, economy, or social commentary…",
-            submit_mode="stop",
-            disabled=not is_online,
+    elif active_view == view_options[1]:
+        _render_sentiment_view(snap)
+    elif active_view == view_options[2]:
+        _render_custom_queries_view(
+            snap,
+            tf_lbl=tf_lbl,
+            gpu_health=gpu_health,
+            access=access,
+            ai_cfg=ai_cfg,
+            cur_u=cur_u,
         )
-
-        if not st.session_state["ai_qa_messages"] and is_online:
-            sug_slot = st.empty()
-            picked = sug_slot.pills(
-                "Starter questions",
-                options=list(suggestions.keys()),
-                label_visibility="collapsed",
-                key="ai_qa_starter_pills",
-            )
-            if picked:
-                prompt = suggestions[picked]
-            if prompt:
-                sug_slot.empty()
-
-        if prompt:
-            st.session_state["ai_qa_messages"].append({"role": "user", "content": prompt})
-            with st.chat_message("user"):
-                st.markdown(prompt)
-
-            with st.chat_message("assistant"):
-                with st.status(":shimmer[Scanning monitored streams…]", type="compact") as st_box:
-                    matched_items = _select_qa_evidence_items(prompt, evidence_pool, max_items=10)
-                    st_box.update(label=f"Grounded on {len(matched_items)} monitored items", state="complete")
-                tf_lbl = f"{fmt_short(filter_start_dt)} → {fmt_short(filter_end_dt)}"
-                answer_txt = st.write_stream(
-                    stream_ask_the_monitor(
-                        question=prompt,
-                        context_items=matched_items,
-                        timeframe_label=tf_lbl,
-                        user=cur_u,
-                    )
-                )
-                if matched_items:
-                    with st.expander(f"Referenced sources ({len(matched_items)})", expanded=False):
-                        for idx_r, r_it in enumerate(matched_items, 1):
-                            r_hl = r_it.get("headline_en") or r_it.get("title") or "Source"
-                            r_lk = r_it.get("link") or ""
-                            if r_lk:
-                                st.markdown(f"**[{idx_r}]** [{r_hl}]({r_lk}) — *{r_it.get('source', '')}* ({r_it.get('stream', '')})")
-                            else:
-                                st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}*")
-
-            st.session_state.pop("_user_ai_cfg_cache", None)
-            st.session_state["ai_qa_messages"].append({
-                "role": "assistant",
-                "content": str(answer_txt or ""),
-                "sources": matched_items,
-            })
+    else:
+        _render_custom_report_builder_view(
+            snap,
+            tf_lbl=tf_lbl,
+            is_online=is_online,
+            cur_u=cur_u,
+        )
 
 
 if selected_nav in ("Social Media", "X"):
