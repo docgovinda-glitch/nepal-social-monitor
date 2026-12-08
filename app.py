@@ -1271,12 +1271,14 @@ def _render_article_tags_html(item: Dict[str, Any], is_indian: bool = False) -> 
 
 
 def _translation_engine_badge_html(item: Dict[str, Any]) -> str:
-    """Renders a subtle non-intrusive badge when an item was translated via Google Translate, IndicTrans2, or NLLB-200."""
+    """Renders a subtle non-intrusive badge when an item was processed by Local GPU AI or translated via MT."""
     eng = str((item or {}).get("translation_engine") or "").strip()
     if not eng:
         return ""
-    esc = html.escape(eng)
-    return f'<span class="lang-label" title="Translated via {esc}">Translated via {esc}</span>'
+    is_ai = bool((item or {}).get("ai_powered")) or ("gemma" in eng.lower() or "local gpu" in eng.lower())
+    label = f"✨ AI · {eng}" if is_ai else f"Translated via {eng}"
+    esc = html.escape(label)
+    return f'<span class="lang-label" title="{esc}">{esc}</span>'
 
 
 def render_apple_article_card(item: Dict[str, Any], is_indian: bool = False, show_tags: bool = True) -> str:
@@ -1987,8 +1989,13 @@ def _show_read_in_app_dialog() -> None:
             st.session_state["ondemand_fulltext"][cache_id] = ft_tr
             if ft_tr.get("translated_text") or ft_tr.get("translated_title"):
                 st.session_state["ondemand_fulltext_view"][cache_id] = "en"
-                tr_status.update(label="English translation ready", state="complete", expanded=False)
-                st.toast("Headline & full article translated to English", icon=":material/translate:")
+                _ft_eng_lbl = str(ft_tr.get("translation_engine") or "").strip()
+                if ft_tr.get("ai_powered") and _ft_eng_lbl:
+                    tr_status.update(label=f"Translated by {_ft_eng_lbl}", state="complete", expanded=False)
+                    st.toast(f"Translated via {_ft_eng_lbl}", icon=":material/auto_awesome:")
+                else:
+                    tr_status.update(label="English translation ready", state="complete", expanded=False)
+                    st.toast("Headline & full article translated to English", icon=":material/translate:")
                 tr_t = (ft_tr.get("translated_title") or "").strip()
                 tr_b = (ft_tr.get("translated_text") or "").strip()
                 rd = st.session_state["read_translation_drafts"].get(cache_id)
@@ -2219,7 +2226,12 @@ def _show_read_in_app_dialog() -> None:
         reader_title = html.escape(shown_title)
         reader_src = html.escape((item.get("source") or "").strip())
         reader_time = html.escape((item.get("exact_time") or item.get("relative_time") or "").strip())
-        _rd_eng_meta = f"Translated via {html.escape(_rd_eng)}" if (is_en_view and _rd_eng) else ""
+        _rd_is_ai = bool(ft_data.get("ai_powered")) or ("gemma" in _rd_eng.lower() or "local gpu" in _rd_eng.lower())
+        _rd_eng_meta = (
+            f"✨ AI · {html.escape(_rd_eng)}"
+            if (is_en_view and _rd_eng and _rd_is_ai)
+            else (f"Translated via {html.escape(_rd_eng)}" if (is_en_view and _rd_eng) else "")
+        )
         meta_parts = [p for p in (reader_src, reader_time, _rd_eng_meta) if p]
         reader_meta_html = f'<div class="fulltext-reader-box__meta">{" · ".join(meta_parts)}</div>' if meta_parts else ""
 
@@ -2230,9 +2242,10 @@ def _show_read_in_app_dialog() -> None:
         ft_src_html = _render_source_link_html(ft_src)
 
         _partial_chip = '' if is_complete else '<span class="extraction-badge extraction-badge--partial" title="Partial extraction">⚠</span>'
+        _rd_ai_pill = f'<span class="lang-label" title="Translated by {html.escape(_rd_eng, quote=True)}">✨ AI · {html.escape(_rd_eng)}</span>' if (is_en_view and _rd_is_ai and _rd_eng) else ''
         _rd_unsaved = '<span class="share-draft-pill share-draft-pill--unsaved" title="Unsaved changes">●</span>' if (read_draft and has_unsaved) else ''
         _rd_sent = f'<span class="share-draft-pill share-draft-pill--sent" title="Already sent to WhatsApp">✓ Sent</span>' if persisted_sent else ''
-        header_pills = f'{_partial_chip}{_rd_unsaved}{_rd_sent}'
+        header_pills = f'{_partial_chip}{_rd_ai_pill}{_rd_unsaved}{_rd_sent}'
         st.markdown(
             f'<div class="fulltext-reader-box">'
             f'{"<div class=fulltext-reader-box__header>" + header_pills + "</div>" if header_pills else ""}'
@@ -5132,7 +5145,7 @@ def render_indian_press_section() -> None:
                         st.warning("Local GPU AI server is offline or busy. Start it in Settings → Local AI Engine.", title="AI triage unavailable")
             if st.session_state.get("indian_ai_triage_report"):
                 with st.container(border=True):
-                    st.caption("Latest AI Borderline Triage Results")
+                    st.caption("✨ Triaged by Local GPU AI (Gemma 3 4B)")
                     for note in st.session_state["indian_ai_triage_report"]:
                         st.markdown(f"- {note}")
             for b_art in borderline_items[:15]:
@@ -6658,14 +6671,17 @@ def render_export_analytics_section() -> None:
                         if ai_tr_res.get("ok") and ai_tr_res.get("headlines"):
                             synth_hls = ai_tr_res["headlines"]
                             st.session_state["ai_custom_trending_headlines"] = synth_hls
+                            st.session_state["ai_custom_trending_engine"] = ai_tr_res.get("engine_label") or "Gemma 3 4B · Local GPU"
                             st.session_state["univ_trending_multiselect"] = synth_hls[:6]
-                            st.toast("Synthesized top trending headlines with Local GPU AI", icon=":material/auto_awesome:")
+                            st.toast(f"Synthesized top trending headlines ({st.session_state['ai_custom_trending_engine']})", icon=":material/auto_awesome:")
                             st.rerun()
                         else:
                             st.warning(
                                 "Local GPU AI server is offline or busy. Start it in Settings → Local AI Engine, or use manual headline selection.",
                                 title="AI synthesis unavailable",
                             )
+            if st.session_state.get("ai_custom_trending_headlines"):
+                st.caption(f"✨ Trending headlines synthesized by {st.session_state.get('ai_custom_trending_engine') or 'Local GPU AI'}")
             default_tr = [h for h in pinned_trending_titles if h in all_hl_options][:6] or all_hl_options[:6]
             chosen_trending = st.multiselect(
                 "Today's Top Trending News (up to 6 headlines)",
@@ -6748,8 +6764,10 @@ def render_export_analytics_section() -> None:
                                 st.session_state["wa_roundup_engine"] = rd_res.get("engine_label", "")
                                 st.toast(f"Roundup drafted ({rd_res.get('engine_label', '')})", icon=":material/check_circle:")
                 if st.session_state.get("wa_roundup_draft_text"):
-                    if st.session_state.get("wa_roundup_engine"):
-                        st.caption(f"Engine: {st.session_state['wa_roundup_engine']}")
+                    _wa_eng_lbl = str(st.session_state.get("wa_roundup_engine") or "").strip()
+                    if _wa_eng_lbl:
+                        _wa_prefix = "✨ AI Drafted by" if ("gemma" in _wa_eng_lbl.lower() or "local gpu" in _wa_eng_lbl.lower()) else "⚡ Deterministic Fallback:"
+                        st.caption(f"{_wa_prefix} {_wa_eng_lbl}")
                     edited_roundup = st.text_area(
                         "WhatsApp Briefing Draft",
                         value=st.session_state["wa_roundup_draft_text"],
@@ -7869,6 +7887,27 @@ def render_settings_section() -> None:
                     st.rerun()
 
             st.caption(f"Endpoint: `{eng_info.get('base_url')}` · CLI launcher: `./run_local_ai.sh`")
+
+            try:
+                from nepal_news_store import query_supabase as _ai_act_sql
+                _ai_act_rows = _ai_act_sql(
+                    """
+                    SELECT feature,
+                           COUNT(*) AS total_calls,
+                           SUM(CASE WHEN cached_hit THEN 1 ELSE 0 END) AS cache_hits,
+                           SUM(CASE WHEN fallback_used THEN 1 ELSE 0 END) AS fallbacks,
+                           ROUND(AVG(NULLIF(latency_ms, 0)))::int AS avg_ms
+                    FROM ai_usage_log
+                    WHERE created_at >= NOW() - INTERVAL '24 hours'
+                    GROUP BY feature
+                    ORDER BY total_calls DESC;
+                    """
+                )
+                if _ai_act_rows:
+                    with st.expander("Last 24h Local AI Task Activity", expanded=False):
+                        st.dataframe(_ai_act_rows, width="stretch", hide_index=True)
+            except Exception:
+                pass
 
     with tab_sm:
         from nepal_config import CANONICAL_X_CATEGORIES
