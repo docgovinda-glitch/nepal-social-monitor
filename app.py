@@ -7305,31 +7305,31 @@ def _render_custom_queries_view(
 
     st.session_state.setdefault("ai_qa_messages", [])
 
-    with st.container(border=True):
-        hc1, hc2, hc3 = st.columns([2.4, 2.2, 0.9], vertical_alignment="center")
-        with hc1:
-            eng_dot = "🟢" if is_online else ("🟡" if cf_ready else "⚪")
-            mode_tag = "Remote Tunnel" if gpu_health.get("is_remote") else "Local GPU"
-            if is_online:
-                eng_txt = f"{eng_dot} {gpu_health.get('model', 'Gemma 3 4B')} ({mode_tag}) · Online"
-            elif cf_ready:
-                eng_txt = f"{eng_dot} Cloudflare Workers AI (Free Fallback Active)"
-            else:
-                eng_txt = f"{eng_dot} {gpu_health.get('model', 'Gemma 3 4B')} · Offline"
-            st.markdown(f"**Custom Intelligence Query** · `{eng_txt}`")
-            st.caption(f"Window: {tf_lbl} · {quota_lbl}")
-        with hc2:
-            scope_pick = st.segmented_control(
-                "Evidence focus",
-                options=["All Streams", "Geopolitics Only", "India–Nepal", "China–Nepal", "Social Pulse"],
-                default="All Streams",
-                key="ana_qa_scope_pick",
-                label_visibility="collapsed",
-            ) or "All Streams"
-        with hc3:
-            if st.button("Clear chat", icon=":material/refresh:", key="btn_clear_ai_qa", disabled=not bool(st.session_state["ai_qa_messages"]), width="stretch"):
-                st.session_state["ai_qa_messages"] = []
-                st.rerun()
+    # Compact ChatGPT-style top bar: model selector badge + scope + New chat
+    eng_dot = "🟢" if is_online else ("🟡" if cf_ready else "⚪")
+    mode_tag = "Remote Tunnel" if gpu_health.get("is_remote") else "Local GPU"
+    if is_online:
+        eng_txt = f"{eng_dot} {gpu_health.get('model', 'Gemma 3 4B')} ({mode_tag})"
+    elif cf_ready:
+        eng_txt = f"{eng_dot} Cloudflare Workers AI (Free)"
+    else:
+        eng_txt = f"{eng_dot} Offline"
+
+    hc1, hc2, hc3 = st.columns([2.2, 2.5, 0.9], vertical_alignment="center")
+    with hc1:
+        st.markdown(f"**{eng_txt}** · `{quota_lbl}`")
+    with hc2:
+        scope_pick = st.segmented_control(
+            "Evidence focus",
+            options=["All Streams", "Geopolitics Only", "India–Nepal", "China–Nepal", "Social Pulse"],
+            default="All Streams",
+            key="ana_qa_scope_pick",
+            label_visibility="collapsed",
+        ) or "All Streams"
+    with hc3:
+        if st.button("New chat", icon=":material/add:", key="btn_clear_ai_qa", disabled=not bool(st.session_state["ai_qa_messages"]), width="stretch"):
+            st.session_state["ai_qa_messages"] = []
+            st.rerun()
 
     all_recs = snap["records"]
     if scope_pick == "Geopolitics Only":
@@ -7352,12 +7352,35 @@ def _render_custom_queries_view(
         )
         st.info(msg_off, icon=":material/memory:", title="Local GPU engine offline")
 
-    suggestions = {
-        ":material/public: Geopolitical overview": "Analyze the most significant geopolitical and foreign-policy developments involving Nepal in this window.",
-        ":material/handshake: India vs. China dynamics": "Compare the latest India-Nepal and China-Nepal developments, diplomatic signals, and media framing.",
-        ":material/monitoring: Media vs. social mood": "How does public sentiment on social media compare with mainstream press coverage right now?",
-        ":material/warning: Emerging risks & alerts": "Identify the top critical alerts, disputes, or political friction points requiring monitoring.",
-    }
+    suggestions = [
+        (":material/public: Geopolitical overview", "Analyze the most significant geopolitical and foreign-policy developments involving Nepal in this window."),
+        (":material/handshake: India vs. China dynamics", "Compare the latest India-Nepal and China-Nepal developments, diplomatic signals, and media framing."),
+        (":material/monitoring: Media vs. social mood", "How does public sentiment on social media compare with mainstream press coverage right now?"),
+        (":material/warning: Emerging risks & alerts", "Identify the top critical alerts, disputes, or political friction points requiring monitoring."),
+    ]
+
+    picked_prompt = None
+    if not st.session_state["ai_qa_messages"]:
+        st.markdown(
+            """
+            <div style="text-align:center; padding: 28px 12px 18px 12px;">
+                <div style="font-size:1.55rem; font-weight:700; letter-spacing:-0.02em; color:var(--label, #1D1D1F);">
+                    What would you like to analyze?
+                </div>
+                <div style="font-size:0.88rem; color:var(--label-3, #6E6E73); margin-top:4px;">
+                    Grounded in {cnt:,} monitored {scope_lbl} items · {tf_lbl}
+                </div>
+            </div>
+            """.format(cnt=len(scoped_pool), scope_lbl=scope_pick.lower(), tf_lbl=html.escape(tf_lbl)),
+            unsafe_allow_html=True,
+        )
+        if ai_usable:
+            g1, g2 = st.columns(2, gap="small")
+            for idx_s, (lbl_s, q_s) in enumerate(suggestions):
+                target_col = g1 if idx_s % 2 == 0 else g2
+                with target_col:
+                    if st.button(lbl_s, key=f"ana_qa_card_{idx_s}", width="stretch"):
+                        picked_prompt = q_s
 
     for msg in st.session_state["ai_qa_messages"]:
         with st.chat_message(msg["role"]):
@@ -7375,24 +7398,11 @@ def _render_custom_queries_view(
                             st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}* (`{r_tn}`)")
 
     prompt = st.chat_input(
-        f"Ask a custom question across {len(scoped_pool):,} {scope_pick.lower()} items…",
+        f"Message Nepal Intelligence ({len(scoped_pool):,} {scope_pick.lower()} items)…",
         submit_mode="stop",
         disabled=not ai_usable,
         key="ana_qa_chat_input",
-    )
-
-    if not st.session_state["ai_qa_messages"] and ai_usable:
-        sug_slot = st.empty()
-        picked = sug_slot.pills(
-            "Starter intelligence queries",
-            options=list(suggestions.keys()),
-            label_visibility="collapsed",
-            key="ai_qa_starter_pills",
-        )
-        if picked:
-            prompt = suggestions[picked]
-        if prompt:
-            sug_slot.empty()
+    ) or picked_prompt
 
     if prompt:
         st.session_state["ai_qa_messages"].append({"role": "user", "content": prompt})
