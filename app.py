@@ -7378,6 +7378,7 @@ def _render_custom_queries_view(
         f"Ask a custom question across {len(scoped_pool):,} {scope_pick.lower()} items…",
         submit_mode="stop",
         disabled=not ai_usable,
+        key="ana_qa_chat_input",
     )
 
     if not st.session_state["ai_qa_messages"] and ai_usable:
@@ -7707,31 +7708,35 @@ def render_ai_analysis_section() -> None:
     ) or view_options[0]
 
     if active_view == view_options[0]:
-        _render_geopolitics_view(
-            snap,
-            tf_lbl=tf_lbl,
-            is_online=is_online,
-            cur_u=cur_u,
-            ai_allowed=bool(access.get("allowed")),
-        )
+        with st.container(key="ana_view_geopolitics"):
+            _render_geopolitics_view(
+                snap,
+                tf_lbl=tf_lbl,
+                is_online=is_online,
+                cur_u=cur_u,
+                ai_allowed=bool(access.get("allowed")),
+            )
     elif active_view == view_options[1]:
-        _render_sentiment_view(snap)
+        with st.container(key="ana_view_sentiment"):
+            _render_sentiment_view(snap)
     elif active_view == view_options[2]:
-        _render_custom_queries_view(
-            snap,
-            tf_lbl=tf_lbl,
-            gpu_health=gpu_health,
-            access=access,
-            ai_cfg=ai_cfg,
-            cur_u=cur_u,
-        )
+        with st.container(key="ana_view_qa"):
+            _render_custom_queries_view(
+                snap,
+                tf_lbl=tf_lbl,
+                gpu_health=gpu_health,
+                access=access,
+                ai_cfg=ai_cfg,
+                cur_u=cur_u,
+            )
     else:
-        _render_custom_report_builder_view(
-            snap,
-            tf_lbl=tf_lbl,
-            is_online=is_online,
-            cur_u=cur_u,
-        )
+        with st.container(key="ana_view_report"):
+            _render_custom_report_builder_view(
+                snap,
+                tf_lbl=tf_lbl,
+                is_online=is_online,
+                cur_u=cur_u,
+            )
 
 
 if selected_nav in ("Social Media", "X"):
