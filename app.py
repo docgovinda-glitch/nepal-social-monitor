@@ -268,8 +268,12 @@ def _get_current_user_ai_config() -> Dict[str, Any]:
     if isinstance(cache, dict) and cache.get("_uid") == uid and (time.time() - float(cache.get("_ts") or 0)) < 45.0:
         return cache.get("cfg") or {}
     try:
-        from auth_store import get_user_ai_config
-        cfg = get_user_ai_config(uid, role=role)
+        import importlib
+        import auth_store as _as_mod
+
+        if not hasattr(_as_mod, "get_user_ai_config"):
+            importlib.reload(_as_mod)
+        cfg = _as_mod.get_user_ai_config(uid, role=role)
     except Exception:
         cfg = {
             "user_id": uid,
@@ -7627,6 +7631,11 @@ def render_settings_section() -> None:
         return
 
     # Admin view: structured workspace for User Approvals, User Management, Local AI Engine, and Green API Assignments
+    import importlib
+    import auth_store as _as_mod
+
+    if not hasattr(_as_mod, "upsert_user_ai_config"):
+        importlib.reload(_as_mod)
     from auth_store import (
         get_user_greenapi_config,
         list_users,
