@@ -396,6 +396,16 @@ class TestUserAiGateway(unittest.TestCase):
             update_sql = mock_sql.call_args_list[2][0][0]
             self.assertIn("India in Nepal", update_sql)
 
+    def test_auto_tunnel_url_discovery_mode(self):
+        import os
+
+        with (
+            patch.dict(os.environ, {"LOCAL_AI_BASE_URL": "auto"}),
+            patch("nepal_ai._get_published_tunnel_url", return_value="https://auto-tunnel.trycloudflare.com/v1"),
+        ):
+            self.assertEqual(nepal_ai._get_local_ai_base_url(), "https://auto-tunnel.trycloudflare.com/v1")
+            self.assertTrue(nepal_ai.is_local_ai_remote())
+
 
 if __name__ == "__main__":
     unittest.main()

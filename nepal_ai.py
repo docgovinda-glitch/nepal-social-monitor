@@ -67,9 +67,70 @@ def _get_ai_setting(key: str, default: str = "") -> str:
     return default
 
 
+_TUNNEL_CACHE_KEY = "__system_tunnel_url__"
+_TUNNEL_MEM_LOCK = threading.Lock()
+_TUNNEL_MEM_VAL: Tuple[float, str] = (0.0, "")
+
+
+def publish_tunnel_url_to_supabase(base_url: str) -> bool:
+    """Publishes the active Cloudflare Tunnel URL to Supabase so Streamlit Cloud auto-discovers it."""
+    clean_url = (base_url or "").strip().rstrip("/")
+    if not clean_url:
+        return False
+    if not clean_url.endswith("/v1"):
+        clean_url = f"{clean_url}/v1"
+    try:
+        _save_cached_response(
+            _TUNNEL_CACHE_KEY,
+            feature="system_tunnel",
+            item_id="local_gpu_tunnel",
+            payload={"base_url": clean_url, "updated_at": time.time()},
+        )
+        with _TUNNEL_MEM_LOCK:
+            global _TUNNEL_MEM_VAL
+            _TUNNEL_MEM_VAL = (time.time(), clean_url)
+        return True
+    except Exception:
+        return False
+
+
+def _get_published_tunnel_url(ttl_secs: float = 60.0) -> str:
+    """Fetches the latest auto-published tunnel URL from Supabase with a 60s in-memory TTL."""
+    global _TUNNEL_MEM_VAL
+    now = time.time()
+    with _TUNNEL_MEM_LOCK:
+        ts, cached_url = _TUNNEL_MEM_VAL
+        if (now - ts) < ttl_secs and cached_url:
+            return cached_url
+    try:
+        from nepal_news_store import esc_sql, query_supabase
+        rows = query_supabase(
+            f"SELECT response_json FROM ai_response_cache WHERE cache_key = {esc_sql(_TUNNEL_CACHE_KEY)} LIMIT 1;"
+        )
+        if rows:
+            raw = rows[0].get("response_json")
+            val = json.loads(raw) if isinstance(raw, str) else raw
+            if isinstance(val, dict) and val.get("base_url"):
+                url_str = str(val["base_url"]).strip().rstrip("/")
+                with _TUNNEL_MEM_LOCK:
+                    _TUNNEL_MEM_VAL = (now, url_str)
+                return url_str
+    except Exception:
+        pass
+    return ""
+
+
 def _get_local_ai_base_url() -> str:
     default_url = f"http://127.0.0.1:{LOCAL_AI_PORT}/v1"
-    return _get_ai_setting("LOCAL_AI_BASE_URL", default_url).rstrip("/")
+    configured = _get_ai_setting("LOCAL_AI_BASE_URL", "")
+    if configured and configured.lower() != "auto":
+        return configured.rstrip("/")
+    # Auto-discover published tunnel URL when explicitly set to "auto" or running on a remote host (Streamlit Cloud)
+    if configured.lower() == "auto" or not os.path.isfile(LOCAL_AI_BIN):
+        pub_url = _get_published_tunnel_url()
+        if pub_url:
+            return pub_url.rstrip("/")
+    return default_url.rstrip("/")
 
 
 def _get_local_ai_health_url() -> str:
