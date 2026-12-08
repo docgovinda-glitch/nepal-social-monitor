@@ -19,4 +19,4 @@ fi
 
 echo "🇳🇵 Starting Nepal Social Media Monitor..."
 
-"$DIR/.venv/bin/streamlit" run "$DIR/app.py" --server.port 8501 --server.headless false
+"$DIR/.venv/bin/streamlit" run "$DIR/app.py" --server.port 8501 --server.headless "${STREAMLIT_HEADLESS:-false}"
