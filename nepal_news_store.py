@@ -1805,6 +1805,54 @@ def update_story_category_in_db(
         return False
 
 
+def update_indian_article_relevance(
+    canonical_id: str = "",
+    link: str = "",
+    relevance_status: str = "substantive",
+    relevance_reason: str = "",
+) -> bool:
+    """Updates relevance_status ('substantive' or 'excluded') and reason for a triaged Indian Press item."""
+    clean_cid = str(canonical_id or "").strip()
+    clean_link = str(link or "").strip()
+    clean_status = relevance_status if relevance_status in ("substantive", "borderline_review", "excluded") else "borderline_review"
+    if not clean_cid and not clean_link:
+        return False
+    conds = []
+    if clean_cid:
+        conds.append(f"canonical_id = {esc_sql(clean_cid)}")
+    if clean_link:
+        conds.append(f"link = {esc_sql(clean_link)}")
+        conds.append(f"canonical_url = {esc_sql(clean_link)}")
+    score_sql = "0.85" if clean_status == "substantive" else ("0.25" if clean_status == "excluded" else "0.50")
+    reason_sql = f", relevance_reason = {esc_sql(relevance_reason[:300])}" if relevance_reason else ""
+    try:
+        query_supabase(
+            f"UPDATE indian_media_articles "
+            f"SET relevance_status = {esc_sql(clean_status)}, nepal_relevance_score = {score_sql}{reason_sql} "
+            f"WHERE {' OR '.join(conds)};"
+        )
+        return True
+    except Exception as exc:
+        logger.debug(f"Failed to update Indian article relevance: {exc}")
+        return False
+
+
+def update_x_post_sentiment_in_db(post_id: str, sentiment: str) -> bool:
+    """Persists verified social post sentiment ('Alert / Critical', 'Positive', 'Neutral') in x_posts."""
+    clean_pid = str(post_id or "").strip()
+    if not clean_pid or sentiment not in ("Alert / Critical", "Positive", "Neutral"):
+        return False
+    try:
+        query_supabase(
+            f"UPDATE x_posts SET sentiment = {esc_sql(sentiment)}, updated_at = NOW() "
+            f"WHERE id = {esc_sql(clean_pid)};"
+        )
+        return True
+    except Exception as exc:
+        logger.debug(f"Failed to update x_posts sentiment: {exc}")
+        return False
+
+
 def heal_stored_google_news_links(batch_size: int = 150) -> int:
     """
     Finds stored articles in indian_media_articles and articles with Google News redirect URLs,
@@ -2968,6 +3016,51 @@ def promote_pending_x_account(
     except Exception:
         pass
     return True, "Promoted to Verified"
+
+
+def get_pending_account_sample_posts(handle: str, platform: str = "x", limit: int = 5) -> List[str]:
+    """Fetches up to 5 recent stored sample posts for a pending social account to assist AI vetting."""
+    norm_h = normalize_x_handle(handle)
+    if not norm_h:
+        return []
+    plat_clean = "facebook" if "facebook" in str(platform or "").lower() else "x"
+    try:
+        rows = query_supabase(
+            f"SELECT text FROM x_posts "
+            f"WHERE LOWER(raw_handle) = {esc_sql(norm_h)} AND COALESCE(platform, 'x') = {esc_sql(plat_clean)} "
+            f"ORDER BY published_dt DESC LIMIT {max(1, min(10, int(limit)))};"
+        )
+        return [str(r.get("text") or "").strip() for r in (rows or []) if str(r.get("text") or "").strip()]
+    except Exception:
+        return []
+
+
+def update_pending_x_account_profile(
+    handle: str,
+    platform: str,
+    category: str,
+    role: str,
+    profile_brief: str,
+) -> bool:
+    """Saves AI-vetted category, role, and profile_brief onto a pending_verification x_accounts row."""
+    norm_h = normalize_x_handle(handle)
+    if not norm_h:
+        return False
+    plat_clean = "facebook" if "facebook" in str(platform or "").lower() else "x"
+    try:
+        query_supabase(
+            f"UPDATE x_accounts "
+            f"SET category = {esc_sql(category[:120])}, "
+            f"role = {esc_sql(role[:120])}, "
+            f"profile_brief = {esc_sql(profile_brief[:255])}, "
+            f"updated_at = NOW() "
+            f"WHERE LOWER(handle) = {esc_sql(norm_h)} AND COALESCE(platform, 'x') = {esc_sql(plat_clean)};"
+        )
+        _clear_x_caches()
+        return True
+    except Exception as exc:
+        logger.debug(f"Failed to update pending account profile: {exc}")
+        return False
 
 
 # ==============================================================================

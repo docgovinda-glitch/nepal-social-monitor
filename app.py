@@ -259,6 +259,44 @@ def _get_current_user_greenapi_config() -> Optional[Dict[str, Any]]:
     return cfg
 
 
+def _get_current_user_ai_config() -> Dict[str, Any]:
+    """Loads the logged-in user's per-user AI permission and quota config (cached in session_state)."""
+    u = _get_current_user()
+    uid = int(u.get("id") or 0)
+    role = str(u.get("role") or "user")
+    cache = st.session_state.get("_user_ai_cfg_cache")
+    if isinstance(cache, dict) and cache.get("_uid") == uid and (time.time() - float(cache.get("_ts") or 0)) < 45.0:
+        return cache.get("cfg") or {}
+    try:
+        from auth_store import get_user_ai_config
+        cfg = get_user_ai_config(uid, role=role)
+    except Exception:
+        cfg = {
+            "user_id": uid,
+            "ai_enabled": role.lower() == "admin",
+            "daily_request_limit": 0 if role.lower() == "admin" else 100,
+            "allow_briefs": True,
+            "allow_qa": True,
+            "allow_digest": True,
+            "calls_24h": 0,
+        }
+    st.session_state["_user_ai_cfg_cache"] = {"_uid": uid, "_ts": time.time(), "cfg": cfg}
+    return cfg
+
+
+def _is_user_ai_allowed(feature: str = "brief") -> bool:
+    """Fast session-cached check for whether the logged-in user has AI access for `feature`."""
+    cfg = _get_current_user_ai_config()
+    if not cfg.get("ai_enabled"):
+        return False
+    flag_key = {"brief": "allow_briefs", "social": "allow_briefs", "qa": "allow_qa", "digest": "allow_digest"}.get(feature, "allow_briefs")
+    if not cfg.get(flag_key, True):
+        return False
+    lim = int(cfg.get("daily_request_limit") or 0)
+    used = int(cfg.get("calls_24h") or 0)
+    return lim == 0 or used < lim
+
+
 def _bootstrap_admin_session(app_pwd: str) -> Dict[str, Any]:
     """Resolves or creates the bootstrap admin user for key-based or fallback login."""
     try:
@@ -1164,13 +1202,7 @@ def get_badge_html(cat: str) -> str:
 def compact_number(n: int) -> str:
     return f"{n / 1000:.1f}K" if n >= 1000 else str(n)
 
-def _source_initials(name: str) -> str:
-    parts = re.findall(r"[A-Za-z0-9\u0900-\u097F]+", name or "")
-    if not parts:
-        return "•"
-    if len(parts) == 1:
-        return parts[0][:2]
-    return (parts[0][0] + parts[1][0])
+from media_logos import _source_initials
 
 
 _HL_ALERT_SVG = '<svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>'
@@ -1569,9 +1601,10 @@ def _generate_unified_item_content(
     on_progress: Optional[Callable[[str, float], None]] = None,
 ) -> Dict[str, Any]:
     from nepal_summarizer import generate_on_demand_news_brief, generate_on_demand_x_content
+    cur_u = _get_current_user()
     if is_x:
-        return generate_on_demand_x_content(item, on_progress=on_progress)
-    return generate_on_demand_news_brief(item, on_progress=on_progress)
+        return generate_on_demand_x_content(item, on_progress=on_progress, user=cur_u)
+    return generate_on_demand_news_brief(item, on_progress=on_progress, user=cur_u)
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -1758,6 +1791,12 @@ def _on_read_req_close_guard(cache_id: str) -> None:
 
 def _on_req_read_translate(cache_id: str) -> None:
     st.session_state["pending_read_translate"] = cache_id
+    st.session_state["pending_read_translate_ai"] = False
+
+
+def _on_req_read_translate_ai(cache_id: str) -> None:
+    st.session_state["pending_read_translate"] = cache_id
+    st.session_state["pending_read_translate_ai"] = True
 
 
 def _on_toggle_read_view(cache_id: str) -> None:
@@ -1925,13 +1964,22 @@ def _show_read_in_app_dialog() -> None:
 
     if st.session_state.pop("pending_read_translate", None) == cache_id:
         from nepal_summarizer import extract_on_demand_full_article
-        with st.container(key="busy_pill"):
+        _use_ai_tr = bool(st.session_state.pop("pending_read_translate_ai", False))
+        with st.container(key="busy_pill_read_tr"):
             _tr_ph = st.empty()
         _tr_failed = False
         with _tr_ph.status(_busy("translate"), expanded=True) as tr_status:
             def _tr_prog(msg: str, pct: float) -> None:
-                tr_status.update(label=f"{_busy('translate')} {int(pct * 100)}%")
-            ft_tr = extract_on_demand_full_article(item, translate_to_english=True, on_progress=_tr_prog)
+                lbl = f"{msg} ({int(pct * 100)}%)" if _use_ai_tr and msg else f"{_busy('translate')} {int(pct * 100)}%"
+                tr_status.update(label=lbl)
+            ft_tr = extract_on_demand_full_article(
+                item,
+                translate_to_english=True,
+                on_progress=_tr_prog,
+                user=_get_current_user(),
+                use_ai_translation=_use_ai_tr,
+            )
+            st.session_state.pop("_user_ai_cfg_cache", None)
             st.session_state["ondemand_fulltext"][cache_id] = ft_tr
             if ft_tr.get("translated_text") or ft_tr.get("translated_title"):
                 st.session_state["ondemand_fulltext_view"][cache_id] = "en"
@@ -1974,7 +2022,7 @@ def _show_read_in_app_dialog() -> None:
     fulltext_data = st.session_state["ondemand_fulltext"].get(cache_id)
     if not fulltext_data:
         from nepal_summarizer import extract_on_demand_full_article
-        with st.container(key="busy_pill"):
+        with st.container(key="busy_pill_read_open"):
             _op_ph = st.empty()
         with _op_ph.status(_busy("read"), expanded=True) as status:
             def _read_prog(msg: str, pct: float) -> None:
@@ -2150,7 +2198,7 @@ def _show_read_in_app_dialog() -> None:
                     help="Save draft without sending",
                     on_click=_on_read_save,
                     args=(dkey, ta_key, hl_key),
-                    use_container_width=True,
+                    width="stretch",
                 )
             with ec2:
                 st.button(
@@ -2160,7 +2208,7 @@ def _show_read_in_app_dialog() -> None:
                     help="Discard unsaved edits",
                     on_click=_on_read_cancel_edit,
                     args=(dkey,),
-                    use_container_width=True,
+                    width="stretch",
                 )
             return
 
@@ -2258,7 +2306,8 @@ def _show_read_in_app_dialog() -> None:
 
         if True:
             _multi_wa = len(_wa_targets) > 1
-            _spec = ([1.25] if has_tr_btn else []) + [0.8, 0.95, 1.1] + ([1.1] if has_unsaved else [])
+            _show_ai_tr_btn = bool(has_tr_btn and needs_tr and _is_user_ai_allowed("brief"))
+            _spec = ([1.25] if has_tr_btn else []) + ([1.05] if _show_ai_tr_btn else []) + [0.8, 0.95, 1.1] + ([1.1] if has_unsaved else [])
             with st.container(key=f"wa_actions_{item_uid}"):
                 cols = st.columns(_spec, vertical_alignment="center", gap="small")
                 ci = 0
@@ -2271,6 +2320,19 @@ def _show_read_in_app_dialog() -> None:
                             st.button("Original" if is_english_mode else "English", help="Switch between original and English",
                                       icon=":material/swap_horiz:", type="secondary", key=f"dlg_ft_tog_{item_uid}",
                                       on_click=_on_toggle_read_view, args=(cache_id,), width="stretch")
+                    ci += 1
+                if _show_ai_tr_btn:
+                    with cols[ci]:
+                        st.button(
+                            "AI Translate",
+                            help="Chunked idiomatic translation on Local GPU AI (cached in DB)",
+                            icon=":material/auto_awesome:",
+                            type="secondary",
+                            key=f"dlg_ft_tr_ai_{item_uid}",
+                            on_click=_on_req_read_translate_ai,
+                            args=(cache_id,),
+                            width="stretch",
+                        )
                     ci += 1
                 with cols[ci]:
                     _render_copy_button(ft_copy_payload, uid=f"dlg_ft_{item_uid}", icon_only=False)
@@ -2550,7 +2612,7 @@ def _show_share_dialog() -> None:
 
     generated = st.session_state["ondemand_generated"].get(cache_id)
     if not generated:
-        with st.container(key="busy_pill"):
+        with st.container(key="busy_pill_share"):
             _pr_ph = st.empty()
         with _pr_ph.status(_busy("prepare"), expanded=True) as status:
             def _gen_prog(msg: str, pct: float) -> None:
@@ -2685,6 +2747,8 @@ def _show_share_dialog() -> None:
 
     st.markdown('<div class="share-modal-anchor"></div>', unsafe_allow_html=True)
     _sh_eng = str(generated.get("translation_engine") or "").strip()
+    _sh_is_ai = bool(generated.get("ai_powered"))
+    _sh_badge_txt = f"AI · {_sh_eng}" if _sh_is_ai else f"Translated via {_sh_eng}"
     _min_chips = (
         ('<span class="share-draft-pill share-draft-pill--unsaved" title="Unsaved changes">●</span>' if has_unsaved else "")
         + (
@@ -2692,7 +2756,7 @@ def _show_share_dialog() -> None:
             if persisted_sent else ""
         )
         + (
-            f'<span class="lang-label" title="Translated via {html.escape(_sh_eng, quote=True)}">Translated via {html.escape(_sh_eng)}</span>'
+            f'<span class="lang-label" title="{html.escape(_sh_badge_txt, quote=True)}">{html.escape(_sh_badge_txt)}</span>'
             if _sh_eng else ""
         )
     )
@@ -2731,7 +2795,7 @@ def _show_share_dialog() -> None:
                 help="Save draft without sending",
                 on_click=_on_share_save,
                 args=(cache_id, ta_key, "" if is_x else hl_key),
-                use_container_width=True,
+                width="stretch",
             )
         with ec2:
             st.button(
@@ -2741,7 +2805,7 @@ def _show_share_dialog() -> None:
                 help="Discard unsaved edits",
                 on_click=_on_share_cancel_edit,
                 args=(cache_id,),
-                use_container_width=True,
+                width="stretch",
             )
         return
 
@@ -2912,8 +2976,16 @@ def render_feed_item_with_actions(
 
         st.markdown('<div class="feed-action-divider"></div>', unsafe_allow_html=True)
 
+        _ai_sent_verify = bool(
+            is_x
+            and str(item.get("sentiment") or "").strip() == "Alert / Critical"
+            and _is_user_ai_allowed("sentiment")
+        )
+        _verified_map = st.session_state.setdefault("ai_verified_x_sentiment", {})
+        _post_id_str = str(item.get("id") or "")
+
         has_link = bool(item_link and item_link.startswith("http"))
-        n_cols = (1 if not is_x else 0) + (1 if has_link else 0) + 1
+        n_cols = (1 if not is_x else 0) + (1 if has_link else 0) + (1 if _ai_sent_verify else 0) + 1
         cols = st.columns(n_cols, gap="small")
         ci = 0
         if not is_x:
@@ -2939,6 +3011,30 @@ def render_feed_item_with_actions(
             with cols[ci]:
                 st.link_button("View Original", item_link, icon=":material/open_in_new:")
             ci += 1
+        if _ai_sent_verify:
+            with cols[ci]:
+                if st.button(
+                    "Verify Alert",
+                    icon=":material/verified_user:",
+                    key=f"btn_ai_senti_{item_uid}",
+                    help="Check with Local GPU AI if this is a genuine alert vs sarcasm/rhetoric",
+                    width="stretch",
+                ):
+                    with st.spinner("Verifying social alert on local GPU…"):
+                        from nepal_x_scanner import verify_x_post_sentiment_with_ai
+                        from nepal_news_store import update_x_post_sentiment_in_db
+                        v_res = verify_x_post_sentiment_with_ai(item, user=_get_current_user())
+                        st.session_state.pop("_user_ai_cfg_cache", None)
+                        if v_res.get("ok"):
+                            new_s = v_res["sentiment"]
+                            if _post_id_str and v_res.get("changed"):
+                                update_x_post_sentiment_in_db(_post_id_str, new_s)
+                                item["sentiment"] = new_s
+                            _verified_map[item_uid] = v_res
+                            st.toast(f"AI verified sentiment: {new_s}", icon=":material/verified_user:")
+                        else:
+                            st.warning("Local GPU AI is offline or busy.", icon=":material/memory:")
+            ci += 1
         with cols[ci]:
             if st.button(
                 "",
@@ -2958,6 +3054,11 @@ def render_feed_item_with_actions(
                     "item_link": item_link,
                 }
                 _show_share_dialog()
+
+        if item_uid in _verified_map:
+            _vr = _verified_map[item_uid]
+            _rhet_tag = " · Sarcasm/Rhetoric detected" if _vr.get("is_sarcasm_or_rhetoric") else ""
+            st.caption(f":material/auto_awesome: **AI Alert Check ({_vr.get('sentiment')}{_rhet_tag}):** {_vr.get('reason', '')}")
 
 
 def _on_show_more_feed(state_key: str) -> None:
@@ -3973,12 +4074,6 @@ def _ws_seg_label(name: str) -> str:
 
 def _on_ws_seg_change() -> None:
     chosen = st.session_state.get("app_nav_seg") or "Live Feed"
-    if chosen == "Analysis":
-        prev = st.session_state.get("app_nav_section") or "Live Feed"
-        if prev == "Analysis":
-            prev = "Live Feed"
-        st.session_state["app_nav_seg"] = prev
-        return
     if chosen == "Log out":
         st.session_state["app_nav_section"] = "Live Feed"
         st.session_state["app_nav_seg"] = "Live Feed"
@@ -4008,49 +4103,6 @@ _RAIL_TOGGLE_JS = """
     });
     d.body.appendChild(b);
   } catch (e) {}
-  try {
-    var d2 = window.parent.document;
-    function setAnalysisTip() {
-      var btns = d2.querySelectorAll('.st-key-app_nav_seg button');
-      btns.forEach(function(ab) {
-        if ((ab.textContent || '').indexOf('Analysis') !== -1) {
-          if (ab.getAttribute('data-nm-soon') !== '1') {
-            ab.setAttribute('data-nm-soon', '1');
-            ab.title = 'Service coming soon';
-            ab.querySelectorAll('*').forEach(function(el) { el.title = 'Service coming soon'; });
-            function showSoonTip() {
-              var tip = d2.getElementById('nm-soon-tip');
-              if (!tip) {
-                tip = d2.createElement('div');
-                tip.id = 'nm-soon-tip';
-                tip.textContent = 'Service coming soon';
-                tip.style.cssText = 'position:fixed;z-index:999999;background:#1D1D1F;color:#fff;font-size:12px;font-weight:600;padding:6px 11px;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,0.2);pointer-events:none;white-space:nowrap;transition:opacity .12s ease;';
-                d2.body.appendChild(tip);
-              }
-              var r = ab.getBoundingClientRect();
-              tip.style.left = (r.right + 10) + 'px';
-              tip.style.top = (r.top + r.height / 2 - 14) + 'px';
-              tip.style.opacity = '1';
-              clearTimeout(tip._t);
-            }
-            function hideSoonTip() {
-              var tip = d2.getElementById('nm-soon-tip');
-              if (tip) tip.style.opacity = '0';
-            }
-            ab.addEventListener('mouseenter', showSoonTip);
-            ab.addEventListener('mouseleave', hideSoonTip);
-            ab.addEventListener('click', function() {
-              showSoonTip();
-              var tip = d2.getElementById('nm-soon-tip');
-              if (tip) tip._t = setTimeout(hideSoonTip, 2200);
-            });
-          }
-        }
-      });
-    }
-    setAnalysisTip();
-    new MutationObserver(setAnalysisTip).observe(d2.body, { childList: true, subtree: true });
-  } catch (e2) {}
 })();
 </script>
 <script>
@@ -4201,7 +4253,7 @@ def _render_brand_sync() -> None:
             "Indian Press": f"{_n_in} outlets",
             "Social Media": f"{_n_x:,} voices",
             "X": f"{_n_x:,} voices",
-            "Analysis": "Coming soon",
+            "Analysis": "Ask the Monitor · Local GPU",
             "Export": f"{_n_np + _n_in + _n_x:,} sources",
             "System Health": f"{_n_np + _n_in} portals",
         }
@@ -5027,6 +5079,58 @@ def render_indian_press_section() -> None:
         m_c4.metric("Total Stored", f"{ind_audit.get('total', 0):,}")
 
         if borderline_items:
+            if _is_user_ai_allowed("triage"):
+                if st.button(
+                    f"AI Triage Borderline ({min(10, len(borderline_items))})",
+                    icon=":material/auto_awesome:",
+                    key="btn_ai_triage_indian_borderline",
+                    width="content",
+                    help="Use Local GPU AI to classify borderline articles as Substantive vs Incidental and update DB",
+                ):
+                    from nepal_ai import triage_indian_borderline_article
+                    from nepal_news_store import update_indian_article_relevance
+                    triaged_notes = []
+                    promoted_n = 0
+                    excluded_n = 0
+                    cur_u = _get_current_user()
+                    with st.spinner("Triaging borderline Indian Press stories on local GPU…"):
+                        for b_art in borderline_items[:10]:
+                            t_res = triage_indian_borderline_article(
+                                title=b_art.get("title", ""),
+                                summary=b_art.get("summary", ""),
+                                full_content=b_art.get("full_content", ""),
+                                source=b_art.get("source", ""),
+                                link=b_art.get("link", ""),
+                                item_id=b_art.get("canonical_id", ""),
+                                user=cur_u,
+                            )
+                            if t_res.get("ok"):
+                                v = t_res["verdict"]
+                                rsn = t_res.get("reason", "")
+                                update_indian_article_relevance(
+                                    canonical_id=b_art.get("canonical_id", ""),
+                                    link=b_art.get("link", ""),
+                                    relevance_status=v,
+                                    relevance_reason=f"[AI] {rsn}",
+                                )
+                                if v == "substantive":
+                                    promoted_n += 1
+                                else:
+                                    excluded_n += 1
+                                triaged_notes.append(f"**{v.upper()}** · {b_art.get('source', '')}: {b_art.get('title', '')[:70]} — *{rsn}*")
+                    st.session_state.pop("_user_ai_cfg_cache", None)
+                    if triaged_notes:
+                        st.session_state["indian_ai_triage_report"] = triaged_notes
+                        _invalidate_ui_caches_after_indian_ingest()
+                        st.toast(f"AI triaged {len(triaged_notes)} items ({promoted_n} substantive, {excluded_n} excluded)", icon=":material/auto_awesome:")
+                        st.rerun()
+                    else:
+                        st.warning("Local GPU AI server is offline or busy. Start it in Settings → Local AI Engine.", title="AI triage unavailable")
+            if st.session_state.get("indian_ai_triage_report"):
+                with st.container(border=True):
+                    st.caption("Latest AI Borderline Triage Results")
+                    for note in st.session_state["indian_ai_triage_report"]:
+                        st.markdown(f"- {note}")
             for b_art in borderline_items[:15]:
                 st.markdown(render_apple_article_card(b_art, is_indian=True), unsafe_allow_html=True)
         else:
@@ -6228,6 +6332,32 @@ def render_export_analytics_section() -> None:
         if not grid_items:
             render_empty_state("🗂️", f"No items in {_tbl_bucket}", "Try another Stream, Language, or Timeframe filter.")
         else:
+            if _tbl_bucket == "Uncategorized (Excluded)" and _is_user_ai_allowed("classify"):
+                if st.button(
+                    f"AI Re-classify Uncategorized ({min(15, len(grid_items))})",
+                    icon=":material/auto_awesome:",
+                    key="btn_ai_reclassify_uncat",
+                    width="content",
+                    help="Use Local GPU AI to map Uncategorized items into the 7+2 taxonomy",
+                ):
+                    from nepal_fetcher import reclassify_uncategorized_with_ai
+                    cur_u = _get_current_user()
+                    reclass_cnt = 0
+                    with st.spinner("Re-classifying Uncategorized stories on local GPU…"):
+                        for g_it in grid_items[:15]:
+                            rc = reclassify_uncategorized_with_ai(g_it.get("raw_item") or g_it, user=cur_u)
+                            if rc.get("ok") and rc.get("changed") and rc.get("category") in STRUCTURED_CATEGORIES:
+                                _persist_story_category_override(g_it, rc["category"], sec_overrides)
+                                if rc["category"] in DIGEST_CATEGORIES:
+                                    desel_links.discard(g_it.get("link"))
+                                reclass_cnt += 1
+                    st.session_state.pop("_user_ai_cfg_cache", None)
+                    if reclass_cnt:
+                        st.session_state["editor_ver_univ"] += 1
+                        st.toast(f"AI reclassified {reclass_cnt} story/stories", icon=":material/auto_awesome:")
+                        st.rerun()
+                    else:
+                        st.info("No Uncategorized items could be reassigned (ensure Local GPU AI is online in Settings).")
             grid_rows = [
                 {
                     "✓": (it.get("link") not in desel_links) if it["is_digest"] else False,
@@ -6498,11 +6628,40 @@ def render_export_analytics_section() -> None:
 
     if _exp_view == "Preview & Export":
         if selected_export_items:
-            all_hl_options = [
+            raw_hl_options = [
                 str(a.get("headline_english") or a.get("title") or a.get("text") or "").strip()
                 for a in raw_items_for_docx
                 if str(a.get("headline_english") or a.get("title") or a.get("text") or "").strip()
             ]
+            ai_custom_tr = list(st.session_state.get("ai_custom_trending_headlines") or [])
+            all_hl_options = list(dict.fromkeys(ai_custom_tr + raw_hl_options))
+            if _is_user_ai_allowed("digest"):
+                if st.button(
+                    "Synthesize top 6 trending with AI",
+                    icon=":material/auto_awesome:",
+                    key="btn_ai_synth_trending",
+                    width="content",
+                    help="Use Local GPU AI to synthesize crisp executive trending bullets from selected stories",
+                ):
+                    with st.spinner("Synthesizing top trending developments on local GPU…"):
+                        from nepal_ai import generate_ai_trending_headlines
+                        ai_tr_res = generate_ai_trending_headlines(
+                            items=selected_export_items,
+                            max_bullets=6,
+                            user=_get_current_user(),
+                        )
+                        st.session_state.pop("_user_ai_cfg_cache", None)
+                        if ai_tr_res.get("ok") and ai_tr_res.get("headlines"):
+                            synth_hls = ai_tr_res["headlines"]
+                            st.session_state["ai_custom_trending_headlines"] = synth_hls
+                            st.session_state["univ_trending_multiselect"] = synth_hls[:6]
+                            st.toast("Synthesized top trending headlines with Local GPU AI", icon=":material/auto_awesome:")
+                            st.rerun()
+                        else:
+                            st.warning(
+                                "Local GPU AI server is offline or busy. Start it in Settings → Local AI Engine, or use manual headline selection.",
+                                title="AI synthesis unavailable",
+                            )
             default_tr = [h for h in pinned_trending_titles if h in all_hl_options][:6] or all_hl_options[:6]
             chosen_trending = st.multiselect(
                 "Today's Top Trending News (up to 6 headlines)",
@@ -6552,6 +6711,78 @@ def render_export_analytics_section() -> None:
                 width="stretch",
                 key="dl_univ_md_brief",
             )
+
+            with st.expander(":material/send: One-Click WhatsApp Morning / Evening Roundup", expanded=False):
+                _wa_rd_col1, _wa_rd_col2 = st.columns([1.2, 1.4], vertical_alignment="center")
+                with _wa_rd_col1:
+                    roundup_period = st.segmented_control(
+                        "Period",
+                        options=["Morning", "Evening"],
+                        default=("Morning" if datetime.datetime.now(NEPAL_TZ).hour < 14 else "Evening"),
+                        key="wa_roundup_period",
+                        label_visibility="collapsed",
+                    ) or "Morning"
+                with _wa_rd_col2:
+                    if st.button(
+                        f"Draft {roundup_period} Roundup (Top {min(7, len(selected_export_items))})",
+                        icon=":material/auto_awesome:",
+                        key="btn_gen_wa_roundup",
+                        type="primary",
+                        width="stretch",
+                    ):
+                        with st.spinner(f"Drafting {roundup_period} WhatsApp briefing…"):
+                            from nepal_ai import generate_whatsapp_roundup_draft
+                            rd_res = generate_whatsapp_roundup_draft(
+                                items=selected_export_items,
+                                period_label=roundup_period,
+                                max_stories=7,
+                                user=_get_current_user(),
+                            )
+                            st.session_state.pop("_user_ai_cfg_cache", None)
+                            if rd_res.get("ok"):
+                                st.session_state["wa_roundup_draft_text"] = rd_res["draft_text"]
+                                st.session_state["wa_roundup_engine"] = rd_res.get("engine_label", "")
+                                st.toast(f"Roundup drafted ({rd_res.get('engine_label', '')})", icon=":material/check_circle:")
+                if st.session_state.get("wa_roundup_draft_text"):
+                    if st.session_state.get("wa_roundup_engine"):
+                        st.caption(f"Engine: {st.session_state['wa_roundup_engine']}")
+                    edited_roundup = st.text_area(
+                        "WhatsApp Briefing Draft",
+                        value=st.session_state["wa_roundup_draft_text"],
+                        height=240,
+                        key="ta_wa_roundup_draft",
+                    )
+                    st.session_state["wa_roundup_draft_text"] = edited_roundup
+                    from whatsapp_greenapi import get_share_targets, is_sending_active, send_group_message
+                    _rd_targets = get_share_targets(is_x_post=False)
+                    _rd_user_cfg = _get_current_user_greenapi_config()
+                    _rd_can_send = is_sending_active(session_approved=True, config=_rd_user_cfg)
+                    rc1, rc2, rc3 = st.columns([1.4, 1.0, 1.0], gap="small", vertical_alignment="bottom")
+                    with rc1:
+                        _rd_grp_names = [t["name"] for t in _rd_targets]
+                        _rd_sel_name = st.selectbox("Target Group", _rd_grp_names, key="sel_wa_roundup_grp")
+                        _rd_gid = next((t["id"] for t in _rd_targets if t["name"] == _rd_sel_name), _rd_targets[0]["id"])
+                    with rc2:
+                        _render_copy_button(edited_roundup, uid="wa_roundup_copy", icon_only=False)
+                    with rc3:
+                        if st.button(
+                            "Send Roundup",
+                            icon=":material/send:",
+                            type="primary",
+                            disabled=not _rd_can_send,
+                            key="btn_send_wa_roundup",
+                            width="stretch",
+                        ):
+                            _s_res = send_group_message(
+                                chat_id=_rd_gid,
+                                message=edited_roundup,
+                                session_approved=True,
+                                config=_rd_user_cfg,
+                            )
+                            if _s_res.get("ok") and _s_res.get("accepted"):
+                                st.success(f"Sent {roundup_period} Roundup to {_rd_sel_name}!")
+                            else:
+                                st.error(_s_res.get("error") or "Failed to send roundup.")
         else:
             st.info("Select stories in Organize Digest or Bulk Grid to preview and export.")
 
@@ -6630,10 +6861,227 @@ def render_export_analytics_section() -> None:
                 st.caption(":material/info: Select rows to compile.")
 
 
+def _select_qa_evidence_items(question: str, all_items: List[Dict[str, Any]], max_items: int = 10) -> List[Dict[str, Any]]:
+    """Selects the most relevant monitored items from the active window for 'Ask the Monitor' Q&A."""
+    if not all_items:
+        return []
+    stop_words = {
+        "what", "when", "where", "which", "who", "whom", "whose", "why", "how",
+        "the", "and", "for", "with", "from", "about", "into", "over", "this",
+        "that", "these", "those", "have", "has", "had", "were", "was", "are",
+        "nepal", "nepali", "news", "today", "week", "recent", "latest", "summarize",
+        "summary", "tell", "give", "show", "happened", "going", "coverage", "media",
+    }
+    q_tokens = {
+        w for w in re.findall(r"[\u0900-\u097Fa-z0-9]{3,}", (question or "").lower())
+        if w not in stop_words
+    }
+    if not q_tokens:
+        return all_items[:max_items]
+
+    scored = []
+    for idx, it in enumerate(all_items):
+        hay = " ".join([
+            str(it.get("headline_en") or ""),
+            str(it.get("title") or ""),
+            str(it.get("summary") or ""),
+            str(it.get("category") or ""),
+            str(it.get("source") or ""),
+        ]).lower()
+        hits = sum(2 if tok in str(it.get("headline_en") or it.get("title") or "").lower() else 1 for tok in q_tokens if tok in hay)
+        if hits > 0:
+            scored.append((hits, -idx, it))
+
+    if not scored:
+        return all_items[:max_items]
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    return [x[2] for x in scored[:max_items]]
+
+
+@st.fragment
+def render_ai_analysis_section() -> None:
+    """Per-user gated 'Ask the Monitor' Local GPU AI Intelligence workspace."""
+    from nepal_ai import check_local_ai_server_health, check_user_ai_access, stream_ask_the_monitor
+
+    _toolbar_columns("ai", {}, only_theme=True, show_timeframe=True)
+
+    cur_u = _get_current_user()
+    access = check_user_ai_access(cur_u, feature="qa")
+    ai_cfg = access.get("config") or _get_current_user_ai_config()
+
+    if not access.get("allowed"):
+        reason = access.get("reason")
+        if reason == "daily_limit_reached":
+            st.warning(
+                f"You have used all {ai_cfg.get('daily_request_limit', 0)} AI requests for the past 24 hours. "
+                "Ask an administrator in Settings to raise your daily limit, or continue using standard briefs.",
+                icon=":material/hourglass_top:",
+                title="24-hour AI request limit reached",
+            )
+        else:
+            render_empty_state(
+                "🔒",
+                "AI Intelligence — Restricted Access",
+                "Local GPU AI ('Ask the Monitor' and AI Executive Briefs) is enabled only for selected accounts. "
+                "Ask an administrator to enable AI access for your account in Settings → All Users.",
+            )
+        return
+
+    gpu_health = check_local_ai_server_health(timeout=1.2)
+    is_online = bool(gpu_health.get("online"))
+    lim = int(ai_cfg.get("daily_request_limit") or 0)
+    used = int(ai_cfg.get("calls_24h") or 0)
+    quota_lbl = f"{used} used (24h · Unlimited)" if lim == 0 else f"{used} / {lim} requests (24h)"
+
+    _ana_bundle = get_cached_analytics_bundle(
+        start_iso=cache_start_dt.isoformat() if cache_start_dt else "",
+        end_iso=cache_end_dt.isoformat() if cache_end_dt else "",
+        limit=250,
+        data_version=_data_ver,
+    )
+    evidence_pool: List[Dict[str, Any]] = []
+    for a in _ana_bundle.get("nepali", []):
+        evidence_pool.append({
+            "stream": "Nepali Media",
+            "title": (a.get("title") or "").strip(),
+            "headline_en": (a.get("headline_english") or "").strip(),
+            "summary": (a.get("summary") or "").strip(),
+            "category": canonical_category(a.get("primary_section") or a.get("structured_category")),
+            "source": a.get("source", "Nepali Media"),
+            "timestamp": a.get("exact_time") or a.get("relative_time", ""),
+            "published_dt": a.get("published_dt"),
+            "link": a.get("link", ""),
+        })
+    for a in _ana_bundle.get("indian", []):
+        evidence_pool.append({
+            "stream": "Indian Press",
+            "title": (a.get("title") or "").strip(),
+            "headline_en": (a.get("headline_english") or "").strip(),
+            "summary": (a.get("summary") or "").strip(),
+            "category": canonical_category(a.get("primary_section") or a.get("structured_category")),
+            "source": a.get("source", "Indian Press"),
+            "timestamp": a.get("exact_time") or a.get("relative_time", ""),
+            "published_dt": a.get("published_dt"),
+            "link": a.get("link", ""),
+        })
+    for p in _ana_bundle.get("x", []):
+        evidence_pool.append({
+            "stream": "Social Media",
+            "title": (p.get("text") or "").strip()[:140],
+            "headline_en": "",
+            "summary": (p.get("text") or "").strip(),
+            "category": canonical_category(p.get("structured_category")),
+            "source": f"{p.get('author_name', '')} ({p.get('handle', '')})".strip(),
+            "timestamp": p.get("exact_time") or p.get("relative_time", ""),
+            "published_dt": p.get("published_dt"),
+            "link": p.get("link", ""),
+        })
+    evidence_pool.sort(key=lambda x: x.get("published_dt") or MIN_DATE, reverse=True)
+
+    st.session_state.setdefault("ai_qa_messages", [])
+
+    with st.container(border=True):
+        h_c1, h_c2 = st.columns([3.6, 1.0], vertical_alignment="center")
+        with h_c1:
+            eng_dot = "🟢" if is_online else "⚪"
+            eng_txt = f"{eng_dot} {gpu_health.get('model', 'Local GPU')} · {'Online' if is_online else 'Offline'}"
+            st.markdown(f"**Ask the Monitor** · `{eng_txt}`")
+            st.caption(f"{len(evidence_pool):,} stories in active timeframe · {quota_lbl}")
+        with h_c2:
+            if st.session_state["ai_qa_messages"]:
+                if st.button("Clear chat", icon=":material/refresh:", key="btn_clear_ai_qa", width="stretch"):
+                    st.session_state["ai_qa_messages"] = []
+                    st.rerun()
+
+    if not is_online:
+        is_adm = str(cur_u.get("role") or "").lower() == "admin"
+        msg_off = (
+            "Local Vulkan GPU server (`llama-server` on port 8081) is currently stopped. "
+            + ("Open **Settings → Local AI Engine** to start it with one click, or run `./run_local_ai.sh`." if is_adm
+               else "Ask an administrator to start the Local AI Engine in Settings.")
+        )
+        st.info(msg_off, icon=":material/memory:", title="Local GPU engine offline")
+
+    suggestions = {
+        ":material/summarize: Top geopolitical highlights": "Summarize the top geopolitical and domestic political developments in the active window.",
+        ":material/handshake: India & China in Nepal": "What are the latest stories covering India in Nepal and China in Nepal?",
+        ":material/trending_up: Economy & markets": "Summarize the key Nepal economy, banking, or trade developments in this timeframe.",
+        ":material/forum: Social media reactions": "What are political leaders and analysts discussing on social media right now?",
+    }
+
+    for msg in st.session_state["ai_qa_messages"]:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
+            refs = msg.get("sources") or []
+            if refs:
+                with st.expander(f"Referenced sources ({len(refs)})", expanded=False):
+                    for idx_r, r_it in enumerate(refs, 1):
+                        r_hl = r_it.get("headline_en") or r_it.get("title") or "Source"
+                        r_lk = r_it.get("link") or ""
+                        if r_lk:
+                            st.markdown(f"**[{idx_r}]** [{r_hl}]({r_lk}) — *{r_it.get('source', '')}* ({r_it.get('stream', '')})")
+                        else:
+                            st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}*")
+
+    prompt = st.chat_input(
+        "Ask about Nepal politics, bilateral affairs, economy, or social commentary…",
+        submit_mode="stop",
+        disabled=not is_online,
+    )
+
+    if not st.session_state["ai_qa_messages"] and is_online:
+        sug_slot = st.empty()
+        picked = sug_slot.pills(
+            "Starter questions",
+            options=list(suggestions.keys()),
+            label_visibility="collapsed",
+            key="ai_qa_starter_pills",
+        )
+        if picked:
+            prompt = suggestions[picked]
+        if prompt:
+            sug_slot.empty()
+
+    if prompt:
+        st.session_state["ai_qa_messages"].append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
+
+        with st.chat_message("assistant"):
+            with st.status(":shimmer[Scanning monitored streams…]", type="compact") as st_box:
+                matched_items = _select_qa_evidence_items(prompt, evidence_pool, max_items=10)
+                st_box.update(label=f"Grounded on {len(matched_items)} monitored items", state="complete")
+            tf_lbl = f"{fmt_short(filter_start_dt)} → {fmt_short(filter_end_dt)}"
+            answer_txt = st.write_stream(
+                stream_ask_the_monitor(
+                    question=prompt,
+                    context_items=matched_items,
+                    timeframe_label=tf_lbl,
+                    user=cur_u,
+                )
+            )
+            if matched_items:
+                with st.expander(f"Referenced sources ({len(matched_items)})", expanded=False):
+                    for idx_r, r_it in enumerate(matched_items, 1):
+                        r_hl = r_it.get("headline_en") or r_it.get("title") or "Source"
+                        r_lk = r_it.get("link") or ""
+                        if r_lk:
+                            st.markdown(f"**[{idx_r}]** [{r_hl}]({r_lk}) — *{r_it.get('source', '')}* ({r_it.get('stream', '')})")
+                        else:
+                            st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}*")
+
+        st.session_state.pop("_user_ai_cfg_cache", None)
+        st.session_state["ai_qa_messages"].append({
+            "role": "assistant",
+            "content": str(answer_txt or ""),
+            "sources": matched_items,
+        })
+
+
 if selected_nav in ("Social Media", "X"):
     render_x_section()
 elif selected_nav == "Analysis":
-    render_empty_state("📊", "Analysis — Service Coming Soon", "Deep trend intelligence and cross-portal analytics are coming soon.")
+    render_ai_analysis_section()
 elif selected_nav in ("Export", "Analytics & Export"):
     render_export_analytics_section()
 
@@ -7097,6 +7545,16 @@ def render_settings_section() -> None:
         ga_badge = "Green API · Not Configured"
         ga_color = "#8E8E93"
 
+    my_ai_cfg = _get_current_user_ai_config()
+    if my_ai_cfg.get("ai_enabled"):
+        _my_lim = int(my_ai_cfg.get("daily_request_limit") or 0)
+        _my_used = int(my_ai_cfg.get("calls_24h") or 0)
+        ai_badge = f"Local AI · Enabled ({_my_used}/{'∞' if _my_lim == 0 else _my_lim} 24h)"
+        ai_color = "#34C759"
+    else:
+        ai_badge = "Local AI · Restricted"
+        ai_color = "#8E8E93"
+
     st.markdown(
         f"""
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;
@@ -7114,10 +7572,17 @@ def render_settings_section() -> None:
                     @{html.escape(uname)}
                 </div>
             </div>
-            <div style="display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;
-                        border:1px solid var(--separator, rgba(0,0,0,0.08));font-size:0.8rem;font-weight:600;">
-                <span style="width:8px;height:8px;border-radius:50%;background:{ga_color};display:inline-block;"></span>
-                <span>{html.escape(ga_badge)}</span>
+            <div style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px;">
+                <div style="display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;
+                            border:1px solid var(--separator, rgba(0,0,0,0.08));font-size:0.8rem;font-weight:600;">
+                    <span style="width:8px;height:8px;border-radius:50%;background:{ai_color};display:inline-block;"></span>
+                    <span>{html.escape(ai_badge)}</span>
+                </div>
+                <div style="display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;
+                            border:1px solid var(--separator, rgba(0,0,0,0.08));font-size:0.8rem;font-weight:600;">
+                    <span style="width:8px;height:8px;border-radius:50%;background:{ga_color};display:inline-block;"></span>
+                    <span>{html.escape(ga_badge)}</span>
+                </div>
             </div>
         </div>
         """,
@@ -7125,7 +7590,23 @@ def render_settings_section() -> None:
     )
 
     if not is_admin:
-        u_tab_ga, u_tab_pwd = st.tabs(["Green API", "Change Password"])
+        u_tab_ai, u_tab_ga, u_tab_pwd = st.tabs(["AI Access", "Green API", "Change Password"])
+        with u_tab_ai:
+            if my_ai_cfg.get("ai_enabled"):
+                _lim_txt = "Unlimited" if int(my_ai_cfg.get("daily_request_limit") or 0) == 0 else str(my_ai_cfg.get("daily_request_limit"))
+                st.success(
+                    f"Local GPU AI is enabled for your account ({my_ai_cfg.get('calls_24h', 0)} / {_lim_txt} requests used in the past 24 hours). "
+                    "When the local GPU is offline or your daily limit is reached, briefs automatically fall back to deterministic LexRank.",
+                    icon=":material/auto_awesome:",
+                    title="AI features active",
+                )
+            else:
+                st.info(
+                    "Local GPU AI features (AI Executive Briefs, Ask the Monitor Q&A, and Digest Trending Synthesis) "
+                    "are currently disabled for your account. Your workspace continues using fast deterministic LexRank briefs and translation.",
+                    icon=":material/lock:",
+                    title="Standard deterministic mode",
+                )
         with u_tab_ga:
             st.caption("Connect your own Green API instance. Messages are sent to the fixed stream WhatsApp groups.")
             if uid <= 0:
@@ -7145,13 +7626,14 @@ def render_settings_section() -> None:
             _render_change_password_form(uid, "user")
         return
 
-    # Admin view: structured workspace for User Approvals, User Management, and Green API Assignments
+    # Admin view: structured workspace for User Approvals, User Management, Local AI Engine, and Green API Assignments
     from auth_store import (
         get_user_greenapi_config,
         list_users,
         reset_user_password,
         update_user_role,
         update_user_status,
+        upsert_user_ai_config,
     )
 
     try:
@@ -7164,16 +7646,18 @@ def render_settings_section() -> None:
     approved_users = [u for u in users if str(u.get("status")) == "approved"]
     disabled_users = [u for u in users if str(u.get("status")) == "disabled"]
 
-    m1, m2, m3, m4 = st.columns(4)
+    m1, m2, m3, m4, m5 = st.columns(5)
     m1.metric("Total Accounts", len(users))
     m2.metric("Pending Approval", len(pending_users))
     m3.metric("Approved", len(approved_users))
-    m4.metric("Green API Ready", sum(1 for u in approved_users if u.get("id_instance") and u.get("sending_enabled")))
+    m4.metric("AI Enabled", sum(1 for u in approved_users if u.get("ai_enabled")))
+    m5.metric("Green API Ready", sum(1 for u in approved_users if u.get("id_instance") and u.get("sending_enabled")))
 
     pending_lbl = f"Pending Approvals ({len(pending_users)})" if pending_users else "Pending Approvals"
-    tab_pending, tab_users, tab_sm, tab_mine, tab_chpwd = st.tabs([
+    tab_pending, tab_users, tab_ai_eng, tab_sm, tab_mine, tab_chpwd = st.tabs([
         pending_lbl,
         f"All Users ({len(users)})",
+        "Local AI Engine",
         "Social Media (Pending & Audit)",
         "Green API",
         "Change Password",
@@ -7221,11 +7705,18 @@ def render_settings_section() -> None:
                 ga_dot = "#8E8E93"
                 ga_txt = "No Green API"
 
+            u_ai_on = bool(u.get("ai_enabled"))
+            u_ai_lim = int(u.get("ai_daily_limit") or 0)
+            u_ai_used = int(u.get("ai_calls_24h") or 0)
+            ai_dot = "#34C759" if u_ai_on else "#8E8E93"
+            ai_lim_lbl = "∞" if u_ai_lim == 0 else str(u_ai_lim)
+            ai_txt = f"AI On · {u_ai_used}/{ai_lim_lbl} (24h)" if u_ai_on else "AI Off"
+
             with st.container(border=True):
                 if u_id == uid:
-                    c1, c4 = st.columns([4.5, 1.3], vertical_alignment="center")
+                    c1, c_ai, c4 = st.columns([3.8, 1.1, 1.1], vertical_alignment="center")
                 else:
-                    c1, c2, c3, c4 = st.columns([3.4, 1.0, 1.0, 1.2], vertical_alignment="center")
+                    c1, c_ai, c2, c3, c4 = st.columns([2.9, 1.0, 0.9, 0.95, 1.05], vertical_alignment="center")
 
                 c1.markdown(
                     f"""
@@ -7236,14 +7727,48 @@ def render_settings_section() -> None:
                             <span style="font-size:0.7rem;font-weight:700;padding:2px 8px;border-radius:999px;background:{role_bg};color:{role_fg};text-transform:uppercase;">{html.escape(urole)}</span>
                             <span style="font-size:0.7rem;font-weight:600;padding:2px 8px;border-radius:999px;background:{st_bg};color:{st_fg};">{st_txt}</span>
                         </div>
-                        <div style="display:inline-flex;align-items:center;gap:6px;font-size:0.78rem;color:var(--label-3, #6E6E73);">
-                            <span style="width:7px;height:7px;border-radius:50%;background:{ga_dot};display:inline-block;"></span>
-                            <span>{ga_txt}</span>
+                        <div style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:12px;font-size:0.78rem;color:var(--label-3, #6E6E73);">
+                            <span style="display:inline-flex;align-items:center;gap:5px;">
+                                <span style="width:7px;height:7px;border-radius:50%;background:{ai_dot};display:inline-block;"></span>
+                                <span>{html.escape(ai_txt)}</span>
+                            </span>
+                            <span style="display:inline-flex;align-items:center;gap:5px;">
+                                <span style="width:7px;height:7px;border-radius:50%;background:{ga_dot};display:inline-block;"></span>
+                                <span>{ga_txt}</span>
+                            </span>
                         </div>
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
+                with c_ai.popover("AI Access", icon=":material/auto_awesome:", width="stretch"):
+                    with st.form(f"user_ai_access_form_{u_id}", clear_on_submit=False):
+                        f_ai_en = st.checkbox("Enable Local GPU AI", value=u_ai_on, key=f"chk_ai_en_{u_id}")
+                        f_ai_lim = st.number_input(
+                            "24h Request Limit (0 = Unlimited)",
+                            min_value=0,
+                            max_value=5000,
+                            value=u_ai_lim,
+                            step=25,
+                            key=f"num_ai_lim_{u_id}",
+                        )
+                        f_ai_br = st.checkbox("AI Executive Briefs & Social Translation", value=bool(u.get("ai_allow_briefs", True)), key=f"chk_ai_br_{u_id}")
+                        f_ai_qa = st.checkbox("Ask the Monitor Q&A (Analysis tab)", value=bool(u.get("ai_allow_qa", True)), key=f"chk_ai_qa_{u_id}")
+                        f_ai_dg = st.checkbox("Digest Trending Synthesis", value=bool(u.get("ai_allow_digest", True)), key=f"chk_ai_dg_{u_id}")
+                        if st.form_submit_button("Save AI Access", type="primary", width="stretch"):
+                            upsert_user_ai_config(
+                                user_id=u_id,
+                                ai_enabled=bool(f_ai_en),
+                                daily_request_limit=int(f_ai_lim),
+                                allow_briefs=bool(f_ai_br),
+                                allow_qa=bool(f_ai_qa),
+                                allow_digest=bool(f_ai_dg),
+                                admin_id=uid,
+                            )
+                            st.session_state.pop("_user_ai_cfg_cache", None)
+                            st.toast(f"Updated AI access for @{u['username']}", icon=":material/check_circle:")
+                            st.rerun()
+
                 if u_id != uid:
                     if ustatus != "approved":
                         if c2.button("Approve", key=f"set_en_{u_id}", type="primary", width="stretch"):
@@ -7265,6 +7790,76 @@ def render_settings_section() -> None:
                             st.success(msg_p)
                         else:
                             st.error(msg_p)
+
+    with tab_ai_eng:
+        from nepal_ai import (
+            check_local_ai_server_health,
+            start_local_ai_server_background,
+            stop_local_ai_server,
+        )
+
+        eng_info = check_local_ai_server_health(timeout=1.5)
+        is_eng_on = bool(eng_info.get("online"))
+        is_remote = bool(eng_info.get("is_remote"))
+        auth_cfg = bool(eng_info.get("auth_configured"))
+        with st.container(border=True):
+            st.markdown("##### Local Vulkan GPU Server (`llama.cpp` · AMD Radeon Pro 580X 8 GB)")
+            if is_remote:
+                st.caption(
+                    "Connected to your iMac Radeon Pro 580X GPU over a secure remote tunnel (`LOCAL_AI_BASE_URL`). "
+                    "Process Start/Stop controls are disabled in remote mode; manage `llama-server` on the host iMac."
+                )
+            else:
+                st.caption(
+                    "Runs 100% offline inside your Radeon Pro 580X GPU VRAM via Vulkan/MoltenVK (`-ngl 99 -fa off -c 4096 -np 2`) "
+                    "with zero token fees and automatic fallback to deterministic LexRank whenever stopped."
+                )
+            e1, e2, e3, e4 = st.columns(4)
+            e1.metric("Engine Status", "Online" if is_eng_on else ("Loading…" if eng_info.get("status") == "loading_model" else "Offline"))
+            e2.metric("Mode", "Remote Tunnel" if is_remote else "Local GPU")
+            e3.metric("Bearer Auth", "Configured" if auth_cfg else "None")
+            if is_remote:
+                e4.metric("Model (`Gemma 3 4B Q4`)", "Remote Host")
+            else:
+                e4.metric("Model (`Gemma 3 4B Q4`)", "Ready (2.3 GB)" if eng_info.get("model_ready") else "Missing")
+
+            b_start, b_stop, b_ref = st.columns(3, gap="small")
+            with b_start:
+                if st.button(
+                    "Start Local GPU Server",
+                    icon=":material/play_arrow:",
+                    type="primary",
+                    disabled=is_remote or is_eng_on or not (eng_info.get("binary_ready") and eng_info.get("model_ready")),
+                    key="btn_start_local_ai",
+                    width="stretch",
+                ):
+                    with st.spinner("Launching llama-server on AMD Radeon Pro 580X (Vulkan)…"):
+                        ok_s, msg_s = start_local_ai_server_background()
+                        if ok_s:
+                            st.success(msg_s)
+                            time.sleep(0.8)
+                            st.rerun()
+                        else:
+                            st.error(msg_s)
+            with b_stop:
+                if st.button(
+                    "Stop & Free VRAM",
+                    icon=":material/stop:",
+                    disabled=is_remote or not is_eng_on,
+                    key="btn_stop_local_ai",
+                    width="stretch",
+                ):
+                    ok_k, msg_k = stop_local_ai_server()
+                    if ok_k:
+                        st.info(msg_k)
+                        st.rerun()
+                    else:
+                        st.warning(msg_k)
+            with b_ref:
+                if st.button("Refresh Status", icon=":material/refresh:", key="btn_ref_local_ai", width="stretch"):
+                    st.rerun()
+
+            st.caption(f"Endpoint: `{eng_info.get('base_url')}` · CLI launcher: `./run_local_ai.sh`")
 
     with tab_sm:
         from nepal_config import CANONICAL_X_CATEGORIES
@@ -7297,7 +7892,7 @@ def render_settings_section() -> None:
                     esc_url = html.escape(prof_url, quote=True)
 
                     with st.container(border=True):
-                        pc1, pc2, pc3 = st.columns([3.2, 1.1, 0.9], vertical_alignment="center")
+                        pc1, pc_ai, pc2, pc3 = st.columns([2.8, 0.9, 1.0, 0.85], vertical_alignment="center")
                         with pc1:
                             st.markdown(
                                 f"""
@@ -7319,6 +7914,41 @@ def render_settings_section() -> None:
                                 """,
                                 unsafe_allow_html=True,
                             )
+                        with pc_ai:
+                            if st.button(
+                                "AI Vet",
+                                key=f"set_sm_vet_{pa_plat}_{ph}",
+                                icon=":material/psychology:",
+                                disabled=not _is_user_ai_allowed("vetting"),
+                                help="Read 3-5 sample posts on Local GPU AI and auto-draft category, role & profile brief",
+                                width="stretch",
+                            ):
+                                with st.spinner(f"Vetting {handle_lbl} on local GPU…"):
+                                    from nepal_ai import vet_pending_social_account
+                                    from nepal_news_store import get_pending_account_sample_posts, update_pending_x_account_profile
+                                    samples = get_pending_account_sample_posts(ph, platform=pa_plat, limit=5)
+                                    vet_res = vet_pending_social_account(
+                                        handle=ph,
+                                        name=str(pa.get("name") or ph),
+                                        platform=pa_plat,
+                                        sample_posts=samples,
+                                        user=cur_u,
+                                    )
+                                    if vet_res.get("ok"):
+                                        update_pending_x_account_profile(
+                                            handle=ph,
+                                            platform=pa_plat,
+                                            category=vet_res["category"],
+                                            role=vet_res["role"],
+                                            profile_brief=vet_res["profile_brief"],
+                                        )
+                                        st.toast(
+                                            f"AI drafted profile for {handle_lbl}: {vet_res['category']} ({vet_res.get('risk_note', 'Clean')})",
+                                            icon=":material/psychology:",
+                                        )
+                                        st.rerun()
+                                    else:
+                                        st.warning("Local GPU AI server is offline or busy.", icon=":material/memory:")
                         with pc2:
                             if st.button("Verify & Approve", key=f"set_sm_prom_{pa_plat}_{ph}", type="primary", icon=":material/verified:", width="stretch"):
                                 ok_prom, prom_msg = promote_pending_x_account(ph, platform=pa_plat)
@@ -7355,7 +7985,7 @@ def render_settings_section() -> None:
                             "Details": msg,
                         })
                     import pandas as pd
-                    st.dataframe(pd.DataFrame(audit_results), use_container_width=True)
+                    st.dataframe(pd.DataFrame(audit_results), width="stretch", alt="Social media reachability audit results")
                     st.success(f"Audit completed for {len(audit_results)} profiles!")
 
     with tab_mine:

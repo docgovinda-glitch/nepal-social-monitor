@@ -3652,3 +3652,44 @@ def fetch_nepal_in_indian_media(
     return filtered_feed
 
 
+def reclassify_uncategorized_with_ai(
+    article: Dict[str, Any],
+    user: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Keeps fast keyword rules for 90%+ of articles and calls Gemma 3 4B ONLY when an item
+    is 'Uncategorized', mapping it cleanly into the 7+2 canonical taxonomy.
+    """
+    from nepal_config import canonical_category
+    raw_cat = canonical_category(
+        article.get("primary_section") or article.get("structured_category") or article.get("app_category")
+    )
+    if raw_cat != "Uncategorized":
+        return {"ok": True, "category": raw_cat, "changed": False, "reason": "Already classified"}
+
+    try:
+        from nepal_ai import reclassify_uncategorized_story
+        title_txt = str(article.get("headline_english") or article.get("headline_en") or article.get("title") or "").strip()
+        summary_txt = str(article.get("summary") or article.get("content") or article.get("full_content") or "").strip()
+        item_id = str(article.get("canonical_id") or article.get("id") or article.get("link") or "")
+        res = reclassify_uncategorized_story(
+            title=title_txt,
+            summary=summary_txt,
+            source=str(article.get("source") or ""),
+            item_id=item_id,
+            user=user,
+        )
+        if res.get("ok") and res.get("category"):
+            new_cat = canonical_category(res["category"])
+            return {
+                "ok": True,
+                "category": new_cat,
+                "changed": new_cat != "Uncategorized",
+                "reason": res.get("reason", ""),
+                "engine_label": res.get("engine_label", ""),
+            }
+        return {"ok": False, "category": "Uncategorized", "changed": False, "reason": res.get("reason", "ai_unavailable")}
+    except Exception as exc:
+        return {"ok": False, "category": "Uncategorized", "changed": False, "reason": type(exc).__name__}
+
+

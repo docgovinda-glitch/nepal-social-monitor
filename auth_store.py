@@ -177,7 +177,7 @@ def verify_session_token(token: str) -> Optional[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 def ensure_multiuser_tables() -> None:
-    """Creates app_users and user_greenapi_configs tables if they do not exist."""
+    """Creates app_users, user_greenapi_configs, and per-user AI tables if they do not exist."""
     global _MULTIUSER_TABLES_ENSURED
     if _MULTIUSER_TABLES_ENSURED:
         return
@@ -204,6 +204,46 @@ def ensure_multiuser_tables() -> None:
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
         updated_by INTEGER
     );
+    CREATE TABLE IF NOT EXISTS user_ai_configs (
+        user_id INTEGER PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
+        ai_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        daily_request_limit INTEGER NOT NULL DEFAULT 100,
+        allow_briefs BOOLEAN NOT NULL DEFAULT TRUE,
+        allow_qa BOOLEAN NOT NULL DEFAULT TRUE,
+        allow_digest BOOLEAN NOT NULL DEFAULT TRUE,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_by INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS ai_response_cache (
+        cache_key TEXT PRIMARY KEY,
+        feature TEXT NOT NULL,
+        item_id TEXT NOT NULL DEFAULT '',
+        model_name TEXT NOT NULL DEFAULT '',
+        response_json JSONB NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_response_cache_feature_created
+        ON ai_response_cache (feature, created_at DESC);
+    CREATE TABLE IF NOT EXISTS ai_usage_log (
+        id BIGSERIAL PRIMARY KEY,
+        user_id INTEGER,
+        username TEXT NOT NULL DEFAULT '',
+        feature TEXT NOT NULL,
+        model_name TEXT NOT NULL DEFAULT '',
+        prompt_tokens INTEGER NOT NULL DEFAULT 0,
+        completion_tokens INTEGER NOT NULL DEFAULT 0,
+        latency_ms INTEGER NOT NULL DEFAULT 0,
+        cached_hit BOOLEAN NOT NULL DEFAULT FALSE,
+        fallback_used BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_usage_log_user_created
+        ON ai_usage_log (user_id, created_at DESC);
+    INSERT INTO user_ai_configs (user_id, ai_enabled, daily_request_limit, allow_briefs, allow_qa, allow_digest)
+    SELECT id, TRUE, 0, TRUE, TRUE, TRUE
+    FROM app_users
+    WHERE role = 'admin'
+    ON CONFLICT (user_id) DO NOTHING;
     """
     query_supabase(sql)
     _MULTIUSER_TABLES_ENSURED = True
@@ -215,7 +255,17 @@ def _run_with_table_retry(sql: str) -> List[Dict[str, Any]]:
         return query_supabase(sql)
     except Exception as exc:
         msg = str(exc).lower()
-        if "app_users" in msg or "user_greenapi_configs" in msg or "does not exist" in msg:
+        if any(
+            tbl in msg
+            for tbl in (
+                "app_users",
+                "user_greenapi_configs",
+                "user_ai_configs",
+                "ai_response_cache",
+                "ai_usage_log",
+                "does not exist",
+            )
+        ):
             global _MULTIUSER_TABLES_ENSURED
             _MULTIUSER_TABLES_ENSURED = False
             ensure_multiuser_tables()
@@ -408,7 +458,7 @@ def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
 
 
 def list_users() -> List[Dict[str, Any]]:
-    """Lists all users with their Green API assignment metadata (never returning raw tokens)."""
+    """Lists all users with their Green API and AI assignment metadata (never returning raw tokens)."""
     sql = """
     SELECT
         u.id,
@@ -421,9 +471,26 @@ def list_users() -> List[Dict[str, Any]]:
         g.api_url,
         g.id_instance,
         (COALESCE(g.token_instance_enc, '') <> '') AS has_token,
-        COALESCE(g.sending_enabled, FALSE) AS sending_enabled
+        COALESCE(g.sending_enabled, FALSE) AS sending_enabled,
+        COALESCE(a.ai_enabled, (u.role = 'admin')) AS ai_enabled,
+        COALESCE(a.daily_request_limit, CASE WHEN u.role = 'admin' THEN 0 ELSE 100 END) AS ai_daily_limit,
+        COALESCE(a.allow_briefs, TRUE) AS ai_allow_briefs,
+        COALESCE(a.allow_qa, TRUE) AS ai_allow_qa,
+        COALESCE(a.allow_digest, TRUE) AS ai_allow_digest,
+        COALESCE(ul.calls_24h, 0) AS ai_calls_24h,
+        COALESCE(ul.tokens_24h, 0) AS ai_tokens_24h
     FROM app_users u
     LEFT JOIN user_greenapi_configs g ON g.user_id = u.id
+    LEFT JOIN user_ai_configs a ON a.user_id = u.id
+    LEFT JOIN (
+        SELECT
+            user_id,
+            COUNT(*) FILTER (WHERE NOT cached_hit AND NOT fallback_used) AS calls_24h,
+            COALESCE(SUM(prompt_tokens + completion_tokens) FILTER (WHERE NOT cached_hit AND NOT fallback_used), 0) AS tokens_24h
+        FROM ai_usage_log
+        WHERE created_at >= NOW() - INTERVAL '24 hours'
+        GROUP BY user_id
+    ) ul ON ul.user_id = u.id
     ORDER BY
         CASE u.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,
         u.created_at DESC;
@@ -542,6 +609,101 @@ def upsert_user_greenapi_config(
             id_instance = EXCLUDED.id_instance,
             {tok_update_sql}
             sending_enabled = EXCLUDED.sending_enabled,
+            updated_at = NOW(),
+            updated_by = EXCLUDED.updated_by;
+        """
+    )
+    return True
+
+
+def get_user_ai_config(user_id: int, role: str = "user") -> Dict[str, Any]:
+    """Returns per-user AI feature access and daily request limit (admins default to enabled if unassigned)."""
+    is_admin = str(role or "").lower() == "admin"
+    default_cfg = {
+        "user_id": int(user_id or 0),
+        "ai_enabled": is_admin,
+        "daily_request_limit": 0 if is_admin else 100,
+        "allow_briefs": True,
+        "allow_qa": True,
+        "allow_digest": True,
+        "calls_24h": 0,
+    }
+    if not user_id or int(user_id) <= 0:
+        return default_cfg
+    try:
+        rows = _run_with_table_retry(
+            f"""
+            SELECT
+                COALESCE(a.ai_enabled, {('TRUE' if is_admin else 'FALSE')}) AS ai_enabled,
+                COALESCE(a.daily_request_limit, {(0 if is_admin else 100)}) AS daily_request_limit,
+                COALESCE(a.allow_briefs, TRUE) AS allow_briefs,
+                COALESCE(a.allow_qa, TRUE) AS allow_qa,
+                COALESCE(a.allow_digest, TRUE) AS allow_digest,
+                (
+                    SELECT COUNT(*)
+                    FROM ai_usage_log l
+                    WHERE l.user_id = {int(user_id)}
+                      AND NOT l.cached_hit
+                      AND NOT l.fallback_used
+                      AND l.created_at >= NOW() - INTERVAL '24 hours'
+                ) AS calls_24h
+            FROM app_users u
+            LEFT JOIN user_ai_configs a ON a.user_id = u.id
+            WHERE u.id = {int(user_id)}
+            LIMIT 1;
+            """
+        )
+        if not rows:
+            return default_cfg
+        row = rows[0]
+        return {
+            "user_id": int(user_id),
+            "ai_enabled": bool(row.get("ai_enabled")),
+            "daily_request_limit": max(0, int(row.get("daily_request_limit") or 0)),
+            "allow_briefs": bool(row.get("allow_briefs", True)),
+            "allow_qa": bool(row.get("allow_qa", True)),
+            "allow_digest": bool(row.get("allow_digest", True)),
+            "calls_24h": max(0, int(row.get("calls_24h") or 0)),
+        }
+    except Exception as exc:
+        logger.warning(f"Failed to load AI config for user {user_id}: {type(exc).__name__}")
+        return default_cfg
+
+
+def upsert_user_ai_config(
+    user_id: int,
+    ai_enabled: bool,
+    daily_request_limit: int = 100,
+    allow_briefs: bool = True,
+    allow_qa: bool = True,
+    allow_digest: bool = True,
+    admin_id: int = 0,
+) -> bool:
+    """Assigns or updates per-user AI access, feature flags, and 24-hour GPU request cap."""
+    if not user_id or int(user_id) <= 0:
+        return False
+    lim = max(0, int(daily_request_limit or 0))
+    _run_with_table_retry(
+        f"""
+        INSERT INTO user_ai_configs (
+            user_id, ai_enabled, daily_request_limit, allow_briefs, allow_qa, allow_digest, updated_at, updated_by
+        )
+        VALUES (
+            {int(user_id)},
+            {'TRUE' if ai_enabled else 'FALSE'},
+            {lim},
+            {'TRUE' if allow_briefs else 'FALSE'},
+            {'TRUE' if allow_qa else 'FALSE'},
+            {'TRUE' if allow_digest else 'FALSE'},
+            NOW(),
+            {int(admin_id or 0)}
+        )
+        ON CONFLICT (user_id) DO UPDATE SET
+            ai_enabled = EXCLUDED.ai_enabled,
+            daily_request_limit = EXCLUDED.daily_request_limit,
+            allow_briefs = EXCLUDED.allow_briefs,
+            allow_qa = EXCLUDED.allow_qa,
+            allow_digest = EXCLUDED.allow_digest,
             updated_at = NOW(),
             updated_by = EXCLUDED.updated_by;
         """

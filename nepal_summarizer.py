@@ -2335,11 +2335,12 @@ def format_reader_copy_payload(
 def generate_on_demand_news_brief(
     item: Dict[str, Any],
     on_progress: Optional[Callable[[str, float], None]] = None,
+    user: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     On-demand user-initiated English Brief generator for Nepali, Hindi, and English news articles.
-    Hydrates full content from DB/URL if needed, translates if non-English, summarizes concisely,
-    resolves Google News aggregator URLs to canonical publisher links, and returns unified 3-part output.
+    Uses the per-user gated Local Vulkan AI engine when enabled and available, falling back seamlessly
+    to deterministic translation + LexRank summarization otherwise.
     """
     work = dict(item)
     source_url = (work.get("link") or "").strip()
@@ -2390,6 +2391,54 @@ def generate_on_demand_news_brief(
     source_text = full_body if len(full_body) >= len(raw_summary) else raw_summary
     if not source_text:
         source_text = raw_title
+
+    # Optional per-user gated Local Vulkan AI brief (gracefully falls back to LexRank if disabled/offline)
+    if user is not None:
+        try:
+            from nepal_ai import check_user_ai_access, generate_ai_news_brief
+            if check_user_ai_access(user, feature="brief").get("allowed"):
+                _emit_progress(on_progress, "Generating AI executive brief on local GPU…", 0.58)
+                existing_en_cand = (work.get("headline_english") or "").strip()
+                if _has_devanagari(existing_en_cand):
+                    existing_en_cand = ""
+                ai_res = generate_ai_news_brief(
+                    raw_title=raw_title,
+                    source_text=source_text,
+                    existing_en_headline=existing_en_cand,
+                    source_name=str(work.get("source") or ""),
+                    item_id=str(work.get("canonical_id") or work.get("id") or source_url),
+                    user=user,
+                )
+                if ai_res.get("ok") and ai_res.get("brief"):
+                    _emit_progress(on_progress, "Ready", 1.0)
+                    final_hl = normalize_english_proper_nouns(ai_res["headline_english"] or raw_title)
+                    ai_brief = ai_res["brief"]
+                    related_links_ai: List[Dict[str, str]] = []
+                    try:
+                        related_links_ai = find_related_same_stream_articles(work, max_results=3)
+                    except Exception:
+                        related_links_ai = []
+                    formatted_ai = format_english_brief_payload(
+                        headline=final_hl,
+                        brief=ai_brief,
+                        source_url=source_url,
+                        whatsapp_bold=True,
+                        related_links=related_links_ai,
+                    )
+                    return {
+                        "ok": True,
+                        "error": "",
+                        "headline_english": final_hl,
+                        "content": ai_brief,
+                        "source_url": source_url,
+                        "related_links": related_links_ai,
+                        "formatted_text": formatted_ai,
+                        "lang": lang_code,
+                        "translation_engine": str(ai_res.get("engine_label") or "Local GPU AI"),
+                        "ai_powered": True,
+                    }
+        except Exception:
+            pass
 
     if lang_code != "en":
         _emit_progress(on_progress, "Translating key facts to English…", 0.6)
@@ -2570,11 +2619,13 @@ def _build_x_profile_line(post: Dict[str, Any]) -> str:
 def generate_on_demand_x_content(
     post: Dict[str, Any],
     on_progress: Optional[Callable[[str, float], None]] = None,
+    user: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     On-demand user-initiated X/Facebook post processor.
     - English social posts: returns the complete original post text untouched (no summarization/rewriting).
-    - Non-English social posts (Nepali, Hindi, etc.): translates the complete post in batch preserving line breaks and tone.
+    - Non-English social posts (Nepali, Hindi, etc.): uses per-user Local GPU AI translation if enabled,
+      falling back seamlessly to batched MT preserving line breaks and tone.
     """
     raw_text = (post.get("text") or post.get("title") or "").strip()
     source_url = (post.get("link") or "").strip()
@@ -2590,45 +2641,65 @@ def generate_on_demand_x_content(
 
     lang_code = detect_text_language(raw_text)
     used_engine_code = ""
+    ai_engine_lbl = ""
     if lang_code == "en":
         _emit_progress(on_progress, "Retrieving complete English post…", 0.7)
         content = raw_text
     else:
-        _emit_progress(on_progress, "Translating post to English…", 0.35)
-        lines = raw_text.splitlines()
-        non_empty_indices: List[int] = []
-        non_empty_texts: List[str] = []
-        for idx, ln in enumerate(lines):
-            stripped = ln.strip()
-            if stripped:
-                non_empty_indices.append(idx)
-                non_empty_texts.append(stripped)
+        content = ""
+        if user is not None:
+            try:
+                from nepal_ai import check_user_ai_access, generate_ai_social_translation
+                if check_user_ai_access(user, feature="social").get("allowed"):
+                    _emit_progress(on_progress, "Translating post with Local GPU AI…", 0.4)
+                    ai_tr = generate_ai_social_translation(
+                        raw_text=raw_text,
+                        author_name=str(post.get("author_name") or ""),
+                        role=str(post.get("role") or ""),
+                        item_id=str(post.get("id") or source_url),
+                        user=user,
+                    )
+                    if ai_tr.get("ok") and ai_tr.get("content"):
+                        content = ai_tr["content"]
+                        ai_engine_lbl = str(ai_tr.get("engine_label") or "Local GPU AI")
+            except Exception:
+                content = ""
+        if not content:
+            _emit_progress(on_progress, "Translating post to English…", 0.35)
+            lines = raw_text.splitlines()
+            non_empty_indices: List[int] = []
+            non_empty_texts: List[str] = []
+            for idx, ln in enumerate(lines):
+                stripped = ln.strip()
+                if stripped:
+                    non_empty_indices.append(idx)
+                    non_empty_texts.append(stripped)
 
-        translated_lines = list(lines)
-        if non_empty_texts:
-            if lang_code == "auto":
-                tr_batch = []
-                for t in non_empty_texts:
-                    tr_t, t_eng = _translate_ne_to_en_with_meta(t, source_lang="auto", force_translate=True)
-                    tr_batch.append(tr_t)
-                    if t_eng:
-                        used_engine_code = t_eng
-            else:
-                tr_batch, used_engine_code = _translate_batch_to_en_with_meta(non_empty_texts, source_lang=lang_code, timeout=10)
-            for idx, tr_ln in zip(non_empty_indices, tr_batch):
-                translated_lines[idx] = tr_ln
-        _emit_progress(on_progress, "Finalizing translated post…", 0.9)
-        content = "\n".join(translated_lines).strip()
-        if not content or (_has_devanagari(raw_text) and not _translation_succeeded(raw_text, content)):
-            return {
-                "ok": False,
-                "error": "Translation service temporarily unavailable. Please try again.",
-                "content": "",
-                "source_url": source_url,
-                "formatted_text": "",
-                "lang": lang_code,
-                "translation_engine": "",
-            }
+            translated_lines = list(lines)
+            if non_empty_texts:
+                if lang_code == "auto":
+                    tr_batch = []
+                    for t in non_empty_texts:
+                        tr_t, t_eng = _translate_ne_to_en_with_meta(t, source_lang="auto", force_translate=True)
+                        tr_batch.append(tr_t)
+                        if t_eng:
+                            used_engine_code = t_eng
+                else:
+                    tr_batch, used_engine_code = _translate_batch_to_en_with_meta(non_empty_texts, source_lang=lang_code, timeout=10)
+                for idx, tr_ln in zip(non_empty_indices, tr_batch):
+                    translated_lines[idx] = tr_ln
+            _emit_progress(on_progress, "Finalizing translated post…", 0.9)
+            content = "\n".join(translated_lines).strip()
+            if not content or (_has_devanagari(raw_text) and not _translation_succeeded(raw_text, content)):
+                return {
+                    "ok": False,
+                    "error": "Translation service temporarily unavailable. Please try again.",
+                    "content": "",
+                    "source_url": source_url,
+                    "formatted_text": "",
+                    "lang": lang_code,
+                    "translation_engine": "",
+                }
 
     _emit_progress(on_progress, "Ready", 1.0)
     profile_line = _build_x_profile_line(post)
@@ -2646,7 +2717,8 @@ def generate_on_demand_x_content(
         "source_url": source_url,
         "formatted_text": formatted,
         "lang": lang_code,
-        "translation_engine": format_translation_engine_label(used_engine_code),
+        "translation_engine": ai_engine_lbl or format_translation_engine_label(used_engine_code),
+        "ai_powered": bool(ai_engine_lbl),
     }
 
 
@@ -2654,11 +2726,15 @@ def extract_on_demand_full_article(
     item: Dict[str, Any],
     translate_to_english: bool = False,
     on_progress: Optional[Callable[[str, float], None]] = None,
+    user: Optional[Dict[str, Any]] = None,
+    use_ai_translation: bool = False,
 ) -> Dict[str, Any]:
     """
     On-demand full article text extractor with optional complete English translation.
     Hydrates from Supabase first, scrapes the source URL if missing/truncated, and
     preserves clean paragraph structure without altering the original feed record.
+    When `use_ai_translation=True` (or as automatic fallback if Google Translate fails)
+    for AI-enabled users, translates in safe ~1,200-char chunks via the Local Vulkan GPU.
     """
     work = dict(item)
     source_url = (work.get("link") or "").strip()
@@ -2731,47 +2807,91 @@ def extract_on_demand_full_article(
     translated_title = ""
     tr_error = ""
     used_engine_code = ""
+    ai_tr_used = False
     if translate_to_english:
-        existing_en_title = (work.get("headline_english") or "").strip()
-        if existing_en_title and not _has_devanagari(existing_en_title):
-            translated_title = normalize_english_proper_nouns(existing_en_title)
-        elif raw_title and (lang_code != "en" or _has_devanagari(raw_title)):
-            _emit_progress(on_progress, "Translating headline to English…", 0.18)
-            title_lang = detect_text_language(raw_title, declared_lang=work.get("language", ""))
-            tr_hl, hl_eng = _translate_ne_to_en_with_meta(
-                raw_title,
-                timeout=10,
-                source_lang=title_lang if title_lang != "en" else lang_code,
-                force_translate=True,
-            )
-            if tr_hl and not (_has_devanagari(raw_title) and _has_devanagari(tr_hl)):
-                translated_title = re.sub(r"\s+", " ", tr_hl).strip()
-                if hl_eng:
-                    used_engine_code = hl_eng
-        elif raw_title:
-            translated_title = normalize_english_proper_nouns(raw_title)
+        src_paras_all = [p.strip() for p in original_text.split("\n\n") if p.strip()]
+        if use_ai_translation and user is not None and (lang_code != "en" or _has_devanagari(original_text) or _has_devanagari(raw_title)):
+            try:
+                from nepal_ai import check_user_ai_access, translate_article_chunked_ai
+                if check_user_ai_access(user, feature="brief").get("allowed"):
+                    ai_ft = translate_article_chunked_ai(
+                        raw_title=raw_title,
+                        paragraphs=src_paras_all,
+                        source_lang=lang_code,
+                        item_id=str(work.get("canonical_id") or work.get("id") or source_url),
+                        user=user,
+                        on_progress=on_progress,
+                    )
+                    if ai_ft.get("ok"):
+                        translated_title = ai_ft.get("translated_title") or normalize_english_proper_nouns(raw_title)
+                        translated_text = ai_ft.get("translated_text") or ""
+                        used_engine_code = str(ai_ft.get("engine_label") or "Local GPU AI")
+                        ai_tr_used = True
+            except Exception:
+                pass
 
-        if lang_code == "en" and not _has_devanagari(original_text):
-            translated_text = original_text
-        else:
-            src_paras = [p.strip() for p in original_text.split("\n\n") if p.strip()]
-            _emit_progress(on_progress, f"Translating {len(src_paras)} paragraph(s) to English…", 0.55)
-            if lang_code == "auto":
-                tr_paras = []
-                for p in src_paras:
-                    tr_p, p_eng = _translate_ne_to_en_with_meta(p, timeout=10, source_lang="auto", force_translate=True)
-                    tr_paras.append(tr_p)
-                    if p_eng:
-                        used_engine_code = p_eng
+        if not ai_tr_used:
+            existing_en_title = (work.get("headline_english") or "").strip()
+            if existing_en_title and not _has_devanagari(existing_en_title):
+                translated_title = normalize_english_proper_nouns(existing_en_title)
+            elif raw_title and (lang_code != "en" or _has_devanagari(raw_title)):
+                _emit_progress(on_progress, "Translating headline to English…", 0.18)
+                title_lang = detect_text_language(raw_title, declared_lang=work.get("language", ""))
+                tr_hl, hl_eng = _translate_ne_to_en_with_meta(
+                    raw_title,
+                    timeout=10,
+                    source_lang=title_lang if title_lang != "en" else lang_code,
+                    force_translate=True,
+                )
+                if tr_hl and not (_has_devanagari(raw_title) and _has_devanagari(tr_hl)):
+                    translated_title = re.sub(r"\s+", " ", tr_hl).strip()
+                    if hl_eng:
+                        used_engine_code = hl_eng
+            elif raw_title:
+                translated_title = normalize_english_proper_nouns(raw_title)
+
+            if lang_code == "en" and not _has_devanagari(original_text):
+                translated_text = original_text
             else:
-                tr_paras, body_eng = _translate_batch_to_en_with_meta(src_paras, source_lang=lang_code, timeout=10)
-                if body_eng:
-                    used_engine_code = body_eng
-            _emit_progress(on_progress, "Finalizing translated article…", 0.92)
-            translated_text = "\n\n".join(tr_paras).strip()
-            if not translated_text or (_has_devanagari(original_text) and not _translation_succeeded(original_text, translated_text)):
-                translated_text = ""
-                tr_error = "Translation service temporarily unavailable. Please try again."
+                _emit_progress(on_progress, f"Translating {len(src_paras_all)} paragraph(s) to English…", 0.55)
+                if lang_code == "auto":
+                    tr_paras = []
+                    for p in src_paras_all:
+                        tr_p, p_eng = _translate_ne_to_en_with_meta(p, timeout=10, source_lang="auto", force_translate=True)
+                        tr_paras.append(tr_p)
+                        if p_eng:
+                            used_engine_code = p_eng
+                else:
+                    tr_paras, body_eng = _translate_batch_to_en_with_meta(src_paras_all, source_lang=lang_code, timeout=10)
+                    if body_eng:
+                        used_engine_code = body_eng
+                _emit_progress(on_progress, "Finalizing translated article…", 0.92)
+                translated_text = "\n\n".join(tr_paras).strip()
+                if not translated_text or (_has_devanagari(original_text) and not _translation_succeeded(original_text, translated_text)):
+                    translated_text = ""
+                    tr_error = "Translation service temporarily unavailable. Please try again."
+
+            # Secondary fallback: if Google failed for an AI-enabled user, translate in safe chunks on Local GPU
+            if tr_error and user is not None:
+                try:
+                    from nepal_ai import check_user_ai_access, translate_article_chunked_ai
+                    if check_user_ai_access(user, feature="brief").get("allowed"):
+                        ai_fb = translate_article_chunked_ai(
+                            raw_title=raw_title,
+                            paragraphs=src_paras_all,
+                            source_lang=lang_code,
+                            item_id=str(work.get("canonical_id") or work.get("id") or source_url),
+                            user=user,
+                            on_progress=on_progress,
+                        )
+                        if ai_fb.get("ok") and ai_fb.get("translated_text"):
+                            translated_title = ai_fb.get("translated_title") or translated_title
+                            translated_text = ai_fb["translated_text"]
+                            used_engine_code = str(ai_fb.get("engine_label") or "Local GPU AI")
+                            tr_error = ""
+                            ai_tr_used = True
+                except Exception:
+                    pass
 
     _emit_progress(on_progress, "Ready", 1.0)
     return {
@@ -2785,5 +2905,6 @@ def extract_on_demand_full_article(
         "lang": lang_code,
         "source_url": source_url,
         "error": tr_error,
-        "translation_engine": "" if tr_error else format_translation_engine_label(used_engine_code),
+        "translation_engine": "" if tr_error else (used_engine_code if ai_tr_used else format_translation_engine_label(used_engine_code)),
+        "ai_powered": ai_tr_used,
     }

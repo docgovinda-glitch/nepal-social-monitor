@@ -5,6 +5,8 @@ Implements tiered polling intervals, overlapping discovery windows, error retrie
 and historical backfill to ensure comprehensive news capture 24/7.
 """
 
+import os
+import json
 import time
 import logging
 import threading
@@ -604,6 +606,130 @@ def _maybe_run_candidate_discovery(now_sec: Optional[float] = None) -> Optional[
         return None
 
 
+_LAST_AI_RECLASS_SWEEP_TIME = 0.0
+AI_RECLASS_SWEEP_INTERVAL_SECS = int(os.getenv("AI_RECLASS_SWEEP_INTERVAL_SECS", "300"))
+
+
+def run_ai_low_confidence_reclassification_sweep(batch_size: int = 5) -> int:
+    """
+    Two-pass idle-only Local Vulkan GPU sweep:
+      - Pass 1 (Priority): 'Uncategorized' or low_confidence articles (last 48h).
+      - Pass 2 (Audit): Already-classified articles (last 24h) not yet audited by AI
+        (no 'classify' entry in ai_response_cache).
+    Runs ONLY when no interactive user called AI within the last 15s and the GPU semaphore
+    is free, yielding immediately if a live user requests AI. When AI is offline, existing
+    keyword classification remains unchanged.
+    """
+    try:
+        from nepal_ai import is_gpu_idle_for_background, reclassify_uncategorized_story
+        from nepal_config import STRUCTURED_CATEGORIES, canonical_category
+        from nepal_news_store import esc_sql, query_supabase
+    except Exception:
+        return 0
+
+    if not is_gpu_idle_for_background(idle_secs=15.0):
+        return 0
+
+    cap = max(1, min(15, int(batch_size)))
+    rows: List[Dict[str, Any]] = []
+    try:
+        pass1_rows = query_supabase(
+            f"""
+            SELECT canonical_id, title, headline_english, summary, source, link, primary_section
+            FROM articles
+            WHERE COALESCE(manual_category_locked, FALSE) = FALSE
+              AND (
+                  primary_section = 'Uncategorized'
+                  OR COALESCE(low_confidence, FALSE) = TRUE
+              )
+              AND published_dt >= NOW() - INTERVAL '48 hours'
+            ORDER BY published_dt DESC
+            LIMIT {cap};
+            """
+        ) or []
+        rows.extend(pass1_rows)
+    except Exception:
+        pass1_rows = []
+
+    remaining = cap - len(rows)
+    if remaining > 0 and is_gpu_idle_for_background(idle_secs=15.0):
+        try:
+            pass2_rows = query_supabase(
+                f"""
+                SELECT canonical_id, title, headline_english, summary, source, link, primary_section
+                FROM articles
+                WHERE COALESCE(manual_category_locked, FALSE) = FALSE
+                  AND primary_section <> 'Uncategorized'
+                  AND COALESCE(low_confidence, FALSE) = FALSE
+                  AND published_dt >= NOW() - INTERVAL '24 hours'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM ai_response_cache c
+                      WHERE c.feature = 'classify'
+                        AND c.item_id = articles.canonical_id
+                  )
+                ORDER BY published_dt DESC
+                LIMIT {remaining};
+                """
+            ) or []
+            seen_cids = {str(r.get("canonical_id") or "").strip() for r in rows}
+            for r in pass2_rows:
+                cid = str(r.get("canonical_id") or "").strip()
+                if cid and cid not in seen_cids:
+                    seen_cids.add(cid)
+                    rows.append(r)
+        except Exception:
+            pass
+
+    if not rows:
+        return 0
+
+    sys_user = {"id": 0, "username": "scheduler", "role": "admin"}
+    updated = 0
+    for row in rows:
+        if not is_gpu_idle_for_background(idle_secs=10.0):
+            break
+        cid = str(row.get("canonical_id") or "").strip()
+        if not cid:
+            continue
+        title_txt = str(row.get("headline_english") or row.get("title") or "").strip()
+        sum_txt = str(row.get("summary") or "").strip()
+        res = reclassify_uncategorized_story(
+            title=title_txt,
+            summary=sum_txt,
+            source=str(row.get("source") or ""),
+            item_id=cid,
+            user=sys_user,
+            interactive=False,
+        )
+        if not res.get("ok"):
+            continue
+        new_cat = canonical_category(res.get("category"))
+        old_cat = canonical_category(row.get("primary_section"))
+        if new_cat in STRUCTURED_CATEGORIES and new_cat != "Uncategorized":
+            if new_cat == old_cat:
+                continue
+            secs_json = json.dumps([new_cat])
+            try:
+                query_supabase(
+                    f"""
+                    UPDATE articles
+                    SET primary_section = {esc_sql(new_cat)},
+                        sections = {esc_sql(secs_json)},
+                        classification_confidence = 0.85,
+                        low_confidence = FALSE
+                    WHERE canonical_id = {esc_sql(cid)}
+                      AND COALESCE(manual_category_locked, FALSE) = FALSE;
+                    """
+                )
+                updated += 1
+            except Exception:
+                continue
+    if updated:
+        logger.info(f"Idle Local GPU AI two-pass sweep reclassified {updated} article(s).")
+        _invalidate_store_caches_after_sync(targets=("nepali",))
+    return updated
+
+
 def _monitoring_daemon_loop(stop_ev: Optional[threading.Event] = None):
     """Background continuous loop that checks and ingests Nepali portals, Indian press, and X posts."""
     global _LAST_X_SCAN_TIME, _LAST_INDIAN_SCAN_TIME
@@ -694,6 +820,10 @@ def _monitoring_daemon_loop(stop_ev: Optional[threading.Event] = None):
                 finally:
                     pool.shutdown(wait=False, cancel_futures=True)
                 _maybe_run_candidate_discovery(now_sec)
+                global _LAST_AI_RECLASS_SWEEP_TIME
+                if (now_sec - _LAST_AI_RECLASS_SWEEP_TIME) >= AI_RECLASS_SWEEP_INTERVAL_SECS:
+                    _LAST_AI_RECLASS_SWEEP_TIME = now_sec
+                    run_ai_low_confidence_reclassification_sweep(batch_size=5)
             finally:
                 _INGEST_RUN_LOCK.release()
 

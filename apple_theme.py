@@ -4091,12 +4091,12 @@ APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _SYNC_SPIN_CSS)
 
 _NEW_PILL_CSS = """
 @keyframes nm-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-.st-key-busy_pill summary p, .st-key-busy_pill summary span:not([data-testid="stIconMaterial"]), div[data-testid="stSpinner"] p, .feed-loading-pill span:last-child {
+[class*="st-key-busy_pill"] summary p, [class*="st-key-busy_pill"] summary span:not([data-testid="stIconMaterial"]), div[data-testid="stSpinner"] p, .feed-loading-pill span:last-child {
   background: linear-gradient(90deg, currentColor 0%, currentColor 35%, #0A84FF 50%, currentColor 65%, currentColor 100%);
   background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: inherit;
   animation: nm-shimmer 2.2s linear infinite; }
 .sync-inline .sp-spin { box-shadow: 0 0 8px rgba(10,132,255,.45); }
-@media (prefers-reduced-motion: reduce) { .st-key-busy_pill summary p, div[data-testid="stSpinner"] p { animation: none; -webkit-text-fill-color: currentColor; } }
+@media (prefers-reduced-motion: reduce) { [class*="st-key-busy_pill"] summary p, div[data-testid="stSpinner"] p { animation: none; -webkit-text-fill-color: currentColor; } }
 
 .sync-inline .sp-chip { display: inline-flex; align-items: center; gap: 3px; color: var(--text-primary, #1d1d1f); font-weight: 650; }
 .sync-inline .sp-chip b { color: #1a7f37; } .sync-inline .sp-err { color: #c0392b; font-weight: 800; } .sync-inline .sp-ok { color: #1a7f37; } .sync-inline .sp-wait { opacity: .4; }
@@ -4113,11 +4113,11 @@ div[data-testid="stElementContainer"]:has(> .st-key-sync_pill), div[data-testid=
 .sync-pill--final { animation: nm-pill-out .4s ease 4.5s forwards; }
 @keyframes nm-pill-out { to { opacity: 0; transform: translateY(8px); visibility: hidden; } }
 
-div[data-testid="stElementContainer"]:has(> .st-key-busy_pill), div[data-testid="stLayoutWrapper"]:has(> .st-key-busy_pill) { position: sticky !important; top: 0; z-index: 50; margin: 0 !important; }
-.st-key-busy_pill:not(#a):not(#b) { position: static !important; width: 100% !important; }
-.st-key-busy_pill [data-testid="stExpander"], .st-key-busy_pill details { border-radius: 14px !important; background: var(--surface-muted, #F5F5F7) !important; border: 0 !important; box-shadow: 0 2px 10px rgba(0,0,0,.08) !important; overflow: hidden; }
-.st-key-busy_pill summary { padding: 8px 12px !important; font-size: .82rem !important; }
-.st-key-busy_pill [data-testid="stExpanderDetails"], .st-key-busy_pill details > div:last-child { display: none !important; }
+div[data-testid="stElementContainer"]:has(> [class*="st-key-busy_pill"]), div[data-testid="stLayoutWrapper"]:has(> [class*="st-key-busy_pill"]) { position: sticky !important; top: 0; z-index: 50; margin: 0 !important; }
+[class*="st-key-busy_pill"]:not(#a):not(#b) { position: static !important; width: 100% !important; }
+[class*="st-key-busy_pill"] [data-testid="stExpander"], [class*="st-key-busy_pill"] details { border-radius: 14px !important; background: var(--surface-muted, #F5F5F7) !important; border: 0 !important; box-shadow: 0 2px 10px rgba(0,0,0,.08) !important; overflow: hidden; }
+[class*="st-key-busy_pill"] summary { padding: 8px 12px !important; font-size: .82rem !important; }
+[class*="st-key-busy_pill"] [data-testid="stExpanderDetails"], [class*="st-key-busy_pill"] details > div:last-child { display: none !important; }
 
 .st-key-new_stories_pill { position: fixed !important; bottom: 88px; left: 50%; transform: translateX(-50%);
   z-index: 999; width: auto !important; margin: 0 !important; }

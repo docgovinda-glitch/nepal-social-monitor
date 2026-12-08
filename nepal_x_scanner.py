@@ -655,9 +655,12 @@ _BING_SEARCH_QUERIES: List[str] = [
     'site:x.com "Bangladesh Nepal"', 'site:x.com "Pakistan Nepal"',
     'site:x.com "Nepal" "India"', 'site:x.com "Nepal" "India" border',
     'site:x.com "Nepal" "India" electricity', 'site:x.com "Nepal" "India" cricket',
+    'site:x.com "Nepal" "India" embassy', 'site:x.com "Nepal" "India" hydropower',
+    'site:x.com "Nepal" "India" trade', 'site:x.com "Nepal" "India" transit',
+    'site:x.com "Nepal" "India" treaty', 'site:x.com "Nepal" "Jaishankar"',
     'site:x.com "Nepal" "Modi"', 'site:x.com "Nepal" "Kalapani"',
     'site:x.com "Nepal" "Lipulekh"', 'site:x.com "Nepal" "Susta"',
-    'site:x.com "नेपाल" "भारत"', 'site:x.com "कालापानी"',
+    'site:x.com "नेपाल" "भारत"', 'site:x.com "भारत" "नेपाल" सीमा', 'site:x.com "कालापानी"',
     'site:x.com "लिपुलेक"', 'site:x.com "नाकाबन्दी"', 'site:x.com "नेपाल-भारत"',
     'site:x.com "Nepal" "China"', 'site:x.com "Nepal" "China" BRI',
     'site:x.com "Nepal" "China" border', 'site:x.com "Nepal" "China" Pokhara',
@@ -1106,3 +1109,36 @@ def scan_popular_nepal_x_posts(force_refresh: bool = False, on_progress=None) ->
             pass
 
     return all_posts
+
+
+def verify_x_post_sentiment_with_ai(
+    post: Dict[str, Any],
+    user: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    On-demand verification for social posts (especially keyword-flagged 'Alert / Critical' posts)
+    using the Local Vulkan GPU to separate genuine crisis/policy alerts from sarcasm or rhetoric.
+    """
+    cur_sent = str(post.get("sentiment") or "Neutral").strip()
+    try:
+        from nepal_ai import verify_social_alert_sentiment
+        res = verify_social_alert_sentiment(
+            text=str(post.get("text") or post.get("title") or ""),
+            author_name=str(post.get("author_name") or ""),
+            role=str(post.get("role") or ""),
+            current_sentiment=cur_sent,
+            item_id=str(post.get("id") or post.get("link") or ""),
+            user=user,
+        )
+        if res.get("ok") and res.get("sentiment"):
+            return {
+                "ok": True,
+                "sentiment": res["sentiment"],
+                "changed": res["sentiment"] != cur_sent,
+                "is_sarcasm_or_rhetoric": bool(res.get("is_sarcasm_or_rhetoric", False)),
+                "reason": res.get("reason", ""),
+                "engine_label": res.get("engine_label", ""),
+            }
+        return {"ok": False, "sentiment": cur_sent, "changed": False, "reason": res.get("reason", "ai_unavailable")}
+    except Exception as exc:
+        return {"ok": False, "sentiment": cur_sent, "changed": False, "reason": type(exc).__name__}
