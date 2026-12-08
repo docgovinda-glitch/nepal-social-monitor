@@ -3341,10 +3341,6 @@ FEED_CARD_CSS = _append_css(FEED_CARD_CSS, _POLISH2_CSS)
 
 _NAV_ICONS_CSS = """
     /* ===== Workspace icons: Nepal peaks, India chakra, X logo, Health pulse (drawn as masks over the Material placeholder) ===== */
-    .st-key-app_nav_seg:not(#a):not(#b):not(#c) button:nth-of-type(5):not(#z) {
-        opacity: 0.48 !important;
-        cursor: not-allowed !important;
-    }
     .st-key-app_nav_seg:not(#a):not(#b):not(#c) button:nth-of-type(1):not(#z) [data-testid="stIconMaterial"],
     .st-key-app_nav_seg:not(#a):not(#b):not(#c) button:nth-of-type(2):not(#z) [data-testid="stIconMaterial"],
     .st-key-app_nav_seg:not(#a):not(#b):not(#c) button:nth-of-type(3):not(#z) [data-testid="stIconMaterial"],
