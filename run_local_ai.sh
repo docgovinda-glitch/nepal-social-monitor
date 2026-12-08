@@ -8,7 +8,7 @@ MODEL_PATH="${LOCAL_AI_MODEL_PATH:-$LLAMA_ROOT/models/google_gemma-3-4b-it-Q4_K_
 HOST="${LOCAL_AI_HOST:-127.0.0.1}"
 PORT="${LOCAL_AI_PORT:-8081}"
 CTX_SIZE="${LOCAL_AI_CTX_SIZE:-4096}"
-PARALLEL_SLOTS="${LOCAL_AI_PARALLEL:-2}"
+PARALLEL_SLOTS="${LOCAL_AI_PARALLEL:-1}"
 
 export VULKAN_SDK="${VULKAN_SDK:-$HOME/.local/vulkan-sdk/macOS}"
 if [ -f "$VULKAN_SDK/share/vulkan/icd.d/MoltenVK_icd.json" ]; then

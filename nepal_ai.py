@@ -865,13 +865,13 @@ def stream_ask_the_monitor(
         return
 
     ctx_lines: List[str] = []
-    for idx, it in enumerate(context_items[:12], 1):
+    for idx, it in enumerate(context_items[:7], 1):
         stream_lbl = str(it.get("stream") or "News")
         src = str(it.get("source") or "")
         cat = str(it.get("category") or "")
         ts = str(it.get("timestamp") or "")
-        hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()[:160]
-        snip = re.sub(r"\s+", " ", str(it.get("summary") or it.get("content") or "")).strip()[:260]
+        hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()[:140]
+        snip = re.sub(r"\s+", " ", str(it.get("summary") or it.get("content") or "")).strip()[:170]
         ctx_lines.append(f"[{idx}] ({stream_lbl} · {src} · {cat} · {ts}) {hl} — {snip}")
 
     messages = [
@@ -906,7 +906,7 @@ def stream_ask_the_monitor(
         payload = {
             "model": "gemma-3-4b-it",
             "messages": messages,
-            "max_tokens": 520,
+            "max_tokens": 380,
             "temperature": 0.2,
             "stream": True,
         }
@@ -1195,7 +1195,7 @@ def reclassify_uncategorized_story(
             "content": f"Source: {source or 'Portal'}\nHeadline: {clean_title}\nExcerpt: {snip}",
         },
     ]
-    res = _call_local_chat_completion(messages, max_tokens=110, temperature=0.05, interactive=interactive)
+    res = _call_local_chat_completion(messages, max_tokens=80, temperature=0.05, interactive=interactive)
     if not res.get("ok"):
         _log_ai_usage(user, feature="classify", fallback_used=True)
         return {"ok": False, "fallback": True, "reason": str(res.get("error") or "ai_unavailable")}
@@ -1725,13 +1725,13 @@ def generate_custom_intelligence_report(
         return _deterministic_report()
 
     ctx_lines: List[str] = []
-    for idx, it in enumerate(clean_items[:18], 1):
+    for idx, it in enumerate(clean_items[:12], 1):
         st_lbl = str(it.get("stream") or "News")
         src = str(it.get("source") or "")
         cat = str(it.get("category") or "")
         tone = str(it.get("tone") or it.get("sentiment") or "Neutral")
-        hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()[:150]
-        snip = re.sub(r"\s+", " ", str(it.get("summary") or "")).strip()[:190]
+        hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()[:140]
+        snip = re.sub(r"\s+", " ", str(it.get("summary") or "")).strip()[:150]
         ctx_lines.append(f"[{idx}] ({st_lbl} | {src} | {cat} | Tone: {tone}) {hl} — {snip}")
 
     template_guidance = {
@@ -1791,7 +1791,7 @@ def generate_custom_intelligence_report(
         },
     ]
 
-    res = _call_local_chat_completion(messages, max_tokens=780, temperature=0.2, interactive=True)
+    res = _call_local_chat_completion(messages, max_tokens=600, temperature=0.2, interactive=True)
     if not res.get("ok") or not res.get("text"):
         _log_ai_usage(user, feature="digest", fallback_used=True)
         return _deterministic_report()
