@@ -329,10 +329,10 @@ def _sync_session_cookie_js() -> None:
         import streamlit.components.v1 as components
         from auth_store import SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
         if clear_cookie:
-            js = f'<script>document.cookie = "{SESSION_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax";</script>'
+            js = f'<script>try{{(window.parent||window).document.cookie="{SESSION_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax";}}catch(e){{document.cookie="{SESSION_COOKIE_NAME}=; path=/; max-age=0; SameSite=Lax";}}</script>'
         else:
             safe_tok = str(pending_tok).replace('"', "").replace(";", "")
-            js = f'<script>document.cookie = "{SESSION_COOKIE_NAME}={safe_tok}; path=/; max-age={SESSION_TTL_SECONDS}; SameSite=Lax";</script>'
+            js = f'<script>try{{var p=window.parent||window;var sec=(p.location&&p.location.protocol==="https:")?"; Secure":"";p.document.cookie="{SESSION_COOKIE_NAME}={safe_tok}; path=/; max-age={SESSION_TTL_SECONDS}; SameSite=Lax"+sec;}}catch(e){{document.cookie="{SESSION_COOKIE_NAME}={safe_tok}; path=/; max-age={SESSION_TTL_SECONDS}; SameSite=Lax";}}</script>'
         components.html(js, height=0, width=0)
     except Exception:
         pass
