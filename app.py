@@ -2231,7 +2231,8 @@ def _show_read_in_app_dialog() -> None:
         reader_title = html.escape(shown_title)
         reader_src = html.escape((item.get("source") or "").strip())
         reader_time = html.escape((item.get("exact_time") or item.get("relative_time") or "").strip())
-        _rd_is_ai = bool(ft_data.get("ai_powered")) or ("gemma" in _rd_eng.lower() or "local gpu" in _rd_eng.lower())
+        _rd_ft_obj = st.session_state.get("ondemand_fulltext", {}).get(cache_id) or {}
+        _rd_is_ai = bool(_rd_ft_obj.get("ai_powered")) or ("gemma" in _rd_eng.lower() or "local gpu" in _rd_eng.lower())
         _rd_eng_meta = (
             f"✨ AI · {html.escape(_rd_eng)}"
             if (is_en_view and _rd_eng and _rd_is_ai)
