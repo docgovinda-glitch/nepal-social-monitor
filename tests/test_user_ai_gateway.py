@@ -513,6 +513,28 @@ class TestUserAiGateway(unittest.TestCase):
         )
         self.assertIn("NEPAL GEOPOLITICAL TEST REPORT", txt_out)
 
+    def test_cloudflare_workers_ai_tier2_fallback_when_local_gpu_offline(self):
+        import os
+
+        with (
+            patch.dict(os.environ, {"CLOUDFLARE_ACCOUNT_ID": "cf_acct_123", "CLOUDFLARE_AI_API_TOKEN": "cf_tok_123"}),
+            patch("nepal_ai.is_ai_circuit_open", return_value=True),
+            patch("nepal_ai.httpx.Client") as mock_client,
+        ):
+            mock_resp = mock_client.return_value.__enter__.return_value.post.return_value
+            mock_resp.raise_for_status.return_value = None
+            mock_resp.json.return_value = {
+                "choices": [{"message": {"content": "Cloudflare Workers AI fallback response."}}],
+                "usage": {"prompt_tokens": 40, "completion_tokens": 10},
+            }
+            res = nepal_ai._call_local_chat_completion(
+                [{"role": "user", "content": "Summarize"}],
+                interactive=True,
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["engine_label"], "Cloudflare Workers AI (Free)")
+            self.assertIn("Cloudflare Workers AI fallback response.", res["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

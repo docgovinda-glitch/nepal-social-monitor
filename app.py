@@ -7297,6 +7297,8 @@ def _render_custom_queries_view(
         return
 
     is_online = bool(gpu_health.get("online"))
+    cf_ready = bool(gpu_health.get("cf_fallback_ready"))
+    ai_usable = is_online or cf_ready
     lim = int(ai_cfg.get("daily_request_limit") or 0)
     used = int(ai_cfg.get("calls_24h") or 0)
     quota_lbl = f"{used} used (24h · Unlimited)" if lim == 0 else f"{used} / {lim} requests (24h)"
@@ -7306,9 +7308,14 @@ def _render_custom_queries_view(
     with st.container(border=True):
         hc1, hc2, hc3 = st.columns([2.4, 2.2, 0.9], vertical_alignment="center")
         with hc1:
-            eng_dot = "🟢" if is_online else "⚪"
+            eng_dot = "🟢" if is_online else ("🟡" if cf_ready else "⚪")
             mode_tag = "Remote Tunnel" if gpu_health.get("is_remote") else "Local GPU"
-            eng_txt = f"{eng_dot} {gpu_health.get('model', 'Gemma 3 4B')} ({mode_tag}) · {'Online' if is_online else 'Offline'}"
+            if is_online:
+                eng_txt = f"{eng_dot} {gpu_health.get('model', 'Gemma 3 4B')} ({mode_tag}) · Online"
+            elif cf_ready:
+                eng_txt = f"{eng_dot} Cloudflare Workers AI (Free Fallback Active)"
+            else:
+                eng_txt = f"{eng_dot} {gpu_health.get('model', 'Gemma 3 4B')} · Offline"
             st.markdown(f"**Custom Intelligence Query** · `{eng_txt}`")
             st.caption(f"Window: {tf_lbl} · {quota_lbl}")
         with hc2:
@@ -7336,7 +7343,7 @@ def _render_custom_queries_view(
     else:
         scoped_pool = all_recs
 
-    if not is_online:
+    if not ai_usable:
         is_adm = str(cur_u.get("role") or "").lower() == "admin"
         msg_off = (
             "Local Vulkan GPU server (`llama-server`) is currently unreachable. "
@@ -7370,10 +7377,10 @@ def _render_custom_queries_view(
     prompt = st.chat_input(
         f"Ask a custom question across {len(scoped_pool):,} {scope_pick.lower()} items…",
         submit_mode="stop",
-        disabled=not is_online,
+        disabled=not ai_usable,
     )
 
-    if not st.session_state["ai_qa_messages"] and is_online:
+    if not st.session_state["ai_qa_messages"] and ai_usable:
         sug_slot = st.empty()
         picked = sug_slot.pills(
             "Starter intelligence queries",

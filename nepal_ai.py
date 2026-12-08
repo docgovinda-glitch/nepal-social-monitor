@@ -177,6 +177,59 @@ def _ai_request_headers() -> Dict[str, str]:
     return {}
 
 
+def _get_cf_ai_config() -> Tuple[str, str, str]:
+    """Returns (account_id, api_token, model_id) for Cloudflare Workers AI free-tier fallback."""
+    acct = _get_ai_setting("CLOUDFLARE_ACCOUNT_ID", "")
+    tok = _get_ai_setting("CLOUDFLARE_AI_API_TOKEN", "")
+    model = _get_ai_setting("CLOUDFLARE_AI_MODEL", "@cf/meta/llama-3.1-8b-instruct-fast")
+    return acct, tok, model
+
+
+def _is_cf_ai_configured() -> bool:
+    acct, tok, _ = _get_cf_ai_config()
+    return bool(acct and tok)
+
+
+def _call_cf_workers_ai(
+    messages: List[Dict[str, str]],
+    max_tokens: int = 260,
+    temperature: float = 0.15,
+) -> Dict[str, Any]:
+    """Tier-2 free cloud fallback via Cloudflare Workers AI (OpenAI-compatible endpoint)."""
+    acct, tok, model = _get_cf_ai_config()
+    if not acct or not tok:
+        return {"ok": False, "error": "cf_ai_not_configured"}
+    url = f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/v1/chat/completions"
+    t0 = time.perf_counter()
+    try:
+        body = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "stream": False,
+        }
+        with httpx.Client(timeout=30.0) as client:
+            resp = client.post(url, json=body, headers={"Authorization": f"Bearer {tok}"})
+            resp.raise_for_status()
+            data = resp.json()
+        choices = data.get("choices") or []
+        text = str(((choices[0].get("message") or {}).get("content") if choices else "") or "").strip()
+        usage = data.get("usage") or {}
+        if not text:
+            return {"ok": False, "error": "cf_empty_response"}
+        return {
+            "ok": True,
+            "text": text,
+            "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+            "completion_tokens": int(usage.get("completion_tokens") or 0),
+            "latency_ms": int((time.perf_counter() - t0) * 1000),
+            "engine_label": "Cloudflare Workers AI (Free)",
+        }
+    except Exception as exc:
+        return {"ok": False, "error": f"cf_{type(exc).__name__}: {exc}"}
+
+
 def is_local_ai_remote(base_url: Optional[str] = None) -> bool:
     """Returns True when LOCAL_AI_BASE_URL points to a non-localhost tunnel (e.g. Cloudflare Tunnel)."""
     url = (base_url or _get_local_ai_base_url()).lower()
@@ -238,6 +291,7 @@ def check_local_ai_server_health(timeout: float = 1.5) -> Dict[str, Any]:
         "base_url": base_url,
         "is_remote": remote,
         "auth_configured": bool(_get_local_ai_api_key()),
+        "cf_fallback_ready": _is_cf_ai_configured(),
         "binary_ready": bin_ready,
         "model_ready": model_ready,
         "binary_path": LOCAL_AI_BIN,
@@ -533,9 +587,15 @@ def _call_local_chat_completion(
     temperature: float = 0.15,
     interactive: bool = True,
 ) -> Dict[str, Any]:
-    """Executes a bounded-concurrency chat completion call against the local Vulkan llama-server."""
+    """
+    Executes a bounded-concurrency chat completion call against the local Vulkan llama-server.
+    If local GPU is offline/circuit-open and Cloudflare Workers AI is configured, automatically
+    falls back to Cloudflare Workers AI (Tier 2 free cloud AI).
+    """
     global _LAST_INTERACTIVE_AI_TS
     if is_ai_circuit_open():
+        if interactive and _is_cf_ai_configured():
+            return _call_cf_workers_ai(messages, max_tokens=max_tokens, temperature=temperature)
         return {"ok": False, "error": "circuit_open"}
 
     if interactive:
@@ -543,6 +603,8 @@ def _call_local_chat_completion(
 
     acquired = _GPU_SEMAPHORE.acquire(timeout=(LOCAL_AI_QUEUE_TIMEOUT_SECS if interactive else 2.0))
     if not acquired:
+        if interactive and _is_cf_ai_configured():
+            return _call_cf_workers_ai(messages, max_tokens=max_tokens, temperature=temperature)
         return {"ok": False, "error": "gpu_queue_busy"}
 
     t0 = time.perf_counter()
@@ -580,6 +642,10 @@ def _call_local_chat_completion(
         }
     except Exception as exc:
         _record_ai_failure(type(exc).__name__)
+        if interactive and _is_cf_ai_configured():
+            cf_res = _call_cf_workers_ai(messages, max_tokens=max_tokens, temperature=temperature)
+            if cf_res.get("ok"):
+                return cf_res
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
     finally:
         _GPU_SEMAPHORE.release()
@@ -891,6 +957,18 @@ def stream_ask_the_monitor(
             yield f"\n\n*(Local GPU server returned HTTP {code}. Please retry in a few seconds.)*"
     except Exception as exc:
         _record_ai_failure(type(exc).__name__)
+        if _is_cf_ai_configured():
+            cf_res = _call_cf_workers_ai(messages, max_tokens=520, temperature=0.2)
+            if cf_res.get("ok") and cf_res.get("text"):
+                _log_ai_usage(
+                    user,
+                    feature="qa",
+                    prompt_tokens=cf_res.get("prompt_tokens", 0),
+                    completion_tokens=cf_res.get("completion_tokens", 0),
+                    latency_ms=cf_res.get("latency_ms", 0),
+                )
+                yield cf_res["text"] + "\n\n*(Answered via **Cloudflare Workers AI · Free Tier** while Local GPU is offline.)*"
+                return
         _log_ai_usage(user, feature="qa", fallback_used=True)
         yield (
             "\n\n*(Local Vulkan GPU server is currently offline or unreachable. "
