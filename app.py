@@ -1797,7 +1797,7 @@ def _on_read_req_close_guard(cache_id: str) -> None:
 
 def _on_req_read_translate(cache_id: str) -> None:
     st.session_state["pending_read_translate"] = cache_id
-    st.session_state["pending_read_translate_ai"] = False
+    st.session_state["pending_read_translate_ai"] = True
 
 
 def _on_req_read_translate_ai(cache_id: str) -> None:
