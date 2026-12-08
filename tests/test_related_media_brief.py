@@ -485,6 +485,118 @@ class TestRelatedSameStreamBrief(unittest.TestCase):
         # Should not duplicate tick chip or raise
         self.assertEqual(fake_sessions["Nepal"]["batches"][0]["html"].count("hl-chip--ok"), 1)
 
+    def test_comprehensive_bilingual_related_matches_nepali_english_and_indian_press(self):
+        now = datetime.datetime(2026, 12, 8, 16, 26, tzinfo=store.NEPAL_TZ)
+        target_np = {
+            "canonical_id": "rato-np-1",
+            "source": "Ratopati",
+            "title": "नेपाल-भारत संयुक्त सैनिक अभ्यास सूर्यकिरण सम्पन्न",
+            "summary": "रुपन्देहीको सालझण्डीस्थित नेपाली सैनिक ब्याटल स्कुलमा संयुक्त अभ्यास सम्पन्न भएको छ।",
+            "link": "https://www.ratopati.com/story/suryakiran",
+            "language": "Nepali",
+            "published_dt": now,
+        }
+        candidates = [
+            # 1. Nepali match with synonym ('सैन्य' vs 'सैनिक') and quotes
+            {
+                "canonical_id": "gorkha-1",
+                "source": "Gorkhapatra Online",
+                "title": "नेपाल–भारत संयुक्त सैन्य अभ्यास ‘सूर्यकिरण’ सम्पन्न",
+                "summary": "रुपन्देहीको सालझण्डीमा २०औँ संस्करण सम्पन्न भएको छ।",
+                "link": "https://gorkhapatraonline.com/news/suryakiran",
+                "language": "Nepali",
+                "published_dt": now - datetime.timedelta(minutes=15),
+            },
+            # 2. Nepali match with two-word spelling ('सूर्य किरण')
+            {
+                "canonical_id": "baahra-1",
+                "source": "Baahrakhari",
+                "title": "नेपाल–भारत संयुक्त सैनिक अभ्यास सूर्य किरण सम्पन्न",
+                "summary": "रुपन्देहीमा संयुक्त सैन्य तालिम समापन।",
+                "link": "https://baahrakhari.com/detail/suryakiran",
+                "language": "Nepali",
+                "published_dt": now + datetime.timedelta(minutes=13),
+            },
+            # 3. English domestic portal match (The Himalayan Times)
+            {
+                "canonical_id": "tht-1",
+                "source": "The Himalayan Times",
+                "title": "Nepal-India joint military exercise Surya Kiran concludes in Rupandehi",
+                "summary": "The 20th joint military exercise Surya Kiran concluded in Saljhandi, Rupandehi.",
+                "link": "https://thehimalayantimes.com/nepal/surya-kiran-concludes",
+                "language": "English",
+                "published_dt": now - datetime.timedelta(minutes=8),
+            },
+            # 4. Indian Press match (ANI News) published 14h earlier (beyond old ±6h limit, inside ±24h)
+            {
+                "canonical_id": "ani-1",
+                "source": "ANI News",
+                "title": "India, Nepal conclude 20th edition of joint military exercise SURYAKIRAN in Saljhandi",
+                "summary": "Indian Army and Nepali Army concluded Exercise Suryakiran in Rupandehi.",
+                "link": "https://www.aninews.in/news/world/asia/suryakiran-concludes",
+                "language": "English",
+                "_feed_type": "indian",
+                "nepal_relevance_score": 0.92,
+                "published_dt": now - datetime.timedelta(hours=14),
+            },
+            # 5. Sister English edition of Ratopati -> must be excluded so independent outlets fill slots
+            {
+                "canonical_id": "rato-en-1",
+                "source": "Ratopati (EN)",
+                "title": "20th Edition of Surya Kiran Joint Military Exercise Concludes",
+                "summary": "The joint military exercise Surya Kiran concluded in Rupandehi.",
+                "link": "https://english.ratopati.com/story/suryakiran",
+                "language": "English",
+                "published_dt": now - datetime.timedelta(minutes=1),
+            },
+            # 6. Conflicting bilateral military training (Nepal-US) -> must NOT false-match!
+            {
+                "canonical_id": "kpati-us-1",
+                "source": "Kathmandu Pati",
+                "title": "कार्यवाहक राजदूत बोल्डिनद्वारा नेपाल–अमेरिका संयुक्त सैन्य तालिमको अवलोकन",
+                "summary": "नेपाल र अमेरिकाका सेनाबीच संयुक्त सैन्य तालिम।",
+                "link": "https://kathmandupati.com/news/us-training",
+                "language": "Nepali",
+                "published_dt": now - datetime.timedelta(hours=2),
+            },
+            # 7. Unrelated road project sharing prefix 'Surya-' (Suryabinayak) -> must NOT match!
+            {
+                "canonical_id": "kh-road-1",
+                "source": "Khabarhub (EN)",
+                "title": "Suryabinayak-Dhulikhel road expansion remains incomplete",
+                "summary": "Expansion of the Suryabinayak-Dhulikhel section of Araniko Highway.",
+                "link": "https://english.khabarhub.com/suryabinayak-road",
+                "language": "English",
+                "published_dt": now - datetime.timedelta(hours=3),
+            },
+        ]
+
+        rels = summarizer.find_comprehensive_related_articles(
+            target_np,
+            english_headline="Nepal-India Joint Military Exercise Surya Kiran Concludes",
+            english_brief="The Surya Kiran joint military exercise in Saljhandi, Rupandehi concluded.",
+            candidates=candidates,
+            max_results=6,
+            window_hours=24,
+        )
+        matched_sources = {r["source"] for r in rels}
+        self.assertEqual(matched_sources, {"Gorkhapatra Online", "Baahrakhari", "The Himalayan Times", "ANI News"})
+        self.assertNotIn("Ratopati (EN)", matched_sources)
+        self.assertNotIn("Kathmandu Pati", matched_sources)
+        self.assertNotIn("Khabarhub (EN)", matched_sources)
+
+        # Reverse direction: English primary article matching untranslated Nepali portals (headline_english='')
+        target_en = candidates[2]  # The Himalayan Times
+        rev_candidates = [target_np, candidates[0], candidates[1], candidates[5], candidates[6]]
+        rev_rels = summarizer.find_comprehensive_related_articles(
+            target_en,
+            candidates=rev_candidates,
+            max_results=6,
+            window_hours=24,
+        )
+        rev_sources = {r["source"] for r in rev_rels}
+        self.assertEqual(rev_sources, {"Ratopati", "Gorkhapatra Online", "Baahrakhari"})
+
 
 if __name__ == "__main__":
     unittest.main()

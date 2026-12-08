@@ -4616,6 +4616,90 @@ def get_related_stream_candidates(
         return []
 
 
+def get_all_related_news_candidates(
+    item: Dict[str, Any],
+    window_hours: int = 24,
+    limit: int = 400,
+) -> List[Dict[str, Any]]:
+    """
+    Retrieves candidate news articles across BOTH Nepali & English domestic portals (`articles`)
+    and substantive English Indian Press (`indian_media_articles`) within ±window_hours (default 24h)
+    of the target item's published_dt, excluding Hindi and social posts.
+    """
+    if not isinstance(item, dict):
+        return []
+
+    eff_window = max(6, min(int(window_hours or 24), 72))
+    eff_limit = max(50, min(int(limit or 400), 600))
+
+    try:
+        ref_utc = _normalize_dt_utc(item.get("published_dt"))
+        if ref_utc is None:
+            ref_utc = datetime.datetime.now(datetime.timezone.utc)
+
+        ref_npt = ref_utc.astimezone(NEPAL_TZ)
+        start_dt = ref_npt - datetime.timedelta(hours=eff_window)
+        end_dt = ref_npt + datetime.timedelta(hours=eff_window)
+        cur_source = (item.get("source") or "").strip()
+
+        combined_rows: List[Dict[str, Any]] = []
+
+        # 1. Domestic Nepali & English portals
+        try:
+            art_clauses = _build_articles_where(
+                start_dt=start_dt,
+                end_dt=end_dt,
+            )
+            art_clauses.append("published_dt IS NOT NULL")
+            art_clauses.append("language IN ('Nepali', 'English')")
+            if cur_source:
+                art_clauses.append(f"source != {esc_sql(cur_source)}")
+            art_sql = (
+                f"SELECT {ARTICLE_FEED_COLUMNS} FROM articles "
+                f"WHERE {' AND '.join(art_clauses)} "
+                f"ORDER BY published_dt DESC, canonical_id DESC LIMIT {eff_limit};"
+            )
+            combined_rows.extend(_hydrate_article_rows(query_supabase(art_sql)))
+        except Exception:
+            pass
+
+        # 2. Substantive English Indian Press coverage on Nepal
+        try:
+            ind_limit = max(50, min(180, eff_limit // 2))
+            ind_clauses = _build_indian_where(
+                eff_status="substantive",
+                start_dt=start_dt,
+                end_dt=end_dt,
+                language="English",
+            )
+            ind_clauses.append("published_dt IS NOT NULL")
+            if cur_source:
+                ind_clauses.append(f"source != {esc_sql(cur_source)}")
+            ind_sql = (
+                f"SELECT {INDIAN_FEED_COLUMNS} FROM indian_media_articles "
+                f"WHERE {' AND '.join(ind_clauses)} "
+                f"ORDER BY published_dt DESC, canonical_id DESC LIMIT {ind_limit};"
+            )
+            ind_rows = _hydrate_indian_rows(query_supabase(ind_sql))
+            for ir in ind_rows:
+                ir["_feed_type"] = "indian"
+            combined_rows.extend(ind_rows)
+        except Exception:
+            pass
+
+        max_delta_secs = eff_window * 3600
+        filtered: List[Dict[str, Any]] = []
+        for row in combined_rows:
+            cand_utc = _normalize_dt_utc(row.get("published_dt"))
+            if cand_utc is None:
+                continue
+            if abs((cand_utc - ref_utc).total_seconds()) <= max_delta_secs:
+                filtered.append(row)
+        return filtered
+    except Exception:
+        return []
+
+
 
 
 

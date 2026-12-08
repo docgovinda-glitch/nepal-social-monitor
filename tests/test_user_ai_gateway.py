@@ -150,7 +150,9 @@ class TestUserAiGateway(unittest.TestCase):
         with (
             patch("nepal_fetcher.extract_article_full_text", return_value=""),
             patch("nepal_news_store.hydrate_article_full_content"),
-            patch("nepal_summarizer.find_related_same_stream_articles", return_value=[]),
+            patch("nepal_summarizer.find_comprehensive_related_articles", return_value=[]),
+            patch("nepal_ai._is_cf_ai_configured", return_value=False),
+            patch("nepal_ai._get_cached_response", return_value=None),
         ):
             out = generate_on_demand_news_brief(sample, user=admin_user)
         self.assertTrue(out["ok"])

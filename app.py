@@ -2671,6 +2671,7 @@ def _show_share_dialog() -> None:
             "profile_line": profile_line,
             "source_url": src_url,
             "related_links": related_links,
+            "_related_refreshed_ts": time.time(),
             "version": 1,
             "saved_at": "",
             "is_editing": False,
@@ -2685,6 +2686,22 @@ def _show_share_dialog() -> None:
             draft["draft_headline"] = gen_headline
         if not is_x and "related_links" not in draft:
             draft["related_links"] = related_links
+        if not is_x and (time.time() - float(draft.get("_related_refreshed_ts") or 0.0)) > 90.0:
+            try:
+                from nepal_summarizer import find_comprehensive_related_articles
+                fresh_rels = find_comprehensive_related_articles(
+                    item,
+                    english_headline=str(draft.get("saved_headline") or gen_headline or ""),
+                    english_brief=str(draft.get("saved_content") or generated.get("content") or ""),
+                    max_results=6,
+                    window_hours=24,
+                )
+                if fresh_rels:
+                    draft["related_links"] = fresh_rels
+                    generated["related_links"] = fresh_rels
+            except Exception:
+                pass
+            draft["_related_refreshed_ts"] = time.time()
         if not is_x and "news.google.com" in (draft.get("source_url") or "").lower():
             draft["source_url"] = src_url
 

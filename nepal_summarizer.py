@@ -2073,14 +2073,203 @@ def _resolve_news_stream(item: Dict[str, Any]) -> str:
     return ""
 
 
+_NEPALI_CASE_SUFFIXES: Tuple[str, ...] = (
+    "हरूको", "हरूमा", "हरूलाई", "हरूबाट", "हरूसँग", "हरूबीच",
+    "द्वारा", "स्थित", "अनुसार", "सम्बन्धी", "बीचको", "सँगको", "माथि", "बारे", "तर्फ",
+    "हरू", "बाट", "देखि", "लाई", "सँग", "बीच", "को", "का", "की", "मा", "ले",
+)
+
+_NEPALI_SYNONYM_MAP: Dict[str, str] = {
+    "सैनिक": "सैन्य",
+    "तालिम": "अभ्यास",
+    "काठमाडौँ": "काठमाडौ",
+    "काठमाडौं": "काठमाडौ",
+    "रूपन्देही": "रुपन्देही",
+    "बङ्गलादेश": "बंगलादेश",
+    "बिजुली": "विद्युत",
+    "प्रम": "प्रधानमन्त्री",
+}
+
+_NEPALI_TO_EN_CONCEPTS: Dict[str, Tuple[str, ...]] = {
+    "नेपाल": ("nepal",),
+    "नेपाली": ("nepal", "nepali"),
+    "भारत": ("india",),
+    "भारतीय": ("india", "indian"),
+    "चीन": ("china",),
+    "चिनियाँ": ("china", "chinese"),
+    "अमेरिका": ("america", "us"),
+    "अमेरिकी": ("america", "us"),
+    "बंगलादेश": ("bangladesh",),
+    "पाकिस्तान": ("pakistan",),
+    "बेलायत": ("uk", "britain"),
+    "पोर्चुगल": ("portugal",),
+    "सैन्य": ("military", "army"),
+    "सेना": ("army", "military"),
+    "अभ्यास": ("exercise", "drill", "training"),
+    "संयुक्त": ("joint",),
+    "सम्पन्न": ("conclude", "concluded"),
+    "सुरु": ("begin", "start"),
+    "उद्घाटन": ("inaugurate", "inauguration"),
+    "सम्झौता": ("agreement", "pact", "deal"),
+    "हस्ताक्षर": ("sign", "signed"),
+    "जलविद्युत": ("hydropower", "hydro"),
+    "विद्युत": ("electricity", "power"),
+    "प्रसारण": ("transmission",),
+    "व्यापार": ("trade",),
+    "पारवहन": ("transit",),
+    "सीमा": ("border",),
+    "सन्धि": ("treaty",),
+    "राजदूत": ("ambassador", "envoy"),
+    "दूतावास": ("embassy", "consulate"),
+    "महावाणिज्य": ("consulate",),
+    "भिसा": ("visa",),
+    "परराष्ट्र": ("foreign",),
+    "प्रधानमन्त्री": ("minister", "pm"),
+    "राष्ट्रपति": ("president",),
+    "संसद": ("parliament",),
+    "प्रतिनिधिसभा": ("parliament", "house"),
+    "मन्त्रिपरिषद्": ("cabinet",),
+    "सर्वोच्च": ("supreme", "court"),
+    "अदालत": ("court",),
+    "भूकम्प": ("earthquake",),
+    "बाढी": ("flood",),
+    "पहिरो": ("landslide",),
+    "विपद्": ("disaster",),
+    "राजमार्ग": ("highway",),
+    "सडक": ("road", "highway"),
+    "विमानस्थल": ("airport",),
+    "निर्वाचन": ("election",),
+    "चुनाव": ("election",),
+    "बजेट": ("budget",),
+    "अर्थतन्त्र": ("economy",),
+    "नेप्से": ("nepse", "stock"),
+    "कारोबार": ("turnover", "trading"),
+    "राष्ट्रबैंक": ("nrb", "central", "bank"),
+    "बैंक": ("bank",),
+    "भ्रष्टाचार": ("corruption",),
+    "अख्तियार": ("ciaa", "graft"),
+    "प्रहरी": ("police",),
+    "पक्राउ": ("arrest",),
+    "प्रदर्शन": ("protest",),
+    "आन्दोलन": ("protest",),
+    "दुर्घटना": ("accident", "crash"),
+    "मृत्यु": ("dead", "killed", "death"),
+    "कालापानी": ("kalapani",),
+    "लिपुलेक": ("lipulekh",),
+    "सुस्ता": ("susta",),
+    "तामाकोशी": ("tamakoshi",),
+    "कर्णाली": ("karnali",),
+    "काठमाडौ": ("kathmandu",),
+    "पोखरा": ("pokhara",),
+    "रुपन्देही": ("rupandehi",),
+    "सालझण्डी": ("saljhandi",),
+    "सूर्यकिरण": ("suryakiran", "surya", "kiran"),
+}
+
+_DEVA_CONSONANTS: Dict[str, str] = {
+    "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "ng",
+    "च": "ch", "छ": "chh", "ज": "j", "झ": "jh", "ञ": "ny",
+    "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n",
+    "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
+    "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m",
+    "य": "y", "र": "r", "ल": "l", "व": "v",
+    "श": "sh", "ष": "sh", "स": "s", "ह": "h",
+    "क्ष": "ksh", "त्र": "tr", "ज्ञ": "gy",
+}
+
+_DEVA_INDEP_VOWELS: Dict[str, str] = {
+    "अ": "a", "आ": "a", "इ": "i", "ई": "i", "उ": "u", "ऊ": "u",
+    "ऋ": "ri", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au",
+}
+
+_DEVA_MATRAS: Dict[str, str] = {
+    "ा": "a", "ि": "i", "ी": "i", "ु": "u", "ू": "u",
+    "ृ": "ri", "े": "e", "ै": "ai", "ो": "o", "ौ": "au",
+}
+
+
+def _stem_nepali_word(word: str) -> str:
+    w = (word or "").strip("‘’“”\"'()[]{}:;,.!?।-–—")
+    if len(w) <= 3:
+        return _NEPALI_SYNONYM_MAP.get(w, w)
+    w = _NEPALI_SYNONYM_MAP.get(w, w)
+    for suf in _NEPALI_CASE_SUFFIXES:
+        if w.endswith(suf) and (len(w) - len(suf)) >= 3:
+            w = w[: -len(suf)]
+            break
+    return _NEPALI_SYNONYM_MAP.get(w, w)
+
+
+def _transliterate_devanagari_token(word: str) -> str:
+    """Lightweight Devanagari -> Roman phonetic transliterator for cross-lingual proper-noun matching."""
+    w = (word or "").strip()
+    if not w:
+        return ""
+    out: List[str] = []
+    n = len(w)
+    i = 0
+    while i < n:
+        ch = w[i]
+        nxt = w[i + 1] if (i + 1) < n else ""
+        if ch in _DEVA_INDEP_VOWELS:
+            out.append(_DEVA_INDEP_VOWELS[ch])
+            i += 1
+        elif ch in _DEVA_CONSONANTS:
+            out.append(_DEVA_CONSONANTS[ch])
+            if nxt == "्":
+                i += 2
+            elif nxt in _DEVA_MATRAS:
+                out.append(_DEVA_MATRAS[nxt])
+                i += 2
+            else:
+                # Inherent schwa ('a') inside word, dropped at word-final position in Nepali
+                if (i + 1) < n and nxt not in ("ं", "ँ", "ः"):
+                    out.append("a")
+                i += 1
+        elif ch in _DEVA_MATRAS:
+            out.append(_DEVA_MATRAS[ch])
+            i += 1
+        elif ch in ("ं", "ँ"):
+            out.append("n")
+            i += 1
+        else:
+            i += 1
+    roman = re.sub(r"[^a-z0-9]", "", "".join(out).lower())
+    # Normalize v/w and trailing schwa variations for robust matching (e.g. saljhandi, suryakiran, rupandehi)
+    return roman.replace("v", "b") if roman.startswith("v") and len(roman) < 3 else roman
+
+
+def _stem_english_word(word: str) -> str:
+    w = (word or "").lower().strip()
+    if len(w) <= 3:
+        return w
+    for suf in ("ingly", "edly", "ment", "tion", "sion", "ings", "ing", "ates", "ated", "ate", "ies", "es", "ed", "s"):
+        if w.endswith(suf) and (len(w) - len(suf)) >= 4:
+            if suf == "ies":
+                return w[:-3] + "y"
+            return w[: -len(suf)]
+    return w
+
+
+def _base_media_house_key(source_name: str) -> str:
+    """Normalizes sister language editions (e.g. 'Ratopati' and 'Ratopati (EN)') to one media house key."""
+    s = re.sub(r"\s*\((?:en|np|nepali|english)\)\s*$", "", (source_name or "").strip(), flags=re.IGNORECASE)
+    return re.sub(r"[^a-z0-9\u0900-\u097f]+", "", s.lower())
+
+
 def _tokenize_stream_text(text: str, stream_lang: str) -> List[str]:
-    """Tokenizes meaningful content words for Nepali or English story matching."""
+    """Tokenizes meaningful content words for Nepali or English story matching (with Nepali suffix stemming)."""
     norm = (text or "").translate(_DEVA_DIGITS_TRANS)
     if stream_lang == "Nepali":
-        deva_words = [
+        raw_deva = [
             w for w in re.findall(r"[\u0900-\u097f]{2,}", norm)
             if w not in _NEPALI_RELATED_STOPWORDS and w not in _WIRE_MARKERS
         ]
+        deva_words: List[str] = []
+        for w in raw_deva:
+            st_w = _stem_nepali_word(w)
+            if st_w and len(st_w) >= 2 and st_w not in _NEPALI_RELATED_STOPWORDS and st_w not in _WIRE_MARKERS:
+                deva_words.append(st_w)
         ascii_words = [
             w for w in _tokenize_content_words(norm)
             if w not in _WIRE_MARKERS
@@ -2297,6 +2486,313 @@ def find_related_same_stream_articles(
     return results
 
 
+_BILATERAL_COUNTRY_MARKERS: Tuple[str, ...] = (
+    "india", "china", "america", "bangladesh", "pakistan", "portugal", "russia", "ukraine", "israel", "myanmar", "japan", "korea", "qatar", "uk",
+)
+
+
+def _extract_unified_bilingual_features(
+    title: str,
+    summary: str = "",
+    en_title: str = "",
+    en_brief: str = "",
+) -> Tuple[Set[str], Set[str], Set[str], Set[str]]:
+    """
+    Projects any Nepali, English, or bilingual article into a unified cross-lingual feature space:
+    Returns (title_features, all_features, bigrams, numbers).
+    """
+    def _features_from_blob(blob: str, include_compounds: bool = True) -> Tuple[List[str], Set[str]]:
+        norm = (blob or "").translate(_DEVA_DIGITS_TRANS)
+        seq: List[str] = []
+        feat_set: Set[str] = set()
+
+        # 1. Devanagari words -> stemmed Nepali + bilingual concept bridge + phonetic proper-noun skeleton
+        raw_deva = [
+            w for w in re.findall(r"[\u0900-\u097f]{2,}", norm)
+            if w not in _NEPALI_RELATED_STOPWORDS and w not in _WIRE_MARKERS
+        ]
+        stemmed_deva: List[str] = []
+        for w in raw_deva:
+            sw = _stem_nepali_word(w)
+            if not sw or len(sw) < 2 or sw in _NEPALI_RELATED_STOPWORDS or sw in _WIRE_MARKERS:
+                continue
+            stemmed_deva.append(sw)
+            seq.append(sw)
+            feat_set.add(sw)
+            for en_c in _NEPALI_TO_EN_CONCEPTS.get(sw, ()):
+                st_c = _stem_english_word(en_c)
+                feat_set.add(st_c)
+                seq.append(st_c)
+            if len(sw) >= 3:
+                rom = _transliterate_devanagari_token(sw)
+                if len(rom) >= 4:
+                    feat_set.add(rom)
+                    feat_set.add(rom.replace("v", "b").replace("w", "b"))
+        if include_compounds:
+            # Adjacent Devanagari compound joins (e.g. 'सूर्य' + 'किरण' -> 'सूर्यकिरण' -> 'suryakiran')
+            for idx_d in range(len(stemmed_deva) - 1):
+                comp_d = stemmed_deva[idx_d] + stemmed_deva[idx_d + 1]
+                feat_set.add(comp_d)
+                for en_c in _NEPALI_TO_EN_CONCEPTS.get(comp_d, ()):
+                    feat_set.add(_stem_english_word(en_c))
+                rom_c = _transliterate_devanagari_token(comp_d)
+                if len(rom_c) >= 5:
+                    feat_set.add(rom_c)
+                    feat_set.add(rom_c.replace("v", "b").replace("w", "b"))
+
+        # 2. English words -> stemmed English + optional adjacent compound joins ('surya' + 'kiran' -> 'suryakiran')
+        raw_en = [w for w in _tokenize_content_words(norm) if w not in _WIRE_MARKERS]
+        for idx_e, ew in enumerate(raw_en):
+            ew_low = ew.lower()
+            st_e = _stem_english_word(ew_low)
+            seq.append(st_e)
+            feat_set.add(st_e)
+            feat_set.add(ew_low)
+            if len(ew_low) >= 4:
+                feat_set.add(ew_low.replace("v", "b").replace("w", "b"))
+            if include_compounds and idx_e + 1 < len(raw_en):
+                comp_e = ew_low + raw_en[idx_e + 1].lower()
+                if len(comp_e) >= 6:
+                    feat_set.add(comp_e)
+                    feat_set.add(comp_e.replace("v", "b").replace("w", "b"))
+
+        return seq, feat_set
+
+    title_blob = f"{title or ''} {en_title or ''}".strip()
+    full_blob = f"{title_blob} {summary or ''} {en_brief or ''}".strip()
+
+    _, title_feats = _features_from_blob(title_blob, include_compounds=False)
+    full_seq, all_feats = _features_from_blob(full_blob, include_compounds=True)
+    all_feats |= title_feats
+
+    bigrams = {f"{full_seq[i]}_{full_seq[i + 1]}" for i in range(len(full_seq) - 1)}
+    nums = set(re.findall(r"\b\d+(?:\.\d+)?\b", full_blob.translate(_DEVA_DIGITS_TRANS)))
+    return title_feats, all_feats, bigrams, nums
+
+
+def find_comprehensive_related_articles(
+    item: Dict[str, Any],
+    english_headline: str = "",
+    english_brief: str = "",
+    candidates: Optional[List[Dict[str, Any]]] = None,
+    max_results: int = 6,
+    window_hours: int = 24,
+) -> List[Dict[str, str]]:
+    """
+    High-recall, high-precision bilingual related-news matcher for the Brief modal:
+    - Searches across Nepali portals, English domestic portals, and substantive Indian Press (±24h).
+    - Bridges Nepali <-> English via suffix stemming, bilingual news concepts, and Devanagari phonetic
+      transliteration (so 'सूर्यकिरण' / 'सालझण्डी' / 'रुपन्देही' match 'Surya Kiran' / 'Saljhandi' / 'Rupandehi').
+    - Uses corpus IDF rarity weighting + bilateral country conflict guard so unrelated stories sharing
+      only generic words ('Nepal', 'military', 'minister') never false-match.
+    """
+    import math
+
+    if not isinstance(item, dict) or _is_social_item(item):
+        return []
+    if _resolve_news_stream(item) not in ("Nepali", "English"):
+        return []
+
+    if candidates is None:
+        try:
+            from nepal_news_store import get_all_related_news_candidates
+            candidates = get_all_related_news_candidates(item=item, window_hours=window_hours, limit=400)
+        except Exception:
+            candidates = []
+
+    if not candidates:
+        return []
+
+    item_source = (item.get("source") or "").strip()
+    item_house = _base_media_house_key(item_source)
+    item_cid = (item.get("canonical_id") or "").strip()
+    excluded_urls = {
+        k for k in (
+            _canonical_url_dedup_key(item.get("link") or ""),
+            _canonical_url_dedup_key(item.get("canonical_url") or ""),
+        ) if k
+    }
+
+    t_title_f, t_all_f, t_bigrams, t_nums = _extract_unified_bilingual_features(
+        title=str(item.get("title") or ""),
+        summary=str(item.get("summary") or ""),
+        en_title=english_headline or str(item.get("headline_english") or ""),
+        en_brief=english_brief,
+    )
+    if len(t_all_f) < 2:
+        return []
+
+    # Pre-extract valid candidates and compute corpus document frequency (DF) for IDF rarity weighting
+    prepared: List[Tuple[Dict[str, Any], str, Set[str], Set[str], Set[str], Set[str]]] = []
+    df_counter: Dict[str, int] = {}
+    for tok in t_all_f:
+        df_counter[tok] = 1
+
+    for cand in candidates:
+        if not isinstance(cand, dict) or _is_social_item(cand):
+            continue
+        if _resolve_news_stream(cand) not in ("Nepali", "English"):
+            continue
+        cand_source = (cand.get("source") or "").strip()
+        if not cand_source:
+            continue
+        if item_source and (cand_source.lower() == item_source.lower() or (item_house and _base_media_house_key(cand_source) == item_house)):
+            continue
+        cand_cid = (cand.get("canonical_id") or "").strip()
+        if item_cid and cand_cid and cand_cid == item_cid:
+            continue
+        cand_url = _select_direct_publisher_url(cand)
+        if not cand_url:
+            continue
+        cand_url_key = _canonical_url_dedup_key(cand_url)
+        raw_link_key = _canonical_url_dedup_key(cand.get("link") or "")
+        if not cand_url_key or cand_url_key in excluded_urls or (raw_link_key and raw_link_key in excluded_urls):
+            continue
+
+        c_title_f, c_all_f, c_bigrams, c_nums = _extract_unified_bilingual_features(
+            title=str(cand.get("title") or ""),
+            summary=str(cand.get("summary") or ""),
+            en_title=str(cand.get("headline_english") or ""),
+        )
+        if len(c_all_f) < 2:
+            continue
+        for tok in c_all_f:
+            df_counter[tok] = df_counter.get(tok, 0) + 1
+        prepared.append((cand, cand_url, c_title_f, c_all_f, c_bigrams, c_nums))
+
+    if not prepared:
+        return []
+
+    total_docs = float(len(prepared) + 1)
+    max_possible_idf = math.log(1.0 + (total_docs + 1.0) / 1.5)
+    strong_idf_th = min(2.65, 0.56 * max_possible_idf)
+    med_idf_th = min(2.15, 0.45 * max_possible_idf)
+
+    def _idf(tok: str) -> float:
+        return math.log(1.0 + (total_docs + 1.0) / (float(df_counter.get(tok, 1)) + 0.5))
+
+    def _split_script_sets(fset: Set[str]) -> Tuple[Set[str], Set[str]]:
+        deva = {x for x in fset if _has_devanagari(x)}
+        latin = {x for x in fset if not _has_devanagari(x)}
+        return deva, latin
+
+    def _channel_scores(
+        ta_title: Set[str],
+        ta_all: Set[str],
+        ca_title: Set[str],
+        ca_all: Set[str],
+    ) -> Tuple[float, float, int, float]:
+        if len(ta_all) < 2 or len(ca_all) < 2:
+            return 0.0, 0.0, 0, 0.0
+        sh_all = ta_all & ca_all
+        if not sh_all:
+            return 0.0, 0.0, 0, 0.0
+        sh_title = ta_title & ca_title
+        t_in_c = ta_title & ca_all
+        c_in_t = ca_title & ta_all
+        t_t_sum = sum(_idf(x) for x in ta_title) or 1.0
+        c_t_sum = sum(_idf(x) for x in ca_title) or 1.0
+        rec_a = (sum(_idf(x) for x in t_in_c) / t_t_sum) if ta_title else 0.0
+        rec_b = (sum(_idf(x) for x in c_in_t) / c_t_sum) if ca_title else 0.0
+        direct_t = (sum(_idf(x) for x in sh_title) / min(t_t_sum, c_t_sum)) if (ta_title and ca_title) else 0.0
+        t_sim = max(direct_t, 0.85 * min(rec_a, rec_b) + 0.15 * max(rec_a, rec_b))
+
+        u_sum = sum(_idf(x) for x in (ta_all | ca_all)) or 1.0
+        m_sum = min(sum(_idf(x) for x in ta_all), sum(_idf(x) for x in ca_all)) or 1.0
+        f_sim = max(sum(_idf(x) for x in sh_all) / u_sum, 0.75 * (sum(_idf(x) for x in sh_all) / m_sum))
+        mx_idf = max((_idf(x) for x in sh_all), default=0.0)
+        dist_cnt = sum(1 for x in sh_all if _idf(x) >= med_idf_th)
+        return min(1.0, t_sim), min(1.0, f_sim), dist_cnt, mx_idf
+
+    t_deva_title, t_lat_title = _split_script_sets(t_title_f)
+    t_deva_all, t_lat_all = _split_script_sets(t_all_f)
+
+    t_countries = {c for c in _BILATERAL_COUNTRY_MARKERS if c in t_all_f}
+    ref_dt = item.get("published_dt")
+    ref_ts = float(ref_dt.timestamp()) if hasattr(ref_dt, "timestamp") else 0.0
+
+    scored: List[Tuple[float, float, Dict[str, str]]] = []
+    for cand, cand_url, c_title_f, c_all_f, c_bigrams, c_nums in prepared:
+        shared_all = t_all_f & c_all_f
+        if len(shared_all) < 2:
+            continue
+
+        # Bilateral country conflict guard: e.g. Nepal-India military drill vs Nepal-US military drill
+        c_countries = {c for c in _BILATERAL_COUNTRY_MARKERS if c in c_all_f}
+        if t_countries and c_countries and not (t_countries & c_countries):
+            continue
+
+        c_deva_title, c_lat_title = _split_script_sets(c_title_f)
+        c_deva_all, c_lat_all = _split_script_sets(c_all_f)
+
+        dt_sim, df_sim, d_dist, d_mx = _channel_scores(t_deva_title, t_deva_all, c_deva_title, c_deva_all)
+        lt_sim, lf_sim, l_dist, l_mx = _channel_scores(t_lat_title, t_lat_all, c_lat_title, c_lat_all)
+
+        title_idf_sim = max(dt_sim, lt_sim)
+        full_idf_sim = max(df_sim, lf_sim)
+        max_shared_idf = max(d_mx, l_mx)
+        distinctive_cnt = max(d_dist, l_dist)
+
+        bigram_sim = _jaccard_overlap(t_bigrams, c_bigrams)
+        num_sim = _jaccard_overlap(t_nums, c_nums) if (t_nums and c_nums) else 0.0
+
+        pub_dt = cand.get("published_dt")
+        recency_ts = float(pub_dt.timestamp()) if hasattr(pub_dt, "timestamp") else 0.0
+        hours_apart = abs(recency_ts - ref_ts) / 3600.0 if (ref_ts and recency_ts) else 6.0
+        time_bonus = 0.04 if hours_apart <= 6.0 else (0.02 if hours_apart <= 12.0 else 0.0)
+
+        weighted_score = (
+            0.48 * title_idf_sim
+            + 0.26 * full_idf_sim
+            + 0.12 * bigram_sim
+            + 0.10 * num_sim
+            + time_bonus
+        )
+
+        # Require genuine story anchor (either a high-IDF specific entity/event or strong multi-token title match)
+        has_strong_anchor = (max_shared_idf >= strong_idf_th and distinctive_cnt >= 1) or distinctive_cnt >= 3
+        if not has_strong_anchor and title_idf_sim < 0.52:
+            continue
+        if weighted_score < 0.30:
+            continue
+
+        cand_source = (cand.get("source") or "").strip()
+        cand_cid = (cand.get("canonical_id") or "").strip()
+        is_indian_cand = (
+            str(cand.get("_feed_type") or cand.get("stream") or "").strip().lower() in ("indian", "indian press")
+            or ("nepal_relevance_score" in cand)
+        )
+        scored.append((
+            weighted_score,
+            recency_ts,
+            {
+                "source": cand_source,
+                "url": cand_url,
+                "title": (cand.get("headline_english") or cand.get("title") or "").strip(),
+                "canonical_id": cand_cid,
+                "canonical_url": (cand.get("canonical_url") or cand_url).strip(),
+                "table": "indian_media_articles" if is_indian_cand else "articles",
+            },
+        ))
+
+    scored.sort(key=lambda x: (-x[0], -x[1], x[2]["source"].lower()))
+    results: List[Dict[str, str]] = []
+    seen_houses: Set[str] = {item_house} if item_house else set()
+    seen_urls = set(excluded_urls)
+    eff_max = max(1, int(max_results or 6))
+    for _, _, entry in scored:
+        house_key = _base_media_house_key(entry["source"]) or entry["source"].lower()
+        url_key = _canonical_url_dedup_key(entry["url"])
+        if house_key in seen_houses or url_key in seen_urls:
+            continue
+        seen_houses.add(house_key)
+        seen_urls.add(url_key)
+        results.append(entry)
+        if len(results) >= eff_max:
+            break
+    return results
+
+
 def format_reader_copy_payload(
     headline: str,
     full_body: str,
@@ -2415,7 +2911,13 @@ def generate_on_demand_news_brief(
                     ai_brief = ai_res["brief"]
                     related_links_ai: List[Dict[str, str]] = []
                     try:
-                        related_links_ai = find_related_same_stream_articles(work, max_results=3)
+                        related_links_ai = find_comprehensive_related_articles(
+                            work,
+                            english_headline=final_hl,
+                            english_brief=ai_brief,
+                            max_results=6,
+                            window_hours=24,
+                        )
                     except Exception:
                         related_links_ai = []
                     formatted_ai = format_english_brief_payload(
@@ -2511,7 +3013,13 @@ def generate_on_demand_news_brief(
     final_headline = headline_en or normalize_english_proper_nouns(raw_title)
     related_links: List[Dict[str, str]] = []
     try:
-        related_links = find_related_same_stream_articles(work, max_results=3)
+        related_links = find_comprehensive_related_articles(
+            work,
+            english_headline=final_headline,
+            english_brief=brief,
+            max_results=6,
+            window_hours=24,
+        )
     except Exception:
         related_links = []
     formatted = format_english_brief_payload(
