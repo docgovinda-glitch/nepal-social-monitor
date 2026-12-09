@@ -852,6 +852,269 @@ def _log_ai_usage(
         pass
 
 
+_LEARNING_TABLES_ENSURED = False
+_EDIT_HINTS_LOCK = threading.Lock()
+_EDIT_HINTS_CACHE: Dict[str, Tuple[float, str]] = {}
+
+
+def _ensure_learning_tables() -> None:
+    global _LEARNING_TABLES_ENSURED
+    if _LEARNING_TABLES_ENSURED:
+        return
+    try:
+        from nepal_news_store import query_supabase
+        if hasattr(query_supabase, "_mock_name"):
+            return
+        query_supabase(
+            """
+            CREATE TABLE IF NOT EXISTS ai_edit_feedback (
+                id BIGSERIAL PRIMARY KEY,
+                feature TEXT NOT NULL,
+                item_id TEXT NOT NULL DEFAULT '',
+                source_title TEXT NOT NULL DEFAULT '',
+                original_text TEXT NOT NULL DEFAULT '',
+                edited_text TEXT NOT NULL DEFAULT '',
+                edited_headline TEXT NOT NULL DEFAULT '',
+                username TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE INDEX IF NOT EXISTS idx_ai_edit_feedback_feat_created
+                ON ai_edit_feedback (feature, created_at DESC);
+            CREATE TABLE IF NOT EXISTS ai_category_audit_log (
+                id BIGSERIAL PRIMARY KEY,
+                canonical_id TEXT NOT NULL DEFAULT '',
+                title TEXT NOT NULL DEFAULT '',
+                source TEXT NOT NULL DEFAULT '',
+                rule_category TEXT NOT NULL DEFAULT '',
+                ai_category TEXT NOT NULL DEFAULT '',
+                model_name TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE INDEX IF NOT EXISTS idx_ai_category_audit_created
+                ON ai_category_audit_log (created_at DESC);
+            """
+        )
+        _LEARNING_TABLES_ENSURED = True
+    except Exception:
+        pass
+
+
+def get_recent_edit_learning_hints(feature: str = "brief", limit: int = 2) -> str:
+    """Returns concise house-style few-shot examples from recent user edits (120s TTL)."""
+    try:
+        from nepal_news_store import esc_sql, query_supabase
+        if hasattr(query_supabase, "_mock_name"):
+            return ""
+    except Exception:
+        return ""
+    now_m = time.monotonic()
+    with _EDIT_HINTS_LOCK:
+        cached = _EDIT_HINTS_CACHE.get(feature)
+        if cached and (now_m - cached[0]) < 120.0:
+            return cached[1]
+    hint_block = ""
+    try:
+        _ensure_learning_tables()
+        from nepal_news_store import esc_sql, query_supabase
+        rows = query_supabase(
+            f"""
+            SELECT source_title, edited_headline, edited_text
+            FROM ai_edit_feedback
+            WHERE feature = {esc_sql(feature)}
+              AND LENGTH(TRIM(edited_text)) >= 20
+            ORDER BY created_at DESC
+            LIMIT {max(1, min(3, int(limit or 2)))};
+            """
+        ) or []
+        if rows:
+            parts = []
+            for r in rows:
+                st_t = re.sub(r"\s+", " ", str(r.get("source_title") or "")).strip()[:90]
+                ed_h = re.sub(r"\s+", " ", str(r.get("edited_headline") or "")).strip()[:90]
+                ed_t = re.sub(r"\s+", " ", str(r.get("edited_text") or "")).strip()[:200]
+                if ed_h:
+                    parts.append(f"- Source: {st_t} -> Approved: {ed_h} | {ed_t}")
+                else:
+                    parts.append(f"- Source: {st_t} -> Approved: {ed_t}")
+            if parts:
+                hint_block = "\nHouse Style Examples (match this concise editorial tone & proper nouns):\n" + "\n".join(parts)
+    except Exception:
+        hint_block = ""
+    with _EDIT_HINTS_LOCK:
+        _EDIT_HINTS_CACHE[feature] = (now_m, hint_block)
+    return hint_block
+
+
+def record_user_edit_feedback(
+    feature: str,
+    item_id: str,
+    source_title: str,
+    original_text: str,
+    edited_text: str,
+    edited_headline: str = "",
+    user: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Persists user-edited Brief/Translation as ground truth and updates cached AI output for future users."""
+    clean_ed = (edited_text or "").strip()
+    clean_hl = (edited_headline or "").strip()
+    if not clean_ed and not clean_hl:
+        return
+    with _EDIT_HINTS_LOCK:
+        _EDIT_HINTS_CACHE.pop(feature, None)
+    uname = str((user or {}).get("username") or "editor")[:80]
+
+    def _persist() -> None:
+        try:
+            _ensure_learning_tables()
+            from nepal_news_store import esc_sql, query_supabase
+            query_supabase(
+                f"""
+                INSERT INTO ai_edit_feedback (
+                    feature, item_id, source_title, original_text, edited_text, edited_headline, username
+                ) VALUES (
+                    {esc_sql(feature[:40])},
+                    {esc_sql((item_id or '')[:120])},
+                    {esc_sql((source_title or '')[:240])},
+                    {esc_sql((original_text or '')[:1200])},
+                    {esc_sql(clean_ed[:1200])},
+                    {esc_sql(clean_hl[:240])},
+                    {esc_sql(uname)}
+                );
+                """
+            )
+            if item_id:
+                rows = query_supabase(
+                    f"SELECT cache_key, response_json FROM ai_response_cache WHERE item_id = {esc_sql(item_id[:120])} ORDER BY created_at DESC LIMIT 3;"
+                ) or []
+                for r in rows:
+                    ckey = str(r.get("cache_key") or "")
+                    raw = r.get("response_json")
+                    val = json.loads(raw) if isinstance(raw, str) else raw
+                    if not isinstance(val, dict) or not ckey:
+                        continue
+                    if feature == "brief" and ckey.startswith("brief_v1:"):
+                        if clean_hl:
+                            val["headline_english"] = clean_hl
+                        if clean_ed:
+                            val["brief"] = clean_ed
+                        val["engine_label"] = "User-Approved Editorial"
+                    elif feature == "social" and ckey.startswith("social_tr_v1:") and clean_ed:
+                        val["content"] = clean_ed
+                        val["engine_label"] = "User-Approved Editorial"
+                    elif feature == "fulltext" and ckey.startswith("fulltext_tr_v1:"):
+                        if clean_hl:
+                            val["translated_title"] = clean_hl
+                        if clean_ed:
+                            val["translated_text"] = clean_ed
+                        val["engine_label"] = "User-Approved Editorial"
+                    else:
+                        continue
+                    with _L1_CACHE_LOCK:
+                        _L1_CACHE[ckey] = dict(val)
+                    query_supabase(
+                        f"UPDATE ai_response_cache SET response_json = {esc_sql(json.dumps(val, ensure_ascii=False))}::jsonb, created_at = NOW() WHERE cache_key = {esc_sql(ckey)};"
+                    )
+        except Exception:
+            pass
+
+    try:
+        from nepal_news_store import query_supabase as _qs_chk
+        if hasattr(_qs_chk, "_mock_name"):
+            _persist()
+        else:
+            _AI_BG_EXECUTOR.submit(_persist)
+    except Exception:
+        pass
+
+
+def record_category_audit_diff(
+    canonical_id: str,
+    title: str,
+    source: str,
+    rule_category: str,
+    ai_category: str,
+    model_name: str = "",
+) -> None:
+    """Logs Stage-1 rule vs Stage-2 AI category disagreements for automated rule improvement."""
+    def _write() -> None:
+        try:
+            _ensure_learning_tables()
+            from nepal_news_store import esc_sql, query_supabase
+            query_supabase(
+                f"""
+                INSERT INTO ai_category_audit_log (canonical_id, title, source, rule_category, ai_category, model_name)
+                VALUES (
+                    {esc_sql((canonical_id or '')[:120])},
+                    {esc_sql((title or '')[:240])},
+                    {esc_sql((source or '')[:80])},
+                    {esc_sql((rule_category or '')[:80])},
+                    {esc_sql((ai_category or '')[:80])},
+                    {esc_sql((model_name or LOCAL_AI_MODEL_LABEL)[:80])}
+                );
+                """
+            )
+        except Exception:
+            pass
+
+    try:
+        from nepal_news_store import query_supabase as _qs_chk
+        if hasattr(_qs_chk, "_mock_name"):
+            _write()
+        else:
+            _AI_BG_EXECUTOR.submit(_write)
+    except Exception:
+        pass
+
+
+def analyze_category_rule_improvements(limit: int = 30) -> Dict[str, Any]:
+    """Asks Gemma to analyze recent Stage-1 vs Stage-2 category mismatches and suggest keyword rules."""
+    try:
+        _ensure_learning_tables()
+        from nepal_news_store import query_supabase
+        rows = query_supabase(
+            f"""
+            SELECT title, source, rule_category, ai_category
+            FROM ai_category_audit_log
+            ORDER BY created_at DESC
+            LIMIT {max(5, min(50, int(limit or 30)))};
+            """
+        ) or []
+    except Exception as exc:
+        return {"ok": False, "error": str(exc), "suggestions": "", "count": 0}
+    if not rows:
+        return {"ok": True, "count": 0, "suggestions": "No Stage-1 vs Stage-2 category disagreements logged yet."}
+
+    sample_lines = [
+        f"- [{r.get('source', '')}] \"{str(r.get('title') or '')[:110]}\" | Rule: {r.get('rule_category')} -> AI: {r.get('ai_category')}"
+        for r in rows[:25]
+    ]
+    res = _call_local_chat_completion(
+        [
+            {
+                "role": "system",
+                "content": (
+                    "You are tuning deterministic keyword rules for a Nepal news classifier. "
+                    "Given headlines where the Rule category differed from the AI category, "
+                    "propose 3-5 concise, actionable keyword/exclusion additions (in Nepali & English) "
+                    "to fix the recurring mismatches."
+                ),
+            },
+            {"role": "user", "content": "\n".join(sample_lines)},
+        ],
+        max_tokens=320,
+        temperature=0.15,
+        interactive=True,
+    )
+    if not res.get("ok") or not res.get("text"):
+        return {"ok": False, "count": len(rows), "error": str(res.get("error") or "ai_unavailable"), "suggestions": ""}
+    return {
+        "ok": True,
+        "count": len(rows),
+        "suggestions": res["text"].strip(),
+        "engine_label": _resolve_engine_label(res),
+    }
+
+
 def is_gpu_idle_for_background(idle_secs: float = 15.0) -> bool:
     """
     Returns True only when the local Vulkan GPU is online, circuit breaker is closed,
@@ -1028,6 +1291,7 @@ def generate_ai_news_brief(
             "engine_label": _format_cached_engine_label(cached.get("engine_label")),
         }
 
+    house_hints = get_recent_edit_learning_hints("brief", limit=2)
     if reuse_headline:
         messages = [
             {
@@ -1037,6 +1301,7 @@ def generate_ai_news_brief(
                     "(in Nepali, Hindi, or English), return ONLY valid JSON with key "
                     "\"brief\" (exact 2-sentence executive summary in clear English, max 420 characters, "
                     "preserving exact names, numbers, dates, and institutions without speculation or opinions)."
+                    + house_hints
                 ),
             },
             {
@@ -1060,6 +1325,7 @@ def generate_ai_news_brief(
                     "\"headline_english\" (concise factual English headline, max 16 words) and "
                     "\"brief\" (exact 2-sentence executive summary in clear English, max 420 characters, "
                     "preserving exact names, numbers, dates, and institutions without speculation or opinions)."
+                    + house_hints
                 ),
             },
             {
@@ -1162,6 +1428,7 @@ def generate_ai_social_translation(
         }
 
     prepped_src = _pre_normalize_devanagari(clean_src, source_lang="ne")
+    social_hints = get_recent_edit_learning_hints("social", limit=2)
     messages = [
         {
             "role": "system",
@@ -1169,6 +1436,7 @@ def generate_ai_social_translation(
                 "Translate the following Nepali or Hindi social media post into natural, accurate English. "
                 "Preserve political terminology, proper nouns (e.g. KP Sharma Oli, RSP, CPN-UML, CIAA, Balen), "
                 "tone, and paragraph breaks. Output ONLY the translated English text with no commentary."
+                + social_hints
             ),
         },
         {

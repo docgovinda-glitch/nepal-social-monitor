@@ -774,6 +774,18 @@ def run_ai_low_confidence_reclassification_sweep(batch_size: int = 5) -> int:
                       AND COALESCE(manual_category_locked, FALSE) = FALSE;
                     """
                 )
+                try:
+                    from nepal_ai import record_category_audit_diff
+                    record_category_audit_diff(
+                        canonical_id=cid,
+                        title=title_txt,
+                        source=str(row.get("source") or ""),
+                        rule_category=old_cat,
+                        ai_category=new_cat,
+                        model_name=str(res.get("engine_label") or ""),
+                    )
+                except Exception:
+                    pass
                 updated += 1
             except Exception:
                 continue

@@ -1808,6 +1808,22 @@ def _on_read_save(cache_id: str, ta_key: str = "", hl_key: str = "") -> None:
     elif "draft_headline" in d:
         hl_val = str(d.get("draft_headline") or "")
     _commit_read_draft(d, txt, new_headline=hl_val)
+    if d.get("_just_saved"):
+        try:
+            from nepal_ai import record_user_edit_feedback
+            ctx = st.session_state.get("active_modal") or {}
+            it = ctx.get("item") or {}
+            record_user_edit_feedback(
+                feature="fulltext",
+                item_id=str(it.get("canonical_id") or it.get("id") or cache_id),
+                source_title=str(it.get("title") or ""),
+                original_text=str(d.get("original_body") or ""),
+                edited_text=str(d.get("saved_body") or ""),
+                edited_headline=str(d.get("saved_headline") or ""),
+                user=_get_current_user(),
+            )
+        except Exception:
+            pass
 
 
 def _on_read_discard_unsaved(cache_id: str) -> None:
@@ -2478,6 +2494,23 @@ def _on_share_save(cache_id: str, ta_key: str = "", hl_key: str = "") -> None:
     elif "draft_headline" in d:
         hl_val = str(d.get("draft_headline") or "")
     _commit_share_draft(d, txt, new_headline=hl_val)
+    if d.get("_just_saved"):
+        try:
+            from nepal_ai import record_user_edit_feedback
+            ctx = st.session_state.get("active_modal") or {}
+            it = ctx.get("item") or {}
+            is_x_it = bool(ctx.get("is_x"))
+            record_user_edit_feedback(
+                feature="social" if is_x_it else "brief",
+                item_id=str(it.get("canonical_id") or it.get("id") or cache_id),
+                source_title=str(it.get("title") or it.get("text") or ""),
+                original_text=str(d.get("original_content") or ""),
+                edited_text=str(d.get("saved_content") or ""),
+                edited_headline="" if is_x_it else str(d.get("saved_headline") or ""),
+                user=_get_current_user(),
+            )
+        except Exception:
+            pass
 
 
 def _on_share_discard_unsaved(cache_id: str) -> None:
@@ -8723,6 +8756,28 @@ def render_settings_section() -> None:
                         st.dataframe(_ai_act_rows, width="stretch", hide_index=True)
             except Exception:
                 pass
+
+            with st.expander("AI Rule Improvement & Edit Learning", expanded=False):
+                st.caption(
+                    "User-edited Briefs & Translations are saved as ground truth and injected as house-style examples "
+                    "into Gemma prompts. Stage-1 vs Stage-2 category disagreements are logged automatically for rule tuning."
+                )
+                if st.button(
+                    "Analyze Category Mismatches & Suggest Rules",
+                    icon=":material/auto_fix_high:",
+                    key="btn_analyze_cat_rules",
+                ):
+                    from nepal_ai import analyze_category_rule_improvements
+                    with st.spinner("Analyzing recent Rule vs AI category disagreements…"):
+                        sug_res = analyze_category_rule_improvements(limit=30)
+                    if sug_res.get("ok"):
+                        st.session_state["ai_rule_suggestions_res"] = sug_res
+                    else:
+                        st.warning(f"Could not analyze mismatches: {sug_res.get('error') or 'AI offline'}")
+                _sug_data = st.session_state.get("ai_rule_suggestions_res")
+                if isinstance(_sug_data, dict) and _sug_data.get("suggestions"):
+                    st.caption(f"Analyzed {_sug_data.get('count', 0)} recent disagreements via {_sug_data.get('engine_label', 'AI')}")
+                    st.markdown(_sug_data["suggestions"])
 
     with tab_sm:
         from nepal_config import CANONICAL_X_CATEGORIES
