@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nepal Media & Social Monitor</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="login-view" class="login-shell hidden">
+    <div class="login-card">
+      <div class="pill-live"><span class="dot"></span> LIVE MONITORING · NPT</div>
+      <h1>Monitor & Analytics</h1>
+      <p class="sub">Unified intelligence across Nepali newsrooms, Indian press, and social voices.</p>
+      <form id="login-form">
+        <input id="login-user" type="text" placeholder="First Name (or admin)" value="admin" required />
+        <input id="login-pass" type="password" placeholder="Password" required />
+        <button type="submit" class="btn-primary">Unlock Workspace →</button>
+        <div id="login-err" class="err-msg hidden"></div>
+      </form>
+    </div>
+  </div>
+
+  <div id="app-view" class="app-shell hidden">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-title">Monitor & Analytics</span>
+        <span class="pill-live"><span class="dot"></span> Live · Cloudflare Edge</span>
+      </div>
+      <nav class="nav-tabs" id="nav-tabs">
+        <button data-stream="live" class="tab active">Stream</button>
+        <button data-stream="nepali" class="tab">Portals</button>
+        <button data-stream="indian" class="tab">Outlets</button>
+        <button data-stream="x" class="tab">Social</button>
+        <button data-stream="qa" class="tab">Analysis</button>
+        <button data-stream="health" class="tab">Health</button>
+      </nav>
+      <div class="actions">
+        <button id="theme-btn" class="btn-ghost" title="Toggle theme">◐</button>
+        <button id="logout-btn" class="btn-ghost">Log out</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <div id="toolbar" class="toolbar">
+        <input id="search-input" type="search" placeholder="Search headlines, outlets, topics..." />
+        <select id="cat-select">
+          <option value="All">All Categories</option>
+          <option value="Nepal Internal">Nepal Internal</option>
+          <option value="India in Nepal">India in Nepal</option>
+          <option value="China in Nepal">China in Nepal</option>
+          <option value="Bangladesh in Nepal">Bangladesh in Nepal</option>
+          <option value="Pakistan in Nepal">Pakistan in Nepal</option>
+          <option value="Nepal-External">Nepal-External</option>
+          <option value="Economy">Economy</option>
+        </select>
+        <button id="refresh-btn" class="btn-secondary">↻ Refresh</button>
+      </div>
+
+      <section id="feed-list" class="feed-grid"></section>
+
+      <section id="qa-panel" class="qa-panel hidden">
+        <div class="qa-box">
+          <h2>Custom Queries (AI Q&A)</h2>
+          <p class="sub">Grounded in latest monitored stories · Tier 1 (Local GPU) → Tier 2 (Cloudflare Gemma 4 26B)</p>
+          <div id="qa-messages" class="qa-messages"></div>
+          <form id="qa-form" class="qa-form">
+            <input id="qa-input" type="text" placeholder="Ask about Nepal politics, India/China ties, economy..." required />
+            <button type="submit" class="btn-primary">Ask AI</button>
+          </form>
+        </div>
+      </section>
+
+      <section id="health-panel" class="health-panel hidden"></section>
+    </main>
+  </div>
+
+  <div id="brief-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span id="brief-badge" class="tier-badge"></span>
+        <button id="brief-close" class="btn-ghost">✕</button>
+      </div>
+      <h2 id="brief-hl"></h2>
+      <p id="brief-body" class="brief-body"></p>
+      <div class="modal-actions">
+        <a id="brief-src" target="_blank" rel="noopener" class="btn-secondary">Source ↗</a>
+        <button id="brief-copy" class="btn-primary">Copy Brief</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
