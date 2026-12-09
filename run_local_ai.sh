@@ -4,11 +4,13 @@ set -euo pipefail
 
 LLAMA_ROOT="${LOCAL_AI_ROOT:-$HOME/.local/llama-vulkan}"
 SERVER_BIN="${LOCAL_AI_BIN:-$LLAMA_ROOT/build/bin/llama-server}"
-MODEL_PATH="${LOCAL_AI_MODEL_PATH:-$LLAMA_ROOT/models/google_gemma-3-4b-it-Q4_K_M.gguf}"
+MODEL_PATH="${LOCAL_AI_MODEL_PATH:-$LLAMA_ROOT/models/google_gemma-4-E2B-it-Q4_K_M.gguf}"
 HOST="${LOCAL_AI_HOST:-127.0.0.1}"
 PORT="${LOCAL_AI_PORT:-8081}"
-CTX_SIZE="${LOCAL_AI_CTX_SIZE:-4096}"
+CTX_SIZE="${LOCAL_AI_CTX_SIZE:-2048}"
 PARALLEL_SLOTS="${LOCAL_AI_PARALLEL:-1}"
+GEN_THREADS="${LOCAL_AI_THREADS:-4}"
+BATCH_THREADS="${LOCAL_AI_THREADS_BATCH:-6}"
 
 export VULKAN_SDK="${VULKAN_SDK:-$HOME/.local/vulkan-sdk/macOS}"
 if [ -f "$VULKAN_SDK/share/vulkan/icd.d/MoltenVK_icd.json" ]; then
@@ -42,6 +44,11 @@ CMD=(
     -fa off
     -c "$CTX_SIZE"
     -np "$PARALLEL_SLOTS"
+    --reasoning off
+    --reasoning-budget 0
+    -t "$GEN_THREADS"
+    -tb "$BATCH_THREADS"
+    --spec-type ngram-simple
     --metrics
 )
 if [ -n "${LOCAL_AI_API_KEY:-}" ]; then

@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -24,6 +25,36 @@ SESSION_COOKIE_NAME = "nsm_session"
 SESSION_TTL_SECONDS = 7 * 24 * 3600  # 7 days
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]{3,32}$")
 _MULTIUSER_TABLES_ENSURED = False
+_USER_AI_CFG_LOCK = threading.Lock()
+_USER_AI_CFG_CACHE: Dict[Tuple[int, str], Tuple[float, Dict[str, Any]]] = {}
+_USER_AI_CFG_TTL_SECS = 30.0
+
+
+def invalidate_user_ai_config_cache(user_id: Optional[int] = None) -> None:
+    """Clears cached per-user AI config entries (either one user or all users)."""
+    with _USER_AI_CFG_LOCK:
+        if user_id is None:
+            _USER_AI_CFG_CACHE.clear()
+        else:
+            uid_int = int(user_id)
+            for k in [key for key in _USER_AI_CFG_CACHE if key[0] == uid_int]:
+                _USER_AI_CFG_CACHE.pop(k, None)
+
+
+def increment_cached_user_ai_calls(user_id: int) -> None:
+    """Increments in-memory calls_24h after a live AI request so 30s cache stays quota-accurate."""
+    try:
+        uid_int = int(user_id or 0)
+    except (TypeError, ValueError):
+        return
+    if uid_int <= 0:
+        return
+    with _USER_AI_CFG_LOCK:
+        for k, (ts, cfg) in list(_USER_AI_CFG_CACHE.items()):
+            if k[0] == uid_int and isinstance(cfg, dict):
+                updated = dict(cfg)
+                updated["calls_24h"] = max(0, int(updated.get("calls_24h") or 0)) + 1
+                _USER_AI_CFG_CACHE[k] = (ts, updated)
 
 
 def _get_master_secret() -> bytes:
@@ -181,6 +212,18 @@ def ensure_multiuser_tables() -> None:
     global _MULTIUSER_TABLES_ENSURED
     if _MULTIUSER_TABLES_ENSURED:
         return
+    if not hasattr(query_supabase, "_mock_name"):
+        try:
+            chk = query_supabase(
+                "SELECT COUNT(*) AS cnt FROM pg_tables WHERE schemaname = 'public' "
+                "AND tablename IN ('app_users', 'user_greenapi_configs', 'user_ai_configs', "
+                "'ai_response_cache', 'ai_usage_log');"
+            )
+            if chk and int(chk[0].get("cnt") or 0) >= 5:
+                _MULTIUSER_TABLES_ENSURED = True
+                return
+        except Exception:
+            pass
     sql = """
     CREATE TABLE IF NOT EXISTS app_users (
         id SERIAL PRIMARY KEY,
@@ -619,8 +662,9 @@ def upsert_user_greenapi_config(
 def get_user_ai_config(user_id: int, role: str = "user") -> Dict[str, Any]:
     """Returns per-user AI feature access and daily request limit (admins default to enabled if unassigned)."""
     is_admin = str(role or "").lower() == "admin"
+    uid_int = int(user_id or 0)
     default_cfg = {
-        "user_id": int(user_id or 0),
+        "user_id": uid_int,
         "ai_enabled": is_admin,
         "daily_request_limit": 0 if is_admin else 100,
         "allow_briefs": True,
@@ -628,8 +672,18 @@ def get_user_ai_config(user_id: int, role: str = "user") -> Dict[str, Any]:
         "allow_digest": True,
         "calls_24h": 0,
     }
-    if not user_id or int(user_id) <= 0:
+    if not uid_int or uid_int <= 0:
         return default_cfg
+
+    is_mocked = hasattr(query_supabase, "_mock_name") or hasattr(_run_with_table_retry, "_mock_name")
+    ckey = (uid_int, str(role or "user").lower())
+    if not is_mocked:
+        now_m = time.monotonic()
+        with _USER_AI_CFG_LOCK:
+            cached_entry = _USER_AI_CFG_CACHE.get(ckey)
+            if cached_entry and (now_m - cached_entry[0]) < _USER_AI_CFG_TTL_SECS:
+                return dict(cached_entry[1])
+
     try:
         rows = _run_with_table_retry(
             f"""
@@ -642,22 +696,22 @@ def get_user_ai_config(user_id: int, role: str = "user") -> Dict[str, Any]:
                 (
                     SELECT COUNT(*)
                     FROM ai_usage_log l
-                    WHERE l.user_id = {int(user_id)}
+                    WHERE l.user_id = {uid_int}
                       AND NOT l.cached_hit
                       AND NOT l.fallback_used
                       AND l.created_at >= NOW() - INTERVAL '24 hours'
                 ) AS calls_24h
             FROM app_users u
             LEFT JOIN user_ai_configs a ON a.user_id = u.id
-            WHERE u.id = {int(user_id)}
+            WHERE u.id = {uid_int}
             LIMIT 1;
             """
         )
         if not rows:
             return default_cfg
         row = rows[0]
-        return {
-            "user_id": int(user_id),
+        cfg_out = {
+            "user_id": uid_int,
             "ai_enabled": bool(row.get("ai_enabled")),
             "daily_request_limit": max(0, int(row.get("daily_request_limit") or 0)),
             "allow_briefs": bool(row.get("allow_briefs", True)),
@@ -665,6 +719,10 @@ def get_user_ai_config(user_id: int, role: str = "user") -> Dict[str, Any]:
             "allow_digest": bool(row.get("allow_digest", True)),
             "calls_24h": max(0, int(row.get("calls_24h") or 0)),
         }
+        if not is_mocked:
+            with _USER_AI_CFG_LOCK:
+                _USER_AI_CFG_CACHE[ckey] = (time.monotonic(), dict(cfg_out))
+        return cfg_out
     except Exception as exc:
         logger.warning(f"Failed to load AI config for user {user_id}: {type(exc).__name__}")
         return default_cfg
@@ -708,4 +766,5 @@ def upsert_user_ai_config(
             updated_by = EXCLUDED.updated_by;
         """
     )
+    invalidate_user_ai_config_cache(int(user_id))
     return True

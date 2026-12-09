@@ -14,7 +14,7 @@ import datetime
 import zoneinfo
 import concurrent.futures
 from typing import List, Dict, Any, Optional, Tuple, Callable
-from nepal_config import format_exc
+from nepal_config import _has_devanagari, format_exc
 
 try:
     import streamlit as st
@@ -35,7 +35,6 @@ from nepal_news_store import (
     register_portal_sources,
     query_supabase,
 )
-from nepal_summarizer import _has_devanagari
 
 logger = logging.getLogger("nepal_news_scheduler")
 if not logger.handlers:
@@ -608,6 +607,60 @@ def _maybe_run_candidate_discovery(now_sec: Optional[float] = None) -> Optional[
 
 _LAST_AI_RECLASS_SWEEP_TIME = 0.0
 AI_RECLASS_SWEEP_INTERVAL_SECS = int(os.getenv("AI_RECLASS_SWEEP_INTERVAL_SECS", "300"))
+_LAST_AI_BRIEF_PREWARM_TIME = 0.0
+
+
+def run_ai_top_brief_prewarm_sweep(batch_size: int = 3) -> int:
+    """
+    Idle-only Local GPU sweep that pre-generates & caches `brief_v1` for the newest
+    uncached top stories from the last 6h so user Brief clicks hit L1/L2 cache (<100ms).
+    Yields immediately if any user requests interactive AI.
+    """
+    try:
+        from nepal_ai import is_gpu_idle_for_background
+        from nepal_news_store import hydrate_article_full_content, query_supabase
+        from nepal_summarizer import generate_on_demand_news_brief
+    except Exception:
+        return 0
+
+    if not is_gpu_idle_for_background(idle_secs=20.0):
+        return 0
+
+    cap = max(1, min(6, int(batch_size or 3)))
+    try:
+        rows = query_supabase(
+            f"""
+            SELECT canonical_id, title, headline_english, summary, link, source, language, published_dt
+            FROM articles
+            WHERE published_dt >= NOW() - INTERVAL '6 hours'
+              AND NOT EXISTS (
+                  SELECT 1 FROM ai_response_cache c
+                  WHERE c.feature = 'brief'
+                    AND c.item_id = articles.canonical_id
+              )
+            ORDER BY published_dt DESC
+            LIMIT {cap};
+            """
+        ) or []
+    except Exception:
+        return 0
+
+    sys_user = {"id": 0, "username": "scheduler", "role": "admin"}
+    warmed = 0
+    for row in rows:
+        if not is_gpu_idle_for_background(idle_secs=15.0):
+            break
+        try:
+            work = dict(row)
+            hydrate_article_full_content(work)
+            res = generate_on_demand_news_brief(work, user=sys_user, interactive=False)
+            if res.get("ok") and res.get("ai_powered"):
+                warmed += 1
+        except Exception:
+            continue
+    if warmed:
+        logger.info(f"Idle Local GPU pre-warmed {warmed} breaking news brief(s).")
+    return warmed
 
 
 def run_ai_low_confidence_reclassification_sweep(batch_size: int = 5) -> int:
@@ -820,10 +873,13 @@ def _monitoring_daemon_loop(stop_ev: Optional[threading.Event] = None):
                 finally:
                     pool.shutdown(wait=False, cancel_futures=True)
                 _maybe_run_candidate_discovery(now_sec)
-                global _LAST_AI_RECLASS_SWEEP_TIME
+                global _LAST_AI_RECLASS_SWEEP_TIME, _LAST_AI_BRIEF_PREWARM_TIME
                 if (now_sec - _LAST_AI_RECLASS_SWEEP_TIME) >= AI_RECLASS_SWEEP_INTERVAL_SECS:
                     _LAST_AI_RECLASS_SWEEP_TIME = now_sec
                     run_ai_low_confidence_reclassification_sweep(batch_size=5)
+                if (now_sec - _LAST_AI_BRIEF_PREWARM_TIME) >= 180.0:
+                    _LAST_AI_BRIEF_PREWARM_TIME = now_sec
+                    run_ai_top_brief_prewarm_sweep(batch_size=3)
             finally:
                 _INGEST_RUN_LOCK.release()
 

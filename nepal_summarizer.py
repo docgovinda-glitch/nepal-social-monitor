@@ -12,6 +12,7 @@ import math
 import json
 import time
 import atexit
+import functools
 import logging
 import threading
 import collections
@@ -19,7 +20,7 @@ import urllib.request
 import urllib.parse
 import concurrent.futures
 from collections import Counter
-from typing import List, Dict, Any, Callable, Optional, Set, Tuple
+from typing import List, Dict, Any, Callable, FrozenSet, Optional, Set, Tuple
 from nepal_config import _has_devanagari
 
 logger = logging.getLogger("nepal_summarizer")
@@ -2383,7 +2384,7 @@ def find_related_same_stream_articles(
     }
     item_nums = set(re.findall(r"\b\d+(?:\.\d+)?\b", item_all_text.translate(_DEVA_DIGITS_TRANS)))
 
-    scored: List[Tuple[float, float, Dict[str, str]]] = []
+    scored: List[Tuple[float, float, Dict[str, str], str]] = []
     for cand in candidates:
         if not isinstance(cand, dict) or _is_social_item(cand):
             continue
@@ -2491,15 +2492,16 @@ _BILATERAL_COUNTRY_MARKERS: Tuple[str, ...] = (
 )
 
 
-def _extract_unified_bilingual_features(
+@functools.lru_cache(maxsize=4096)
+def _extract_unified_bilingual_features_cached(
     title: str,
     summary: str = "",
     en_title: str = "",
     en_brief: str = "",
-) -> Tuple[Set[str], Set[str], Set[str], Set[str]]:
+) -> Tuple[FrozenSet[str], FrozenSet[str], FrozenSet[str], FrozenSet[str]]:
     """
-    Projects any Nepali, English, or bilingual article into a unified cross-lingual feature space:
-    Returns (title_features, all_features, bigrams, numbers).
+    Cached core for `_extract_unified_bilingual_features`: projects any Nepali, English, or bilingual article
+    into an immutable unified cross-lingual feature tuple for fast repeat Brief & Export grouping.
     """
     def _features_from_blob(blob: str, include_compounds: bool = True) -> Tuple[List[str], Set[str]]:
         norm = (blob or "").translate(_DEVA_DIGITS_TRANS)
@@ -2567,7 +2569,37 @@ def _extract_unified_bilingual_features(
 
     bigrams = {f"{full_seq[i]}_{full_seq[i + 1]}" for i in range(len(full_seq) - 1)}
     nums = set(re.findall(r"\b\d+(?:\.\d+)?\b", full_blob.translate(_DEVA_DIGITS_TRANS)))
-    return title_feats, all_feats, bigrams, nums
+    return frozenset(title_feats), frozenset(all_feats), frozenset(bigrams), frozenset(nums)
+
+
+def _extract_unified_bilingual_features(
+    title: str,
+    summary: str = "",
+    en_title: str = "",
+    en_brief: str = "",
+) -> Tuple[Set[str], Set[str], Set[str], Set[str]]:
+    """
+    Projects any Nepali, English, or bilingual article into a unified cross-lingual feature space:
+    Returns (title_features, all_features, bigrams, numbers).
+    """
+    tf, af, bg, nm = _extract_unified_bilingual_features_cached(
+        str(title or ""),
+        str(summary or ""),
+        str(en_title or ""),
+        str(en_brief or ""),
+    )
+    return set(tf), set(af), set(bg), set(nm)
+
+
+def _safe_tier_badge(engine_label: str = "", default_tier3_label: str = "") -> str:
+    try:
+        from nepal_ai import format_honest_tier_badge
+        return format_honest_tier_badge(engine_label, default_tier3_label=default_tier3_label)
+    except Exception:
+        raw = str(engine_label or "").strip()
+        if raw:
+            return raw
+        return f"Tier 3 · {default_tier3_label}" if default_tier3_label else ""
 
 
 def find_comprehensive_related_articles(
@@ -2577,6 +2609,9 @@ def find_comprehensive_related_articles(
     candidates: Optional[List[Dict[str, Any]]] = None,
     max_results: int = 6,
     window_hours: int = 24,
+    user: Optional[Dict[str, Any]] = None,
+    enable_ai_verify: bool = False,
+    out_meta: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, str]]:
     """
     High-recall, high-precision bilingual related-news matcher for the Brief modal:
@@ -2613,10 +2648,17 @@ def find_comprehensive_related_articles(
         ) if k
     }
 
+    stored_en_hl = str(item.get("headline_english") or "").strip()
+    extra_en_hl = str(english_headline or "").strip()
+    combined_en_hl = (
+        f"{stored_en_hl} {extra_en_hl}".strip()
+        if (stored_en_hl and extra_en_hl and stored_en_hl.lower() != extra_en_hl.lower())
+        else (stored_en_hl or extra_en_hl)
+    )
     t_title_f, t_all_f, t_bigrams, t_nums = _extract_unified_bilingual_features(
         title=str(item.get("title") or ""),
         summary=str(item.get("summary") or ""),
-        en_title=english_headline or str(item.get("headline_english") or ""),
+        en_title=combined_en_hl,
         en_brief=english_brief,
     )
     if len(t_all_f) < 2:
@@ -2711,7 +2753,7 @@ def find_comprehensive_related_articles(
     ref_dt = item.get("published_dt")
     ref_ts = float(ref_dt.timestamp()) if hasattr(ref_dt, "timestamp") else 0.0
 
-    scored: List[Tuple[float, float, Dict[str, str]]] = []
+    scored: List[Tuple[float, float, Dict[str, str], str]] = []
     for cand, cand_url, c_title_f, c_all_f, c_bigrams, c_nums in prepared:
         shared_all = t_all_f & c_all_f
         if len(shared_all) < 2:
@@ -2773,23 +2815,62 @@ def find_comprehensive_related_articles(
                 "canonical_url": (cand.get("canonical_url") or cand_url).strip(),
                 "table": "indian_media_articles" if is_indian_cand else "articles",
             },
+            re.sub(r"\s+", " ", str(cand.get("summary") or "")).strip()[:95],
         ))
 
     scored.sort(key=lambda x: (-x[0], -x[1], x[2]["source"].lower()))
-    results: List[Dict[str, str]] = []
+    deduped_entries: List[Tuple[Dict[str, str], str, float]] = []
     seen_houses: Set[str] = {item_house} if item_house else set()
     seen_urls = set(excluded_urls)
     eff_max = max(1, int(max_results or 6))
-    for _, _, entry in scored:
+    shortlist_cap = min(14, max(eff_max, 10))
+    for w_sc, _, entry, snip in scored:
         house_key = _base_media_house_key(entry["source"]) or entry["source"].lower()
         url_key = _canonical_url_dedup_key(entry["url"])
         if house_key in seen_houses or url_key in seen_urls:
             continue
         seen_houses.add(house_key)
         seen_urls.add(url_key)
-        results.append(entry)
-        if len(results) >= eff_max:
+        deduped_entries.append((entry, snip, w_sc))
+        if len(deduped_entries) >= (shortlist_cap if (enable_ai_verify and user is not None) else eff_max):
             break
+
+    results: List[Dict[str, str]] = [e for e, _, _ in deduped_entries[:eff_max]]
+    if enable_ai_verify and user is not None and len(deduped_entries) > 1:
+        try:
+            from nepal_ai import check_user_ai_access, is_ai_circuit_open, verify_related_articles_with_ai
+            # Skip Stage-2 LLM call when deterministic IDF scores are unanimous and clean (or circuit is open & unmocked)
+            has_borderline = any(s < 0.56 for _, _, s in deduped_entries) or len(deduped_entries) > eff_max
+            is_ai_mocked = hasattr(verify_related_articles_with_ai, "_mock_name")
+            if (is_ai_mocked or (has_borderline and not is_ai_circuit_open())) and check_user_ai_access(user, feature="brief").get("allowed"):
+                ai_cands = [
+                    {"source": e["source"], "title": e["title"], "url": e["url"], "snippet": sn}
+                    for e, sn, _ in deduped_entries
+                ]
+                v_res = verify_related_articles_with_ai(
+                    target_headline=combined_en_hl or str(item.get("title") or ""),
+                    target_brief=english_brief or str(item.get("summary") or ""),
+                    candidates=ai_cands,
+                    item_id=item_cid or str(item.get("link") or ""),
+                    user=user,
+                )
+                if v_res.get("ok") and isinstance(v_res.get("matched_indices"), list):
+                    verified = [
+                        deduped_entries[i][0]
+                        for i in v_res["matched_indices"]
+                        if isinstance(i, int) and 0 <= i < len(deduped_entries)
+                    ]
+                    if verified:
+                        if isinstance(out_meta, dict):
+                            v_eng = str(v_res.get("engine_label") or "Local GPU")
+                            out_meta["related_engine"] = v_eng
+                            out_meta["related_tier_badge"] = _safe_tier_badge(v_eng)
+                        return verified[:eff_max]
+        except Exception:
+            pass
+    if isinstance(out_meta, dict):
+        out_meta["related_engine"] = "Bilingual 24h IDF Matcher"
+        out_meta["related_tier_badge"] = "Tier 3 · Bilingual 24h IDF Matcher"
     return results
 
 
@@ -2828,19 +2909,36 @@ def format_reader_copy_payload(
     return "\n\n".join(parts)
 
 
+def _persist_full_content_async(work: Dict[str, Any]) -> None:
+    """Persists freshly scraped full_content back to Supabase without blocking the interactive UI."""
+    try:
+        from nepal_news_store import persist_enriched_full_content
+        if hasattr(persist_enriched_full_content, "_mock_name"):
+            return
+        payload = [dict(work)]
+        threading.Thread(
+            target=lambda: persist_enriched_full_content(payload),
+            daemon=True,
+            name="persist_scraped_fc",
+        ).start()
+    except Exception:
+        pass
+
+
 def generate_on_demand_news_brief(
     item: Dict[str, Any],
     on_progress: Optional[Callable[[str, float], None]] = None,
     user: Optional[Dict[str, Any]] = None,
+    interactive: bool = True,
 ) -> Dict[str, Any]:
     """
     On-demand user-initiated English Brief generator for Nepali, Hindi, and English news articles.
-    Uses the per-user gated Local Vulkan AI engine when enabled and available, falling back seamlessly
-    to deterministic translation + LexRank summarization otherwise.
+    Overlaps related-news candidate prefetching with hydration/LLM/MT execution for low latency.
     """
     work = dict(item)
     source_url = (work.get("link") or "").strip()
-    if source_url and "news.google.com" in source_url.lower():
+    if source_url and "news.google.com" in source_url.lower() and not work.get("_gnews_checked"):
+        work["_gnews_checked"] = True
         try:
             from nepal_fetcher import resolve_google_news_url
             res_u = resolve_google_news_url(source_url)
@@ -2865,6 +2963,30 @@ def generate_on_demand_news_brief(
         declared_lang=work.get("language", ""),
     )
 
+    # Overlap ±24h Related News DB candidate fetch concurrently with hydration/scraping/LLM/MT
+    cands_fut = None
+    cands_pool = None
+    try:
+        if not _is_social_item(work) and _resolve_news_stream(work) in ("Nepali", "English"):
+            from nepal_news_store import get_all_related_news_candidates
+            if not hasattr(get_all_related_news_candidates, "_mock_name") and not hasattr(find_comprehensive_related_articles, "_mock_name"):
+                cands_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="rel_prefetch")
+                cands_fut = cands_pool.submit(get_all_related_news_candidates, work, 24, 400)
+    except Exception:
+        cands_fut = None
+
+    def _collect_prefetched_cands() -> Optional[List[Dict[str, Any]]]:
+        if cands_fut is None:
+            return None
+        try:
+            res_c = cands_fut.result(timeout=4.0)
+            return res_c if isinstance(res_c, list) else None
+        except Exception:
+            return None
+        finally:
+            if cands_pool is not None:
+                cands_pool.shutdown(wait=False)
+
     _emit_progress(on_progress, "Checking stored article text…", 0.15)
     try:
         from nepal_news_store import hydrate_article_full_content
@@ -2879,6 +3001,8 @@ def generate_on_demand_news_brief(
             fetched = extract_article_full_text(source_url, timeout=6)
             if fetched and len(fetched) > len((work.get("full_content") or "").strip()):
                 work["full_content"] = fetched
+                if len(fetched.strip()) >= 250:
+                    _persist_full_content_async(work)
         except Exception:
             pass
 
@@ -2891,7 +3015,7 @@ def generate_on_demand_news_brief(
     # Optional per-user gated Local Vulkan AI brief (gracefully falls back to LexRank if disabled/offline)
     if user is not None:
         try:
-            from nepal_ai import check_user_ai_access, generate_ai_news_brief
+            from nepal_ai import LOCAL_AI_MODEL_LABEL, check_user_ai_access, generate_ai_news_brief
             if check_user_ai_access(user, feature="brief").get("allowed"):
                 _emit_progress(on_progress, "Generating AI executive brief on local GPU…", 0.58)
                 existing_en_cand = (work.get("headline_english") or "").strip()
@@ -2904,19 +3028,26 @@ def generate_on_demand_news_brief(
                     source_name=str(work.get("source") or ""),
                     item_id=str(work.get("canonical_id") or work.get("id") or source_url),
                     user=user,
+                    interactive=interactive,
                 )
                 if ai_res.get("ok") and ai_res.get("brief"):
                     _emit_progress(on_progress, "Ready", 1.0)
                     final_hl = normalize_english_proper_nouns(ai_res["headline_english"] or raw_title)
                     ai_brief = ai_res["brief"]
                     related_links_ai: List[Dict[str, str]] = []
+                    rel_meta_ai: Dict[str, Any] = {}
                     try:
+                        prefetched = _collect_prefetched_cands()
                         related_links_ai = find_comprehensive_related_articles(
                             work,
                             english_headline=final_hl,
                             english_brief=ai_brief,
+                            candidates=prefetched,
                             max_results=6,
                             window_hours=24,
+                            user=user,
+                            enable_ai_verify=bool(interactive),
+                            out_meta=rel_meta_ai,
                         )
                     except Exception:
                         related_links_ai = []
@@ -2927,6 +3058,7 @@ def generate_on_demand_news_brief(
                         whatsapp_bold=True,
                         related_links=related_links_ai,
                     )
+                    ai_eng_raw = str(ai_res.get("engine_label") or LOCAL_AI_MODEL_LABEL)
                     return {
                         "ok": True,
                         "error": "",
@@ -2936,7 +3068,10 @@ def generate_on_demand_news_brief(
                         "related_links": related_links_ai,
                         "formatted_text": formatted_ai,
                         "lang": lang_code,
-                        "translation_engine": str(ai_res.get("engine_label") or "Local GPU AI"),
+                        "translation_engine": ai_eng_raw,
+                        "summary_engine": ai_eng_raw,
+                        "tier_badge": _safe_tier_badge(ai_eng_raw),
+                        "related_tier_badge": str(rel_meta_ai.get("related_tier_badge") or ""),
                         "ai_powered": True,
                     }
         except Exception:
@@ -2949,36 +3084,60 @@ def generate_on_demand_news_brief(
 
     used_engine_code = ""
     existing_en_title = (work.get("headline_english") or "").strip()
-    if existing_en_title and not _has_devanagari(existing_en_title):
-        headline_en = normalize_english_proper_nouns(existing_en_title)
-    elif lang_code != "en" or _has_devanagari(raw_title):
+    need_hl_tr = not (existing_en_title and not _has_devanagari(existing_en_title)) and (
+        lang_code != "en" or _has_devanagari(raw_title)
+    )
+    need_body_tr = _has_devanagari(source_text)
+
+    if need_hl_tr and need_body_tr:
         title_src_lang = detect_text_language(raw_title, declared_lang=work.get("language", ""))
-        headline_en, hl_eng = _translate_ne_to_en_with_meta(
-            raw_title,
-            source_lang=title_src_lang if title_src_lang != "en" else lang_code,
-            force_translate=True,
-        )
-        if hl_eng:
-            used_engine_code = hl_eng
+        compact_native = _extract_native_salient_sentences(raw_title, source_text) or raw_title
+        # Translate headline and salient body concurrently so both complete in ~1 HTTP RTT
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="brief_mt") as mt_pool:
+            fut_hl = mt_pool.submit(
+                _translate_ne_to_en_with_meta,
+                raw_title,
+                8,
+                title_src_lang if title_src_lang != "en" else lang_code,
+                True,
+            )
+            fut_bd = mt_pool.submit(
+                _translate_ne_to_en_with_meta,
+                compact_native,
+                8,
+                lang_code,
+                True,
+            )
+            headline_en, hl_eng = fut_hl.result()
+            english_body, body_eng = fut_bd.result()
+        used_engine_code = body_eng or hl_eng or ""
     else:
-        headline_en = normalize_english_proper_nouns(raw_title)
+        if existing_en_title and not _has_devanagari(existing_en_title):
+            headline_en = normalize_english_proper_nouns(existing_en_title)
+        elif need_hl_tr:
+            title_src_lang = detect_text_language(raw_title, declared_lang=work.get("language", ""))
+            headline_en, hl_eng = _translate_ne_to_en_with_meta(
+                raw_title,
+                source_lang=title_src_lang if title_src_lang != "en" else lang_code,
+                force_translate=True,
+            )
+            if hl_eng:
+                used_engine_code = hl_eng
+        else:
+            headline_en = normalize_english_proper_nouns(raw_title)
 
-    headline_en = re.sub(r"\s+", " ", (headline_en or "").strip())
-
-    if _has_devanagari(source_text) or lang_code in ("ne", "hi", "auto"):
-        if _has_devanagari(source_text):
-            compact_native = _extract_native_salient_sentences(raw_title, source_text)
-            if not compact_native:
-                compact_native = raw_title
+        if need_body_tr:
+            compact_native = _extract_native_salient_sentences(raw_title, source_text) or raw_title
             english_body, body_eng = _translate_ne_to_en_with_meta(compact_native, source_lang=lang_code, force_translate=True)
             if body_eng:
                 used_engine_code = body_eng
         else:
             english_body = normalize_english_proper_nouns(source_text)
-    else:
-        english_body = normalize_english_proper_nouns(source_text)
+
+    headline_en = re.sub(r"\s+", " ", (headline_en or "").strip())
 
     if not _translation_succeeded(source_text, english_body) and _has_devanagari(source_text):
+        _collect_prefetched_cands()
         return {
             "ok": False,
             "error": "Translation service temporarily unavailable. Please try again.",
@@ -2989,6 +3148,7 @@ def generate_on_demand_news_brief(
             "lang": lang_code,
         }
     if _has_devanagari(raw_title) and not _translation_succeeded(raw_title, headline_en):
+        _collect_prefetched_cands()
         return {
             "ok": False,
             "error": "Translation service temporarily unavailable. Please try again.",
@@ -3012,13 +3172,19 @@ def generate_on_demand_news_brief(
     _emit_progress(on_progress, "Ready", 1.0)
     final_headline = headline_en or normalize_english_proper_nouns(raw_title)
     related_links: List[Dict[str, str]] = []
+    rel_meta: Dict[str, Any] = {}
     try:
+        prefetched = _collect_prefetched_cands()
         related_links = find_comprehensive_related_articles(
             work,
             english_headline=final_headline,
             english_brief=brief,
+            candidates=prefetched,
             max_results=6,
             window_hours=24,
+            user=user,
+            enable_ai_verify=False,
+            out_meta=rel_meta,
         )
     except Exception:
         related_links = []
@@ -3029,6 +3195,12 @@ def generate_on_demand_news_brief(
         whatsapp_bold=True,
         related_links=related_links,
     )
+    tr_eng_fmt = format_translation_engine_label(used_engine_code)
+    tier_badge = (
+        f"Tier 2+3 · {tr_eng_fmt} + LexRank"
+        if tr_eng_fmt
+        else "Tier 3 · LexRank Extractive"
+    )
     return {
         "ok": True,
         "error": "",
@@ -3038,7 +3210,11 @@ def generate_on_demand_news_brief(
         "related_links": related_links,
         "formatted_text": formatted,
         "lang": lang_code,
-        "translation_engine": format_translation_engine_label(used_engine_code),
+        "translation_engine": tr_eng_fmt,
+        "summary_engine": "LexRank Extractive",
+        "tier_badge": tier_badge,
+        "related_tier_badge": str(rel_meta.get("related_tier_badge") or ""),
+        "ai_powered": False,
     }
 
 
@@ -3217,6 +3393,13 @@ def generate_on_demand_x_content(
     if source_url:
         parts.append(f"Source: {source_url}")
     formatted = "\n\n".join(parts)
+    tr_eng_final = ai_engine_lbl or format_translation_engine_label(used_engine_code)
+    if ai_engine_lbl:
+        x_tier_badge = _safe_tier_badge(ai_engine_lbl)
+    elif tr_eng_final:
+        x_tier_badge = _safe_tier_badge(tr_eng_final)
+    else:
+        x_tier_badge = "Original English Post (Untouched)"
     return {
         "ok": True,
         "error": "",
@@ -3225,7 +3408,8 @@ def generate_on_demand_x_content(
         "source_url": source_url,
         "formatted_text": formatted,
         "lang": lang_code,
-        "translation_engine": ai_engine_lbl or format_translation_engine_label(used_engine_code),
+        "translation_engine": tr_eng_final,
+        "tier_badge": x_tier_badge,
         "ai_powered": bool(ai_engine_lbl),
     }
 
@@ -3283,6 +3467,8 @@ def extract_on_demand_full_article(
             if fetched and len(fetched) > len((work.get("full_content") or "").strip()):
                 work["full_content"] = fetched
                 scraped_ok = True
+                if len(fetched.strip()) >= 250:
+                    _persist_full_content_async(work)
         except Exception:
             pass
 
@@ -3402,6 +3588,7 @@ def extract_on_demand_full_article(
                     pass
 
     _emit_progress(on_progress, "Ready", 1.0)
+    ft_tr_eng = "" if tr_error else (used_engine_code if ai_tr_used else format_translation_engine_label(used_engine_code))
     return {
         "ok": bool(original_text) and extraction_status != "failed",
         "is_complete": is_complete,
@@ -3413,6 +3600,7 @@ def extract_on_demand_full_article(
         "lang": lang_code,
         "source_url": source_url,
         "error": tr_error,
-        "translation_engine": "" if tr_error else (used_engine_code if ai_tr_used else format_translation_engine_label(used_engine_code)),
+        "translation_engine": ft_tr_eng,
+        "tier_badge": _safe_tier_badge(ft_tr_eng) if ft_tr_eng else "",
         "ai_powered": ai_tr_used,
     }

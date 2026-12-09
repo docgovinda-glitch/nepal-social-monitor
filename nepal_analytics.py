@@ -322,6 +322,17 @@ def format_metrics_summary_for_prompt(snap: Dict[str, Any], filtered_items: Sequ
     )
 
 
+def _honest_report_engine_label(engine_label: str) -> str:
+    raw = str(engine_label or "").strip()
+    if not raw:
+        return "Tier 3 · Deterministic Analytical Engine"
+    try:
+        from nepal_ai import format_honest_tier_badge
+        return format_honest_tier_badge(raw)
+    except Exception:
+        return raw
+
+
 def export_report_docx(
     report_title: str,
     report_markdown: str,
@@ -339,9 +350,10 @@ def export_report_docx(
     for run in title_h.runs:
         run.font.color.rgb = RGBColor(15, 23, 42)
 
+    eff_engine = _honest_report_engine_label(engine_label)
     meta_p = doc.add_paragraph()
     meta_run = meta_p.add_run(
-        f"Timeframe: {timeframe_label}   |   Engine: {engine_label}   |   Evidence Sample: {len(items)} items"
+        f"Timeframe: {timeframe_label}   |   Engine: {eff_engine}   |   Evidence Sample: {len(items)} items"
     )
     meta_run.font.size = Pt(9.5)
     meta_run.font.color.rgb = RGBColor(100, 116, 139)
@@ -480,7 +492,7 @@ def export_report_html(
 </head>
 <body>
   <h1>{html.escape(report_title)}</h1>
-  <div class="meta">Window: {html.escape(timeframe_label)} &middot; Engine: {html.escape(engine_label)} &middot; Monitored Evidence: {len(items)} items</div>
+  <div class="meta">Window: {html.escape(timeframe_label)} &middot; Engine: {html.escape(_honest_report_engine_label(engine_label))} &middot; Monitored Evidence: {len(items)} items</div>
   <div class="kpi-grid">
     <div class="kpi"><div class="kpi-lbl">Geopolitical Share</div><div class="kpi-val">{snap.get('geo_count', 0)} ({snap.get('geo_share_pct', 0)}%)</div></div>
     <div class="kpi"><div class="kpi-lbl">India / China Tracks</div><div class="kpi-val">IN {snap.get('india_count', 0)} &middot; CN {snap.get('china_count', 0)}</div></div>
@@ -522,5 +534,5 @@ def export_report_txt(
     """Formats a clean plain-text / WhatsApp-ready briefing."""
     clean = re.sub(r"^#{1,4}\s*(.+)$", r"*\1*", report_markdown or "", flags=re.MULTILINE)
     clean = re.sub(r"\*\*(.+?)\*\*", r"*\1*", clean)
-    header = f"*{report_title.upper()}*\nWindow: {timeframe_label} | {engine_label}\n" + ("─" * 36) + "\n\n"
+    header = f"*{report_title.upper()}*\nWindow: {timeframe_label} | {_honest_report_engine_label(engine_label)}\n" + ("─" * 36) + "\n\n"
     return header + clean.strip()

@@ -534,8 +534,334 @@ class TestUserAiGateway(unittest.TestCase):
                 interactive=True,
             )
             self.assertTrue(res["ok"])
-            self.assertEqual(res["engine_label"], "Cloudflare Workers AI (Free)")
+            self.assertTrue(res["engine_label"].startswith("Cloudflare Workers AI"))
+            self.assertEqual(nepal_ai.detect_engine_tier(res["engine_label"]), 2)
             self.assertIn("Cloudflare Workers AI fallback response.", res["text"])
+
+    def test_four_class_sentiment_negative_preserved_by_ai_verifier(self):
+        ai_user = {"id": 11, "username": "analyst11", "role": "admin"}
+        with (
+            patch("auth_store.get_user_ai_config", return_value={"user_id": 11, "ai_enabled": True, "calls_24h": 0}),
+            patch("nepal_ai._call_local_chat_completion") as mock_llm,
+            patch("nepal_ai._save_cached_response"),
+            patch("nepal_ai._log_ai_usage"),
+        ):
+            mock_llm.return_value = {
+                "ok": True,
+                "text": '{"sentiment": "Negative", "is_sarcasm_or_rhetoric": false, "reason": "Harsh partisan criticism without an active security alert."}',
+                "prompt_tokens": 90,
+                "completion_tokens": 22,
+                "latency_ms": 210,
+                "engine_label": "Gemma 3 4B · Local GPU",
+            }
+            out = nepal_ai.verify_social_alert_sentiment(
+                text="Another failed policy announcement that hurts small borrowers.",
+                author_name="Civic Watch",
+                current_sentiment="Alert / Critical",
+                item_id="senti_neg_1",
+                user=ai_user,
+            )
+            self.assertTrue(out["ok"])
+            self.assertEqual(out["sentiment"], "Negative")
+
+    def test_proper_noun_normalization_and_per_chunk_mt_fallback(self):
+        ai_user = {"id": 12, "username": "reader12", "role": "user"}
+        long_paras = [
+            ("रवि लामिछाने र वालेन्द्र शाहबीच सिंहदरबारमा भेटवार्ता भएको छ। " * 18).strip(),
+            ("अर्थ मन्त्रालयले नया आर्थिक प्याकेज सार्वजनिक गरेको छ। " * 18).strip(),
+        ]
+        with (
+            patch("auth_store.get_user_ai_config", return_value={"user_id": 12, "ai_enabled": True, "allow_briefs": True, "calls_24h": 0}),
+            patch("nepal_ai._call_local_chat_completion") as mock_llm,
+            patch("nepal_ai._save_cached_response"),
+            patch("nepal_ai._log_ai_usage"),
+            patch("nepal_summarizer._translate_batch_to_en_with_meta", return_value=(["Finance Ministry unveiled a new economic package."], "google")) as mock_mt,
+        ):
+            mock_llm.side_effect = [
+                {"ok": True, "text": "Walendra Shah meets officials in Singhadarbar", "prompt_tokens": 30, "completion_tokens": 10, "latency_ms": 150, "engine_label": "Gemma 3 4B · Local GPU"},
+                {"ok": True, "text": "Rabi Lamichhane and Walendra Shah held talks in Singhadarbar.", "prompt_tokens": 180, "completion_tokens": 25, "latency_ms": 250, "engine_label": "Gemma 3 4B · Local GPU"},
+                {"ok": False, "error": "timeout"},
+            ]
+            tr = nepal_ai.translate_article_chunked_ai(
+                raw_title="वालेन्द्र शाहको सिंहदरबार भेटवार्ता",
+                paragraphs=long_paras,
+                source_lang="ne",
+                item_id="chunk_fb_1",
+                user=ai_user,
+            )
+            self.assertTrue(tr["ok"])
+            self.assertIn("Balendra Shah", tr["translated_title"])
+            self.assertIn("Singha Durbar", tr["translated_text"])
+            self.assertIn("Finance Ministry unveiled a new economic package.", tr["translated_text"])
+            self.assertIn("MT Fallback", tr["engine_label"])
+            self.assertEqual(mock_mt.call_count, 1)
+
+    def test_tier2_cloudflare_attribution_preserved_in_cache_and_usage_log(self):
+        ai_user = {"id": 13, "username": "editor13", "role": "user"}
+        with (
+            patch("auth_store.get_user_ai_config", return_value={"user_id": 13, "ai_enabled": True, "allow_briefs": True, "calls_24h": 0}),
+            patch("nepal_ai._call_local_chat_completion") as mock_llm,
+            patch("nepal_ai._save_cached_response") as mock_save,
+            patch("nepal_ai._log_ai_usage") as mock_log,
+        ):
+            mock_llm.return_value = {
+                "ok": True,
+                "text": '{"headline_english": "Nepal and India review border trade", "brief": "Officials from Nepal and India reviewed customs infrastructure at Birgunj. Both sides agreed to expand digital clearance."}',
+                "prompt_tokens": 100,
+                "completion_tokens": 32,
+                "latency_ms": 340,
+                "engine_label": "Cloudflare Workers AI (Free)",
+                "tier": "cloudflare_ai",
+            }
+            res = nepal_ai.generate_ai_news_brief(
+                raw_title="नेपाल र भारतबीच व्यापार समीक्षा",
+                source_text="वीरगन्ज भन्सारमा नेपाल र भारतका अधिकारीबीच बैठक सम्पन्न भएको छ।",
+                source_name="Setopati",
+                item_id="cf_attr_1",
+                user=ai_user,
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["engine_label"], "Cloudflare Workers AI (Free)")
+            saved_payload = mock_save.call_args.kwargs["payload"]
+            self.assertEqual(saved_payload["engine_label"], "Cloudflare Workers AI (Free)")
+            self.assertEqual(mock_log.call_args.kwargs["model_name"], "Cloudflare Workers AI (Free)")
+
+    def test_remote_502_trips_cb_immediately_and_qa_streams_cloudflare_fallback(self):
+        import httpx
+        import os
+
+        admin_user = {"id": 0, "username": "admin", "role": "admin"}
+        req = httpx.Request("POST", "https://ai.gkshah.com.np/v1/chat/completions")
+        resp_502 = httpx.Response(502, request=req)
+        http_err = httpx.HTTPStatusError("Bad Gateway", request=req, response=resp_502)
+
+        with (
+            patch.dict(os.environ, {"LOCAL_AI_BASE_URL": "https://ai.gkshah.com.np/v1", "CLOUDFLARE_ACCOUNT_ID": "acct", "CLOUDFLARE_AI_API_TOKEN": "tok"}),
+            patch("nepal_ai.httpx.Client") as mock_client,
+            patch("nepal_ai._call_cf_workers_ai", return_value={"ok": True, "text": "CF Q&A answer.", "prompt_tokens": 20, "completion_tokens": 8, "latency_ms": 110, "engine_label": "Cloudflare Workers AI (Free)"}) as mock_cf,
+            patch("nepal_ai._log_ai_usage"),
+        ):
+            mock_stream_cm = mock_client.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            mock_stream_cm.raise_for_status.side_effect = http_err
+            chunks = list(
+                nepal_ai.stream_ask_the_monitor(
+                    question="What happened?",
+                    context_items=[{"title": "Nepal budget review", "source": "Setopati", "category": "Economy"}],
+                    user=admin_user,
+                )
+            )
+            joined = "".join(chunks)
+            self.assertIn("CF Q&A answer.", joined)
+            self.assertIn("Cloudflare Workers AI", joined)
+            self.assertTrue(nepal_ai.is_ai_circuit_open())
+            self.assertEqual(mock_cf.call_count, 1)
+
+    def test_bilingual_export_grouping_and_stage2_related_ai_fallback(self):
+        import datetime
+        import app as nepal_app
+        import nepal_summarizer as summ
+
+        now_dt = datetime.datetime(2026, 12, 8, 12, 0, tzinfo=datetime.timezone.utc)
+        export_items = [
+            {
+                "title": "नेपाल र भारतबीच ४० मेगावाट विद्युत् व्यापार सम्झौतामा हस्ताक्षर",
+                "source_label": "eKantipur",
+                "published_dt": now_dt,
+                "link": "https://ekantipur.com/news/power-40mw",
+                "raw_item": {"title": "नेपाल र भारतबीच ४० मेगावाट विद्युत् व्यापार सम्झौतामा हस्ताक्षर", "summary": "४० मेगावाट बिजुली निर्यात सम्झौता।"},
+            },
+            {
+                "title": "Nepal and India sign 40 MW electricity trade agreement",
+                "source_label": "The Kathmandu Post",
+                "published_dt": now_dt - datetime.timedelta(hours=2),
+                "link": "https://kathmandupost.com/money/power-40mw",
+                "raw_item": {"title": "Nepal and India sign 40 MW electricity trade agreement", "summary": "40 MW power export agreement signed."},
+            },
+        ]
+        grouped = nepal_app._group_related_export_items(export_items)
+        self.assertEqual(len(grouped), 2)
+        self.assertFalse(grouped[0]["is_related_child"])
+        self.assertTrue(grouped[1]["is_related_child"])
+        self.assertEqual(grouped[1]["parent_link"], "https://ekantipur.com/news/power-40mw")
+
+        # Stage-2 AI verify fallback returns deterministic matches when AI is unavailable
+        target = {
+            "canonical_id": "rel_t_1",
+            "source": "eKantipur",
+            "title": "नेपाल र भारतबीच ४० मेगावाट विद्युत् व्यापार सम्झौता",
+            "summary": "विद्युत् व्यापार सम्झौता सम्पन्न।",
+            "link": "https://ekantipur.com/1",
+            "language": "Nepali",
+            "published_dt": now_dt,
+        }
+        cands = [
+            {
+                "canonical_id": "rel_c_1",
+                "source": "The Kathmandu Post",
+                "title": "Nepal and India sign 40 MW electricity trade deal",
+                "summary": "40 MW electricity trade agreement signed.",
+                "link": "https://kathmandupost.com/1",
+                "language": "English",
+                "published_dt": now_dt,
+            },
+            {
+                "canonical_id": "rel_c_2",
+                "source": "MyRepublica",
+                "title": "40 MW Nepal-India electricity trade pact signed",
+                "summary": "Electricity trade deal between Nepal and India.",
+                "link": "https://myrepublica.nagariknetwork.com/1",
+                "language": "English",
+                "published_dt": now_dt,
+            },
+        ]
+        with (
+            patch("nepal_ai.check_user_ai_access", return_value={"allowed": True}),
+            patch("nepal_ai.verify_related_articles_with_ai", return_value={"ok": False, "fallback": True}),
+        ):
+            rel = summ.find_comprehensive_related_articles(
+                target,
+                candidates=cands,
+                user={"id": 1, "username": "admin", "role": "admin"},
+                enable_ai_verify=True,
+            )
+            self.assertEqual(len(rel), 2)
+
+    def test_honest_tier_badges_and_qa_out_meta(self):
+        import os
+
+        self.assertEqual(nepal_ai.detect_engine_tier("Gemma 3 4B · Local GPU"), 1)
+        self.assertEqual(nepal_ai.detect_engine_tier("Cloudflare Workers AI (Free)"), 2)
+        self.assertEqual(nepal_ai.detect_engine_tier("IndicTrans2"), 2)
+        self.assertEqual(nepal_ai.detect_engine_tier("LexRank Extractive"), 3)
+
+        self.assertEqual(
+            nepal_ai.format_honest_tier_badge("Gemma 3 4B · Local GPU (Cached)"),
+            "Tier 1 · Gemma 3 4B · Local GPU (Cached)",
+        )
+        self.assertEqual(
+            nepal_ai.format_honest_tier_badge("Gemma 3 4B · Local GPU + MT Fallback"),
+            "Tier 1+2 · Gemma 3 4B · Local GPU + MT Fallback",
+        )
+        self.assertEqual(
+            nepal_ai.format_honest_tier_badge("Cloudflare Workers AI (Free)"),
+            "Tier 2 · Cloudflare Workers AI (Free)",
+        )
+        self.assertEqual(
+            nepal_ai.format_honest_tier_badge("Google Translate + LexRank"),
+            "Tier 2+3 · Google Translate + LexRank",
+        )
+        self.assertEqual(
+            nepal_ai.format_honest_tier_badge("", default_tier3_label="LexRank Extractive"),
+            "Tier 3 · LexRank Extractive",
+        )
+
+        # Native English brief keeps translation_engine="" while reporting Tier 3 LexRank badge
+        en_sample = {
+            "canonical_id": "honest_en_1",
+            "title": "Nepal Rastra Bank reviews liquidity facility",
+            "summary": "Nepal Rastra Bank reviewed overnight liquidity windows for commercial banks on Wednesday.",
+            "full_content": "Nepal Rastra Bank reviewed overnight liquidity windows for commercial banks on Wednesday.",
+            "source": "The Kathmandu Post",
+            "language": "English",
+            "link": "https://kathmandupost.com/money/2026/12/09/nrb-liquidity",
+        }
+        with (
+            patch("nepal_fetcher.extract_article_full_text", return_value=""),
+            patch("nepal_news_store.hydrate_article_full_content"),
+            patch("nepal_summarizer.find_comprehensive_related_articles", return_value=[]),
+        ):
+            en_brief = generate_on_demand_news_brief(en_sample, user=None)
+        self.assertTrue(en_brief["ok"])
+        self.assertEqual(en_brief["translation_engine"], "")
+        self.assertEqual(en_brief["tier_badge"], "Tier 3 · LexRank Extractive")
+
+        # stream_ask_the_monitor populates out_meta with exact Tier 2 when circuit is open
+        qa_meta = {}
+        with (
+            patch.dict(os.environ, {"CLOUDFLARE_ACCOUNT_ID": "acct", "CLOUDFLARE_AI_API_TOKEN": "tok"}),
+            patch("nepal_ai.is_ai_circuit_open", return_value=True),
+            patch("nepal_ai._call_cf_workers_ai", return_value={"ok": True, "text": "CF summary.", "prompt_tokens": 10, "completion_tokens": 5, "latency_ms": 80, "engine_label": "Cloudflare Workers AI (Free)"}),
+            patch("nepal_ai._log_ai_usage"),
+        ):
+            _ = list(
+                nepal_ai.stream_ask_the_monitor(
+                    question="Summarize",
+                    context_items=[{"title": "Budget bill", "source": "Setopati", "category": "Economy"}],
+                    user={"id": 0, "username": "admin", "role": "admin"},
+                    out_meta=qa_meta,
+                )
+            )
+        self.assertTrue(qa_meta.get("ok"))
+        self.assertEqual(qa_meta.get("tier_number"), 2)
+        self.assertEqual(qa_meta.get("tier_badge"), "Tier 2 · Cloudflare Workers AI (Free)")
+
+    def test_gemma4_and_cloudflare_model_attribution_and_think_stripping(self):
+        import nepal_summarizer as summ
+
+        # Ensure Cloudflare containing 'Gemma 4' still maps cleanly to Tier 2, not Tier 1
+        self.assertEqual(nepal_ai.detect_engine_tier("Gemma 4 E2B · Local GPU"), 1)
+        self.assertEqual(nepal_ai.detect_engine_tier("Cloudflare Workers AI (Gemma 4 26B)"), 2)
+        self.assertEqual(nepal_ai.detect_engine_tier("Cloudflare Workers AI (Qwen3 30B)"), 2)
+        self.assertEqual(
+            nepal_ai.format_honest_tier_badge("Gemma 4 E2B · Local GPU"),
+            "Tier 1 · Gemma 4 E2B · Local GPU",
+        )
+        self.assertEqual(
+            nepal_ai.format_honest_tier_badge("Cloudflare Workers AI (Gemma 4 26B)"),
+            "Tier 2 · Cloudflare Workers AI (Gemma 4 26B)",
+        )
+
+        # Verify hidden thinking blocks are stripped
+        self.assertEqual(
+            nepal_ai._strip_thinking_blocks("<think>internal notes</think>\nFinal Answer"),
+            "Final Answer",
+        )
+        self.assertEqual(
+            nepal_ai._strip_thinking_blocks("<|think|>step 1\nstep 2<|/think|>{\"ok\": true}"),
+            "{\"ok\": true}",
+        )
+
+        # Single-chunk translate folds headline + body into ONE GPU call instead of two
+        ai_user = {"id": 15, "username": "reader15", "role": "admin"}
+        with (
+            patch("auth_store.get_user_ai_config", return_value={"user_id": 15, "ai_enabled": True, "allow_briefs": True, "calls_24h": 0}),
+            patch("nepal_ai._call_local_chat_completion") as mock_llm,
+            patch("nepal_ai._save_cached_response"),
+            patch("nepal_ai._log_ai_usage"),
+        ):
+            mock_llm.return_value = {
+                "ok": True,
+                "text": '{"headline": "Nepal reviews hydro tariff", "body": "Officials reviewed cross-border electricity tariffs on Tuesday."}',
+                "prompt_tokens": 110,
+                "completion_tokens": 28,
+                "latency_ms": 180,
+                "engine_label": "Gemma 4 E2B · Local GPU",
+            }
+            tr_one = nepal_ai.translate_article_chunked_ai(
+                raw_title="नेपालले जलविद्युत् महसुल समीक्षा गर्यो",
+                paragraphs=["अधिकारीहरूले मंगलबार अन्तरदेशीय विद्युत् महसुल समीक्षा गरेका छन्।"],
+                source_lang="ne",
+                item_id="single_chunk_1",
+                user=ai_user,
+            )
+            self.assertTrue(tr_one["ok"])
+            self.assertEqual(mock_llm.call_count, 1)
+            self.assertIn("hydro tariff", tr_one["translated_title"].lower())
+
+        # Cached bilingual feature extraction returns isolated mutable sets identically on repeat calls
+        tf1, af1, bg1, nm1 = summ._extract_unified_bilingual_features(
+            "नेपाल-भारत व्यापार सम्झौता",
+            "काठमाडौंमा ४० मेगावाट सम्झौता सम्पन्न।",
+            "Nepal-India trade agreement",
+        )
+        tf2, af2, bg2, nm2 = summ._extract_unified_bilingual_features(
+            "नेपाल-भारत व्यापार सम्झौता",
+            "काठमाडौंमा ४० मेगावाट सम्झौता सम्पन्न।",
+            "Nepal-India trade agreement",
+        )
+        self.assertEqual((tf1, af1, bg1, nm1), (tf2, af2, bg2, nm2))
+        tf1.add("__mutated__")
+        self.assertNotIn("__mutated__", tf2)
 
 
 if __name__ == "__main__":

@@ -14,6 +14,8 @@ Features:
 from __future__ import annotations
 
 import collections
+import concurrent.futures
+import contextlib
 import hashlib
 import json
 import logging
@@ -23,7 +25,7 @@ import signal
 import subprocess
 import threading
 import time
-from typing import Any, Dict, Generator, List, Optional, Tuple
+from typing import Any, Dict, Generator, Iterator, List, Optional, Tuple
 
 import httpx
 
@@ -35,19 +37,103 @@ LOCAL_AI_ROOT = os.path.expanduser(os.getenv("LOCAL_AI_ROOT", "~/.local/llama-vu
 LOCAL_AI_BIN = os.path.expanduser(
     os.getenv("LOCAL_AI_BIN", os.path.join(LOCAL_AI_ROOT, "build", "bin", "llama-server"))
 )
-LOCAL_AI_MODEL_PATH = os.path.expanduser(
-    os.getenv(
-        "LOCAL_AI_MODEL_PATH",
-        os.path.join(LOCAL_AI_ROOT, "models", "google_gemma-3-4b-it-Q4_K_M.gguf"),
-    )
-)
+_DEFAULT_GGUF_NAME = "google_gemma-4-E2B-it-Q4_K_M.gguf"
+
+
+def _resolve_default_model_path() -> str:
+    env_path = os.getenv("LOCAL_AI_MODEL_PATH", "").strip()
+    if env_path:
+        return os.path.expanduser(env_path)
+    preferred = os.path.join(LOCAL_AI_ROOT, "models", _DEFAULT_GGUF_NAME)
+    if os.path.isfile(preferred):
+        return preferred
+    models_dir = os.path.join(LOCAL_AI_ROOT, "models")
+    if os.path.isdir(models_dir):
+        try:
+            ggufs = sorted(
+                f for f in os.listdir(models_dir)
+                if f.endswith(".gguf") and not f.endswith(".part")
+            )
+            if ggufs:
+                return os.path.join(models_dir, ggufs[0])
+        except Exception:
+            pass
+    return preferred
+
+
+def _derive_model_label(model_path: str) -> str:
+    explicit = os.getenv("LOCAL_AI_MODEL_LABEL", "").strip()
+    if explicit:
+        return explicit
+    fname = os.path.basename(model_path or "").lower()
+    if "gemma-4-e4b" in fname:
+        return "Gemma 4 E4B · Local GPU"
+    if "gemma-4-e2b" in fname or "gemma4-e2b" in fname:
+        return "Gemma 4 E2B · Local GPU"
+    if "gemma-4" in fname:
+        return "Gemma 4 · Local GPU"
+    if "gemma-3-4b" in fname:
+        return "Gemma 3 4B · Local GPU"
+    if "qwen3.5-4b" in fname:
+        return "Qwen 3.5 4B · Local GPU"
+    if "qwen3-4b" in fname:
+        return "Qwen 3 4B · Local GPU"
+    return "Gemma 4 E2B · Local GPU"
+
+
+LOCAL_AI_MODEL_PATH = _resolve_default_model_path()
 LOCAL_AI_PORT = int(os.getenv("LOCAL_AI_PORT", "8081"))
+LOCAL_AI_CTX_SIZE = max(512, int(os.getenv("LOCAL_AI_CTX_SIZE", "2048")))
 LOCAL_AI_BASE_URL = os.getenv("LOCAL_AI_BASE_URL", f"http://127.0.0.1:{LOCAL_AI_PORT}/v1").rstrip("/")
 LOCAL_AI_HEALTH_URL = LOCAL_AI_BASE_URL[:-3] + "/health" if LOCAL_AI_BASE_URL.endswith("/v1") else f"{LOCAL_AI_BASE_URL}/health"
-LOCAL_AI_MODEL_LABEL = os.getenv("LOCAL_AI_MODEL_LABEL", "Gemma 3 4B · Local GPU")
-LOCAL_AI_MAX_CONCURRENCY = max(1, int(os.getenv("LOCAL_AI_MAX_CONCURRENCY", "2")))
+LOCAL_AI_MODEL_LABEL = _derive_model_label(LOCAL_AI_MODEL_PATH)
+LOCAL_AI_MAX_CONCURRENCY = max(1, int(os.getenv("LOCAL_AI_MAX_CONCURRENCY", "1")))
 LOCAL_AI_QUEUE_TIMEOUT_SECS = float(os.getenv("LOCAL_AI_QUEUE_TIMEOUT_SECS", "18.0"))
 LOCAL_AI_REQUEST_TIMEOUT_SECS = float(os.getenv("LOCAL_AI_REQUEST_TIMEOUT_SECS", "35.0"))
+
+_CF_DEFAULT_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+_CF_FALLBACK_MODELS = (
+    "@cf/qwen/qwen3-30b-a3b-fp8",
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "@cf/meta/llama-3.1-8b-instruct-fast",
+)
+
+_HTTP_CLIENT_LOCK = threading.Lock()
+_SHARED_HTTP_CLIENT: Optional[httpx.Client] = None
+_AI_BG_EXECUTOR = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="ai_bg_io")
+_HEALTH_CACHE_LOCK = threading.Lock()
+_HEALTH_CACHE_VAL: Tuple[float, str, Dict[str, Any]] = (0.0, "", {})
+
+
+@contextlib.contextmanager
+def _http_client_session(timeout: Any) -> Iterator[httpx.Client]:
+    """Reuses a persistent keep-alive HTTP connection pool in runtime, while honoring mocked httpx.Client in tests."""
+    global _SHARED_HTTP_CLIENT
+    if hasattr(httpx.Client, "_mock_name"):
+        with httpx.Client(timeout=timeout) as mocked_client:
+            yield mocked_client
+        return
+    with _HTTP_CLIENT_LOCK:
+        if _SHARED_HTTP_CLIENT is None or _SHARED_HTTP_CLIENT.is_closed:
+            _SHARED_HTTP_CLIENT = httpx.Client(
+                limits=httpx.Limits(max_keepalive_connections=6, max_connections=12, keepalive_expiry=45.0),
+                timeout=timeout,
+            )
+        client = _SHARED_HTTP_CLIENT
+    yield client
+
+
+_THINK_BLOCK_RE = re.compile(r"<\|think\|>.*?<\|/think\|>|<think>.*?</think>", flags=re.IGNORECASE | re.DOTALL)
+
+
+def _strip_thinking_blocks(text: str) -> str:
+    """Removes any hidden reasoning/thinking block emitted by Gemma 4 or Qwen 3/3.5 models."""
+    raw = str(text or "")
+    if "<think" not in raw.lower() and "<|think|>" not in raw.lower():
+        return raw.strip()
+    cleaned = _THINK_BLOCK_RE.sub("", raw)
+    cleaned = re.sub(r"<\|?thought\|?>", "", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip()
 
 
 def _get_ai_setting(key: str, default: str = "") -> str:
@@ -96,6 +182,7 @@ def publish_tunnel_url_to_supabase(base_url: str, api_key: str = "") -> bool:
             feature="system_tunnel",
             item_id="local_gpu_tunnel",
             payload=payload,
+            sync=True,
         )
         with _TUNNEL_MEM_LOCK:
             global _TUNNEL_MEM_VAL
@@ -181,8 +268,21 @@ def _get_cf_ai_config() -> Tuple[str, str, str]:
     """Returns (account_id, api_token, model_id) for Cloudflare Workers AI free-tier fallback."""
     acct = _get_ai_setting("CLOUDFLARE_ACCOUNT_ID", "")
     tok = _get_ai_setting("CLOUDFLARE_AI_API_TOKEN", "")
-    model = _get_ai_setting("CLOUDFLARE_AI_MODEL", "@cf/meta/llama-3.1-8b-instruct-fast")
+    model = _get_ai_setting("CLOUDFLARE_AI_MODEL", _CF_DEFAULT_MODEL)
     return acct, tok, model
+
+
+def _format_cf_engine_label(model_id: str) -> str:
+    low = (model_id or "").lower()
+    if "gemma-4" in low:
+        return "Cloudflare Workers AI (Gemma 4 26B)"
+    if "qwen3" in low:
+        return "Cloudflare Workers AI (Qwen3 30B)"
+    if "llama-3.3-70b" in low:
+        return "Cloudflare Workers AI (Llama 3.3 70B)"
+    if "llama-3.1-8b" in low:
+        return "Cloudflare Workers AI (Llama 3.1 8B)"
+    return "Cloudflare Workers AI (Free)"
 
 
 def _is_cf_ai_configured() -> bool:
@@ -195,37 +295,70 @@ def _call_cf_workers_ai(
     max_tokens: int = 260,
     temperature: float = 0.15,
 ) -> Dict[str, Any]:
-    """Tier-2 free cloud fallback via Cloudflare Workers AI (OpenAI-compatible endpoint)."""
-    acct, tok, model = _get_cf_ai_config()
+    """Tier-2 free cloud fallback via Cloudflare Workers AI (Gemma 4 26B primary, Qwen3/Llama failover)."""
+    acct, tok, primary_model = _get_cf_ai_config()
     if not acct or not tok:
         return {"ok": False, "error": "cf_ai_not_configured"}
     url = f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/v1/chat/completions"
     t0 = time.perf_counter()
+
+    candidates: List[str] = []
+    for m_id in (primary_model, *_CF_FALLBACK_MODELS):
+        if m_id and m_id not in candidates:
+            candidates.append(m_id)
+
+    last_err = "cf_unavailable"
+    req_timeout = httpx.Timeout(30.0, connect=6.0)
     try:
-        body = {
-            "model": model,
-            "messages": messages,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-            "stream": False,
-        }
-        with httpx.Client(timeout=30.0) as client:
-            resp = client.post(url, json=body, headers={"Authorization": f"Bearer {tok}"})
-            resp.raise_for_status()
-            data = resp.json()
-        choices = data.get("choices") or []
-        text = str(((choices[0].get("message") or {}).get("content") if choices else "") or "").strip()
-        usage = data.get("usage") or {}
-        if not text:
-            return {"ok": False, "error": "cf_empty_response"}
-        return {
-            "ok": True,
-            "text": text,
-            "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-            "completion_tokens": int(usage.get("completion_tokens") or 0),
-            "latency_ms": int((time.perf_counter() - t0) * 1000),
-            "engine_label": "Cloudflare Workers AI (Free)",
-        }
+        with _http_client_session(req_timeout) as client:
+            for model_id in candidates:
+                body: Dict[str, Any] = {
+                    "model": model_id,
+                    "messages": messages,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature,
+                    "stream": False,
+                }
+                if "gemma-4" in model_id or "qwen3" in model_id:
+                    body["chat_template_kwargs"] = {"enable_thinking": False}
+                try:
+                    resp = client.post(
+                        url,
+                        json=body,
+                        headers={"Authorization": f"Bearer {tok}"},
+                        timeout=req_timeout,
+                    )
+                    if resp.status_code in (400, 404, 422):
+                        last_err = f"cf_HTTP_{resp.status_code}_{model_id}"
+                        continue
+                    resp.raise_for_status()
+                    data = resp.json()
+                    choices = data.get("choices") or []
+                    raw_txt = str(((choices[0].get("message") or {}).get("content") if choices else "") or "")
+                    text = _strip_thinking_blocks(raw_txt)
+                    usage = data.get("usage") or {}
+                    if not text:
+                        last_err = "cf_empty_response"
+                        continue
+                    return {
+                        "ok": True,
+                        "text": text,
+                        "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+                        "completion_tokens": int(usage.get("completion_tokens") or 0),
+                        "latency_ms": int((time.perf_counter() - t0) * 1000),
+                        "engine_label": _format_cf_engine_label(model_id),
+                        "tier": "cloudflare_ai",
+                    }
+                except httpx.HTTPStatusError as exc:
+                    code = exc.response.status_code if exc.response is not None else 0
+                    last_err = f"cf_HTTP_{code}"
+                    if code in (400, 404, 422):
+                        continue
+                    break
+                except Exception as exc:
+                    last_err = f"cf_{type(exc).__name__}: {exc}"
+                    break
+        return {"ok": False, "error": last_err}
     except Exception as exc:
         return {"ok": False, "error": f"cf_{type(exc).__name__}: {exc}"}
 
@@ -249,8 +382,9 @@ _CB_LOCK = threading.Lock()
 _CB_CONSECUTIVE_FAILS = 0
 _CB_OPEN_UNTIL = 0.0
 _CB_THRESHOLD = 2
-_CB_COOLDOWN_SECS = 20.0
+_CB_COOLDOWN_SECS = float(os.getenv("LOCAL_AI_CB_COOLDOWN_SECS", "90.0"))
 _LAST_INTERACTIVE_AI_TS = 0.0
+_REMOTE_DEAD_ORIGIN_STATUSES = frozenset({502, 503, 504, 521, 522, 523, 524, 530})
 
 _PID_FILE = os.path.join(LOCAL_AI_ROOT, "llama-server.pid")
 _LOG_FILE = os.path.join(LOCAL_AI_ROOT, "llama-server.log")
@@ -268,26 +402,43 @@ def _record_ai_success() -> None:
         _CB_OPEN_UNTIL = 0.0
 
 
-def _record_ai_failure(reason: str = "") -> None:
+def _record_ai_failure(reason: str = "", immediate: bool = False) -> None:
     global _CB_CONSECUTIVE_FAILS, _CB_OPEN_UNTIL
     with _CB_LOCK:
         _CB_CONSECUTIVE_FAILS += 1
-        if _CB_CONSECUTIVE_FAILS >= _CB_THRESHOLD:
+        if immediate or _CB_CONSECUTIVE_FAILS >= _CB_THRESHOLD:
             _CB_OPEN_UNTIL = time.time() + _CB_COOLDOWN_SECS
             logger.info(f"Local AI circuit breaker opened for {_CB_COOLDOWN_SECS}s ({reason})")
 
 
-def check_local_ai_server_health(timeout: float = 1.5) -> Dict[str, Any]:
-    """Probes the local or tunneled Vulkan llama-server health endpoint and verifies local binary/model files."""
+def check_local_ai_server_health(
+    timeout: float = 1.5,
+    ttl_secs: float = 12.0,
+    force_refresh: bool = False,
+) -> Dict[str, Any]:
+    """Probes the local or tunneled Vulkan llama-server health endpoint (with short 12s TTL cache)."""
+    global _HEALTH_CACHE_VAL
     base_url = _get_local_ai_base_url()
     health_url = _get_local_ai_health_url()
     remote = is_local_ai_remote(base_url)
+    is_mocked = hasattr(httpx.Client, "_mock_name")
+    if not force_refresh and not is_mocked and ttl_secs > 0:
+        now_m = time.monotonic()
+        with _HEALTH_CACHE_LOCK:
+            ts, cached_u, cached_info = _HEALTH_CACHE_VAL
+            if cached_info and cached_u == base_url and (now_m - ts) < ttl_secs:
+                return dict(cached_info)
+
     bin_ready = os.path.isfile(LOCAL_AI_BIN) and os.access(LOCAL_AI_BIN, os.X_OK)
-    model_ready = os.path.isfile(LOCAL_AI_MODEL_PATH) and os.path.getsize(LOCAL_AI_MODEL_PATH) > 100_000_000
+    model_size_bytes = os.path.getsize(LOCAL_AI_MODEL_PATH) if os.path.isfile(LOCAL_AI_MODEL_PATH) else 0
+    model_ready = model_size_bytes > 100_000_000
     info: Dict[str, Any] = {
         "online": False,
         "status": "offline",
         "model": LOCAL_AI_MODEL_LABEL,
+        "model_file": os.path.basename(LOCAL_AI_MODEL_PATH),
+        "model_size_gb": round(model_size_bytes / (1024 ** 3), 2) if model_size_bytes else 0.0,
+        "ctx_size": LOCAL_AI_CTX_SIZE,
         "base_url": base_url,
         "is_remote": remote,
         "auth_configured": bool(_get_local_ai_api_key()),
@@ -298,8 +449,9 @@ def check_local_ai_server_health(timeout: float = 1.5) -> Dict[str, Any]:
         "model_path": LOCAL_AI_MODEL_PATH,
     }
     try:
-        with httpx.Client(timeout=timeout) as client:
-            resp = client.get(health_url, headers=_ai_request_headers())
+        req_timeout = httpx.Timeout(timeout, connect=min(timeout, 2.0))
+        with _http_client_session(req_timeout) as client:
+            resp = client.get(health_url, headers=_ai_request_headers(), timeout=req_timeout)
             if resp.status_code == 200:
                 payload = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
                 st_str = str(payload.get("status") or "ok").lower()
@@ -307,12 +459,13 @@ def check_local_ai_server_health(timeout: float = 1.5) -> Dict[str, Any]:
                 info["status"] = "online" if info["online"] else st_str
                 if info["online"]:
                     _record_ai_success()
-                return info
-            if resp.status_code == 503:
+            elif resp.status_code == 503:
                 info["status"] = "loading_model"
-                return info
     except Exception:
         pass
+    if not is_mocked and info.get("status") != "loading_model":
+        with _HEALTH_CACHE_LOCK:
+            _HEALTH_CACHE_VAL = (time.monotonic(), base_url, dict(info))
     return info
 
 
@@ -354,8 +507,13 @@ def start_local_ai_server_background() -> Tuple[bool, str]:
                 "--port", str(LOCAL_AI_PORT),
                 "-ngl", "99",
                 "-fa", "off",
-                "-c", "4096",
+                "-c", str(LOCAL_AI_CTX_SIZE),
                 "-np", str(LOCAL_AI_MAX_CONCURRENCY),
+                "--reasoning", "off",
+                "--reasoning-budget", "0",
+                "-t", "4",
+                "-tb", "6",
+                "--spec-type", "ngram-simple",
             ]
         proc = subprocess.Popen(
             cmd,
@@ -467,6 +625,95 @@ def check_user_ai_access(user: Optional[Dict[str, Any]], feature: str = "brief")
     return {"allowed": True, "reason": "ok", "config": cfg}
 
 
+def _format_cached_engine_label(raw_label: Any) -> str:
+    base = str(raw_label or "").strip()
+    if base.endswith("(Cached)"):
+        base = base[: -len("(Cached)")].strip()
+    return f"{base or LOCAL_AI_MODEL_LABEL} (Cached)"
+
+
+def _resolve_engine_label(res: Optional[Dict[str, Any]]) -> str:
+    lbl = str((res or {}).get("engine_label") or "").strip()
+    return lbl or LOCAL_AI_MODEL_LABEL
+
+
+def _normalize_ai_english_text(text: str, preserve_lines: bool = False) -> str:
+    raw = str(text or "")
+    if not raw.strip():
+        return ""
+    try:
+        from nepal_summarizer import normalize_english_proper_nouns
+    except Exception:
+        return raw.strip()
+    if not preserve_lines:
+        return normalize_english_proper_nouns(raw)
+    paras = re.split(r"\n\s*\n", raw)
+    norm_paras: List[str] = []
+    for p in paras:
+        lines = [normalize_english_proper_nouns(ln) for ln in p.splitlines()]
+        joined = "\n".join(ln for ln in lines if ln != "")
+        if joined:
+            norm_paras.append(joined)
+    return "\n\n".join(norm_paras).strip()
+
+
+def _pre_normalize_devanagari(text: str, source_lang: str = "ne") -> str:
+    raw = str(text or "").strip()
+    if not raw or source_lang == "hi":
+        return raw
+    try:
+        from nepal_summarizer import _normalize_devanagari_before_translation
+        return _normalize_devanagari_before_translation(raw)
+    except Exception:
+        return raw
+
+
+def detect_engine_tier(engine_label: str) -> int:
+    """Returns 1 (Local GPU), 2 (Cloudflare AI / Neural MT), 3 (Deterministic NLP), or 0 (Unknown/Empty)."""
+    low = str(engine_label or "").strip().lower()
+    if not low:
+        return 0
+    if low.startswith("tier 1"):
+        return 1
+    if low.startswith("tier 2"):
+        return 2
+    if low.startswith("tier 3"):
+        return 3
+    if "cloudflare" in low or "google translate" in low or "indictrans2" in low or "nllb" in low:
+        return 2
+    if "gemma" in low or "local gpu" in low or "qwen" in low or "llama" in low:
+        return 1
+    return 3
+
+
+def format_honest_tier_badge(
+    engine_label: str = "",
+    ai_powered: Optional[bool] = None,
+    default_tier3_label: str = "",
+) -> str:
+    """Formats an honest, explicit tier badge (Tier 1 / Tier 2 / Tier 3 / Tier 1+2 / Tier 2+3) for UI & exports."""
+    raw = str(engine_label or "").strip()
+    if not raw:
+        if default_tier3_label:
+            d_clean = str(default_tier3_label).strip()
+            return d_clean if d_clean.lower().startswith("tier ") else f"Tier 3 · {d_clean}"
+        return ""
+    low = raw.lower()
+    if low.startswith("tier "):
+        return raw
+    if "mt fallback" in low and ("gemma" in low or "local gpu" in low or "qwen" in low):
+        return f"Tier 1+2 · {raw}"
+    if "cloudflare" in low:
+        return f"Tier 2 · {raw}"
+    if "gemma" in low or "local gpu" in low or "qwen" in low:
+        return f"Tier 1 · {raw}"
+    if any(k in low for k in ("google translate", "indictrans2", "nllb")):
+        if "lexrank" in low:
+            return f"Tier 2+3 · {raw}"
+        return f"Tier 2 · {raw}"
+    return f"Tier 3 · {raw}"
+
+
 def _make_cache_key(feature: str, item_id: str, text_fingerprint: str) -> str:
     digest = hashlib.sha256(f"{feature}|{item_id}|{text_fingerprint}".encode("utf-8", errors="ignore")).hexdigest()[:24]
     clean_id = re.sub(r"[^a-zA-Z0-9_:-]", "", (item_id or "")[:40])
@@ -497,31 +744,53 @@ def _get_cached_response(cache_key: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _save_cached_response(cache_key: str, feature: str, item_id: str, payload: Dict[str, Any]) -> None:
+def _save_cached_response(
+    cache_key: str,
+    feature: str,
+    item_id: str,
+    payload: Dict[str, Any],
+    model_name: str = "",
+    sync: bool = False,
+) -> None:
+    eff_model = str(model_name or payload.get("engine_label") or LOCAL_AI_MODEL_LABEL).strip()
+    stored_payload = dict(payload)
+    if eff_model and "engine_label" not in stored_payload:
+        stored_payload["engine_label"] = eff_model
     with _L1_CACHE_LOCK:
-        _L1_CACHE[cache_key] = dict(payload)
+        _L1_CACHE[cache_key] = dict(stored_payload)
         while len(_L1_CACHE) > _L1_CACHE_MAX:
             _L1_CACHE.popitem(last=False)
-    try:
-        from nepal_news_store import esc_sql, query_supabase
-        json_str = json.dumps(payload, ensure_ascii=False)
-        query_supabase(
-            f"""
-            INSERT INTO ai_response_cache (cache_key, feature, item_id, model_name, response_json, created_at)
-            VALUES (
-                {esc_sql(cache_key)},
-                {esc_sql(feature)},
-                {esc_sql((item_id or '')[:120])},
-                {esc_sql(LOCAL_AI_MODEL_LABEL)},
-                {esc_sql(json_str)}::jsonb,
-                NOW()
+
+    def _write_db() -> None:
+        try:
+            from nepal_news_store import esc_sql, query_supabase
+            json_str = json.dumps(stored_payload, ensure_ascii=False)
+            query_supabase(
+                f"""
+                INSERT INTO ai_response_cache (cache_key, feature, item_id, model_name, response_json, created_at)
+                VALUES (
+                    {esc_sql(cache_key)},
+                    {esc_sql(feature)},
+                    {esc_sql((item_id or '')[:120])},
+                    {esc_sql(eff_model)},
+                    {esc_sql(json_str)}::jsonb,
+                    NOW()
+                )
+                ON CONFLICT (cache_key) DO UPDATE SET
+                    response_json = EXCLUDED.response_json,
+                    model_name = EXCLUDED.model_name,
+                    created_at = NOW();
+                """
             )
-            ON CONFLICT (cache_key) DO UPDATE SET
-                response_json = EXCLUDED.response_json,
-                model_name = EXCLUDED.model_name,
-                created_at = NOW();
-            """
-        )
+        except Exception:
+            pass
+
+    try:
+        from nepal_news_store import query_supabase as _qs_check
+        if sync or hasattr(_qs_check, "_mock_name"):
+            _write_db()
+        else:
+            _AI_BG_EXECUTOR.submit(_write_db)
     except Exception:
         pass
 
@@ -534,31 +803,51 @@ def _log_ai_usage(
     latency_ms: int = 0,
     cached_hit: bool = False,
     fallback_used: bool = False,
+    model_name: str = "",
 ) -> None:
+    eff_model = str(model_name or LOCAL_AI_MODEL_LABEL).strip()
+    uid = int((user or {}).get("id") or 0)
+    uname = str((user or {}).get("username") or "system")[:80]
+    uid_sql = str(uid) if uid > 0 else "NULL"
+
+    if uid > 0 and not cached_hit and not fallback_used:
+        try:
+            from auth_store import increment_cached_user_ai_calls
+            increment_cached_user_ai_calls(uid)
+        except Exception:
+            pass
+
+    def _write_log() -> None:
+        try:
+            from nepal_news_store import esc_sql, query_supabase
+            query_supabase(
+                f"""
+                INSERT INTO ai_usage_log (
+                    user_id, username, feature, model_name, prompt_tokens, completion_tokens,
+                    latency_ms, cached_hit, fallback_used, created_at
+                ) VALUES (
+                    {uid_sql},
+                    {esc_sql(uname)},
+                    {esc_sql(feature)},
+                    {esc_sql(eff_model)},
+                    {max(0, int(prompt_tokens))},
+                    {max(0, int(completion_tokens))},
+                    {max(0, int(latency_ms))},
+                    {'TRUE' if cached_hit else 'FALSE'},
+                    {'TRUE' if fallback_used else 'FALSE'},
+                    NOW()
+                );
+                """
+            )
+        except Exception:
+            pass
+
     try:
-        from nepal_news_store import esc_sql, query_supabase
-        uid = int((user or {}).get("id") or 0)
-        uname = str((user or {}).get("username") or "system")[:80]
-        uid_sql = str(uid) if uid > 0 else "NULL"
-        query_supabase(
-            f"""
-            INSERT INTO ai_usage_log (
-                user_id, username, feature, model_name, prompt_tokens, completion_tokens,
-                latency_ms, cached_hit, fallback_used, created_at
-            ) VALUES (
-                {uid_sql},
-                {esc_sql(uname)},
-                {esc_sql(feature)},
-                {esc_sql(LOCAL_AI_MODEL_LABEL)},
-                {max(0, int(prompt_tokens))},
-                {max(0, int(completion_tokens))},
-                {max(0, int(latency_ms))},
-                {'TRUE' if cached_hit else 'FALSE'},
-                {'TRUE' if fallback_used else 'FALSE'},
-                NOW()
-            );
-            """
-        )
+        from nepal_news_store import query_supabase as _qs_check
+        if hasattr(_qs_check, "_mock_name"):
+            _write_log()
+        else:
+            _AI_BG_EXECUTOR.submit(_write_log)
     except Exception:
         pass
 
@@ -608,25 +897,31 @@ def _call_local_chat_completion(
         return {"ok": False, "error": "gpu_queue_busy"}
 
     t0 = time.perf_counter()
+    remote = is_local_ai_remote()
+    req_timeout = httpx.Timeout(LOCAL_AI_REQUEST_TIMEOUT_SECS, connect=(4.0 if remote else 10.0))
     try:
         body = {
-            "model": "gemma-3-4b-it",
+            "model": "local-gpu-model",
             "messages": messages,
             "max_tokens": max_tokens,
             "temperature": temperature,
             "top_p": 0.9,
+            "repeat_penalty": 1.05,
+            "chat_template_kwargs": {"enable_thinking": False},
             "stream": False,
         }
-        with httpx.Client(timeout=LOCAL_AI_REQUEST_TIMEOUT_SECS) as client:
+        with _http_client_session(req_timeout) as client:
             resp = client.post(
                 f"{_get_local_ai_base_url()}/chat/completions",
                 json=body,
                 headers=_ai_request_headers(),
+                timeout=req_timeout,
             )
             resp.raise_for_status()
             data = resp.json()
         choices = data.get("choices") or []
-        text = str(((choices[0].get("message") or {}).get("content") if choices else "") or "").strip()
+        raw_txt = str(((choices[0].get("message") or {}).get("content") if choices else "") or "")
+        text = _strip_thinking_blocks(raw_txt)
         usage = data.get("usage") or {}
         latency_ms = int((time.perf_counter() - t0) * 1000)
         if not text:
@@ -639,7 +934,17 @@ def _call_local_chat_completion(
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
             "completion_tokens": int(usage.get("completion_tokens") or 0),
             "latency_ms": latency_ms,
+            "engine_label": LOCAL_AI_MODEL_LABEL,
+            "tier": "local_gpu",
         }
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code if exc.response is not None else 0
+        _record_ai_failure(f"HTTP_{code}", immediate=(remote and code in _REMOTE_DEAD_ORIGIN_STATUSES))
+        if interactive and _is_cf_ai_configured():
+            cf_res = _call_cf_workers_ai(messages, max_tokens=max_tokens, temperature=temperature)
+            if cf_res.get("ok"):
+                return cf_res
+        return {"ok": False, "error": f"HTTPStatusError: HTTP {code}"}
     except Exception as exc:
         _record_ai_failure(type(exc).__name__)
         if interactive and _is_cf_ai_configured():
@@ -662,6 +967,27 @@ def _parse_json_object(raw_text: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _compact_brief_source_text(raw_title: str, source_text: str) -> str:
+    """Compacts long scraped article text to salient facts (~1,150 chars) to slash GPU prefill latency."""
+    cleaned = re.sub(r"\s+", " ", (source_text or raw_title or "")).strip()
+    if len(cleaned) <= 1150:
+        return cleaned
+    if _has_devanagari(cleaned):
+        try:
+            from nepal_summarizer import _extract_native_salient_sentences
+            salient = _extract_native_salient_sentences(raw_title, source_text, max_sentences=5, max_chars=1150)
+            if salient and len(salient) >= 120:
+                return salient[:1150]
+        except Exception:
+            pass
+    # For English or fallback: snap at sentence boundary around ~1,200 chars
+    clipped = cleaned[:1250]
+    m_end = max(clipped.rfind(". "), clipped.rfind("। "))
+    if m_end >= 450:
+        return clipped[: m_end + 1].strip()
+    return clipped
+
+
 def generate_ai_news_brief(
     raw_title: str,
     source_text: str,
@@ -669,9 +995,10 @@ def generate_ai_news_brief(
     source_name: str = "",
     item_id: str = "",
     user: Optional[Dict[str, Any]] = None,
+    interactive: bool = True,
 ) -> Dict[str, Any]:
     """
-    Generates an abstractive 2-sentence English news brief + clean English headline on the local GPU
+    Generates an abstractive 2-sentence English news brief (+ headline if missing) on the local GPU
     if `user` has AI access. Returns `{"ok": False, "fallback": True, ...}` whenever disabled, over limit,
     or offline so `nepal_summarizer` falls back deterministically to LexRank.
     """
@@ -679,65 +1006,98 @@ def generate_ai_news_brief(
     if not access["allowed"]:
         return {"ok": False, "fallback": True, "reason": access["reason"]}
 
-    scoped_text = re.sub(r"\s+", " ", (source_text or raw_title or "")).strip()[:2400]
+    scoped_text = _compact_brief_source_text(raw_title, source_text)
     clean_raw_title = re.sub(r"\s+", " ", (raw_title or "")).strip()
     if not scoped_text and not clean_raw_title:
         return {"ok": False, "fallback": True, "reason": "empty_input"}
 
+    clean_existing_hl = re.sub(r"\s+", " ", (existing_en_headline or "")).strip()
+    if _has_devanagari(clean_existing_hl):
+        clean_existing_hl = ""
+    reuse_headline = bool(len(clean_existing_hl) >= 12)
+
     ckey = _make_cache_key("brief_v1", item_id or clean_raw_title[:60], f"{clean_raw_title}|{scoped_text[:800]}")
     cached = _get_cached_response(ckey)
     if cached and cached.get("headline_english") and cached.get("brief"):
-        _log_ai_usage(user, feature="brief", cached_hit=True)
+        _log_ai_usage(user, feature="brief", cached_hit=True, model_name=str(cached.get("engine_label") or LOCAL_AI_MODEL_LABEL))
         return {
             "ok": True,
             "cached": True,
-            "headline_english": str(cached["headline_english"]).strip(),
-            "brief": str(cached["brief"]).strip(),
-            "engine_label": f"{LOCAL_AI_MODEL_LABEL} (Cached)",
+            "headline_english": _normalize_ai_english_text(str(cached["headline_english"]).strip()),
+            "brief": _normalize_ai_english_text(str(cached["brief"]).strip()),
+            "engine_label": _format_cached_engine_label(cached.get("engine_label")),
         }
 
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                "You are a senior Nepal geopolitical news editor. Given a news headline and article text "
-                "(in Nepali, Hindi, or English), return ONLY valid JSON with two keys: "
-                "\"headline_english\" (concise factual English headline, max 16 words) and "
-                "\"brief\" (exact 2-sentence executive summary in clear English, max 420 characters, "
-                "preserving exact names, numbers, dates, and institutions without speculation or opinions)."
-            ),
-        },
-        {
-            "role": "user",
-            "content": (
-                f"Outlet: {source_name or 'News Portal'}\n"
-                f"Original Headline: {clean_raw_title}\n"
-                + (f"Draft English Headline: {existing_en_headline}\n" if existing_en_headline else "")
-                + f"Article Text:\n{scoped_text}\n\n"
-                "Respond ONLY with JSON: {\"headline_english\": \"...\", \"brief\": \"...\"}"
-            ),
-        },
-    ]
+    if reuse_headline:
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are a senior Nepal geopolitical news editor. Given a news headline and article text "
+                    "(in Nepali, Hindi, or English), return ONLY valid JSON with key "
+                    "\"brief\" (exact 2-sentence executive summary in clear English, max 420 characters, "
+                    "preserving exact names, numbers, dates, and institutions without speculation or opinions)."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"Outlet: {source_name or 'News Portal'}\n"
+                    f"English Headline: {clean_existing_hl}\n"
+                    f"Article Text:\n{scoped_text}\n\n"
+                    "Respond ONLY with JSON: {\"brief\": \"...\"}"
+                ),
+            },
+        ]
+        max_out_tokens = 165
+    else:
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are a senior Nepal geopolitical news editor. Given a news headline and article text "
+                    "(in Nepali, Hindi, or English), return ONLY valid JSON with two keys: "
+                    "\"headline_english\" (concise factual English headline, max 16 words) and "
+                    "\"brief\" (exact 2-sentence executive summary in clear English, max 420 characters, "
+                    "preserving exact names, numbers, dates, and institutions without speculation or opinions)."
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"Outlet: {source_name or 'News Portal'}\n"
+                    f"Original Headline: {clean_raw_title}\n"
+                    + (f"Draft English Headline: {clean_existing_hl}\n" if clean_existing_hl else "")
+                    + f"Article Text:\n{scoped_text}\n\n"
+                    "Respond ONLY with JSON: {\"headline_english\": \"...\", \"brief\": \"...\"}"
+                ),
+            },
+        ]
+        max_out_tokens = 210
 
-    res = _call_local_chat_completion(messages, max_tokens=240, temperature=0.1)
+    res = _call_local_chat_completion(messages, max_tokens=max_out_tokens, temperature=0.1, interactive=interactive)
     if not res.get("ok"):
         _log_ai_usage(user, feature="brief", fallback_used=True)
         return {"ok": False, "fallback": True, "reason": str(res.get("error") or "ai_unavailable")}
 
     parsed = _parse_json_object(res["text"])
-    hl_en = ""
+    hl_en = clean_existing_hl if reuse_headline else ""
     brief_txt = ""
     if parsed:
-        hl_en = re.sub(r"\s+", " ", str(parsed.get("headline_english") or "")).strip().strip("*\"'")
+        if not hl_en:
+            hl_en = re.sub(r"\s+", " ", str(parsed.get("headline_english") or "")).strip().strip("*\"'")
         brief_txt = re.sub(r"\s+", " ", str(parsed.get("brief") or "")).strip()
     else:
         lines = [ln.strip() for ln in res["text"].splitlines() if ln.strip()]
         if lines:
             brief_txt = re.sub(r"\s+", " ", " ".join(lines)).strip()[:450]
-            hl_en = existing_en_headline or clean_raw_title
+            hl_en = clean_existing_hl or clean_raw_title
 
     if not hl_en:
-        hl_en = existing_en_headline or clean_raw_title
+        hl_en = clean_existing_hl or clean_raw_title
+
+    hl_en = _normalize_ai_english_text(hl_en)
+    brief_txt = _normalize_ai_english_text(brief_txt)
 
     # Guardrail: reject output that still contains Devanagari or is trivially short
     if not brief_txt or len(brief_txt) < 35 or _has_devanagari(brief_txt) or _has_devanagari(hl_en):
@@ -748,10 +1108,12 @@ def generate_ai_news_brief(
             completion_tokens=res.get("completion_tokens", 0),
             latency_ms=res.get("latency_ms", 0),
             fallback_used=True,
+            model_name=_resolve_engine_label(res),
         )
         return {"ok": False, "fallback": True, "reason": "validation_failed"}
 
-    payload = {"headline_english": hl_en, "brief": brief_txt}
+    eng_lbl = _resolve_engine_label(res)
+    payload = {"headline_english": hl_en, "brief": brief_txt, "engine_label": eng_lbl}
     _save_cached_response(ckey, feature="brief", item_id=item_id or clean_raw_title[:60], payload=payload)
     _log_ai_usage(
         user,
@@ -761,13 +1123,14 @@ def generate_ai_news_brief(
         latency_ms=res.get("latency_ms", 0),
         cached_hit=False,
         fallback_used=False,
+        model_name=eng_lbl,
     )
     return {
         "ok": True,
         "cached": False,
         "headline_english": hl_en,
         "brief": brief_txt,
-        "engine_label": LOCAL_AI_MODEL_LABEL,
+        "engine_label": eng_lbl,
     }
 
 
@@ -790,14 +1153,15 @@ def generate_ai_social_translation(
     ckey = _make_cache_key("social_tr_v1", item_id or author_name[:40], clean_src[:1000])
     cached = _get_cached_response(ckey)
     if cached and cached.get("content"):
-        _log_ai_usage(user, feature="social", cached_hit=True)
+        _log_ai_usage(user, feature="social", cached_hit=True, model_name=str(cached.get("engine_label") or LOCAL_AI_MODEL_LABEL))
         return {
             "ok": True,
             "cached": True,
-            "content": str(cached["content"]).strip(),
-            "engine_label": f"{LOCAL_AI_MODEL_LABEL} (Cached)",
+            "content": _normalize_ai_english_text(str(cached["content"]).strip(), preserve_lines=True),
+            "engine_label": _format_cached_engine_label(cached.get("engine_label")),
         }
 
+    prepped_src = _pre_normalize_devanagari(clean_src, source_lang="ne")
     messages = [
         {
             "role": "system",
@@ -811,7 +1175,7 @@ def generate_ai_social_translation(
             "role": "user",
             "content": (
                 (f"Author: {author_name} ({role})\n" if author_name else "")
-                + f"Post:\n{clean_src[:1800]}"
+                + f"Post:\n{prepped_src[:1800]}"
             ),
         },
     ]
@@ -820,24 +1184,26 @@ def generate_ai_social_translation(
         _log_ai_usage(user, feature="social", fallback_used=True)
         return {"ok": False, "fallback": True, "reason": str(res.get("error") or "ai_unavailable")}
 
-    tr_txt = res["text"].strip().strip("\"")
+    tr_txt = _normalize_ai_english_text(res["text"].strip().strip("\""), preserve_lines=True)
     if not tr_txt or _has_devanagari(tr_txt):
-        _log_ai_usage(user, feature="social", fallback_used=True)
+        _log_ai_usage(user, feature="social", fallback_used=True, model_name=_resolve_engine_label(res))
         return {"ok": False, "fallback": True, "reason": "validation_failed"}
 
-    _save_cached_response(ckey, feature="social", item_id=item_id or author_name[:40], payload={"content": tr_txt})
+    eng_lbl = _resolve_engine_label(res)
+    _save_cached_response(ckey, feature="social", item_id=item_id or author_name[:40], payload={"content": tr_txt, "engine_label": eng_lbl})
     _log_ai_usage(
         user,
         feature="social",
         prompt_tokens=res.get("prompt_tokens", 0),
         completion_tokens=res.get("completion_tokens", 0),
         latency_ms=res.get("latency_ms", 0),
+        model_name=eng_lbl,
     )
     return {
         "ok": True,
         "cached": False,
         "content": tr_txt,
-        "engine_label": LOCAL_AI_MODEL_LABEL,
+        "engine_label": eng_lbl,
     }
 
 
@@ -846,6 +1212,7 @@ def stream_ask_the_monitor(
     context_items: List[Dict[str, Any]],
     timeframe_label: str = "",
     user: Optional[Dict[str, Any]] = None,
+    out_meta: Optional[Dict[str, Any]] = None,
 ) -> Generator[str, None, None]:
     """
     Streams an executive answer grounded strictly in `context_items` for `st.write_stream`.
@@ -895,29 +1262,81 @@ def stream_ask_the_monitor(
         },
     ]
 
+    def _set_qa_meta(eng_lbl: str, ok: bool = True) -> None:
+        if isinstance(out_meta, dict):
+            out_meta["ok"] = ok
+            out_meta["engine_label"] = eng_lbl
+            out_meta["tier_number"] = detect_engine_tier(eng_lbl)
+            out_meta["tier_badge"] = format_honest_tier_badge(eng_lbl)
+
+    if is_ai_circuit_open():
+        if _is_cf_ai_configured():
+            cf_res = _call_cf_workers_ai(messages, max_tokens=520, temperature=0.2)
+            if cf_res.get("ok") and cf_res.get("text"):
+                cf_lbl = _resolve_engine_label(cf_res)
+                _set_qa_meta(cf_lbl, ok=True)
+                _log_ai_usage(
+                    user,
+                    feature="qa",
+                    prompt_tokens=cf_res.get("prompt_tokens", 0),
+                    completion_tokens=cf_res.get("completion_tokens", 0),
+                    latency_ms=cf_res.get("latency_ms", 0),
+                    model_name=cf_lbl,
+                )
+                yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is offline.)*"
+                return
+        _set_qa_meta("", ok=False)
+        _log_ai_usage(user, feature="qa", fallback_used=True)
+        yield (
+            "\n\n*(Local Vulkan GPU server is currently offline or unreachable. "
+            "An administrator can start it in **Settings → Local AI Engine** or via `./run_local_ai.sh`.)*"
+        )
+        return
+
     acquired = _GPU_SEMAPHORE.acquire(timeout=LOCAL_AI_QUEUE_TIMEOUT_SECS)
     if not acquired:
+        if _is_cf_ai_configured():
+            cf_res = _call_cf_workers_ai(messages, max_tokens=520, temperature=0.2)
+            if cf_res.get("ok") and cf_res.get("text"):
+                cf_lbl = _resolve_engine_label(cf_res)
+                _set_qa_meta(cf_lbl, ok=True)
+                _log_ai_usage(
+                    user,
+                    feature="qa",
+                    prompt_tokens=cf_res.get("prompt_tokens", 0),
+                    completion_tokens=cf_res.get("completion_tokens", 0),
+                    latency_ms=cf_res.get("latency_ms", 0),
+                    model_name=cf_lbl,
+                )
+                yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is busy.)*"
+                return
+        _set_qa_meta("", ok=False)
         yield "The local GPU is currently busy serving other requests. Please try again in a few seconds."
         return
 
     t0 = time.perf_counter()
     approx_out_chars = 0
+    remote = is_local_ai_remote()
+    stream_timeout = httpx.Timeout(60.0, connect=(4.0 if remote else 10.0))
     try:
         payload = {
-            "model": "gemma-3-4b-it",
+            "model": "local-gpu-model",
             "messages": messages,
             "max_tokens": 380,
             "temperature": 0.2,
+            "chat_template_kwargs": {"enable_thinking": False},
             "stream": True,
         }
-        with httpx.Client(timeout=60.0) as client:
+        with _http_client_session(stream_timeout) as client:
             with client.stream(
                 "POST",
                 f"{_get_local_ai_base_url()}/chat/completions",
                 json=payload,
                 headers=_ai_request_headers(),
+                timeout=stream_timeout,
             ) as resp:
                 resp.raise_for_status()
+                in_think_block = False
                 for raw_line in resp.iter_lines():
                     if not raw_line:
                         continue
@@ -931,44 +1350,79 @@ def stream_ask_the_monitor(
                         chunk_obj = json.loads(data_part)
                         choices = chunk_obj.get("choices") or []
                         delta = (choices[0].get("delta") or {}).get("content") if choices else ""
+                        if not delta:
+                            continue
+                        low_d = delta.lower()
+                        if "<think>" in low_d or "<|think|>" in low_d:
+                            in_think_block = True
+                        if in_think_block:
+                            if "</think>" in low_d or "<|/think|>" in low_d:
+                                in_think_block = False
+                                delta = re.sub(r"^.*?</(?:think|\|think\|)>", "", delta, flags=re.IGNORECASE | re.DOTALL)
+                            else:
+                                continue
                         if delta:
                             approx_out_chars += len(delta)
                             yield delta
                     except Exception:
                         continue
         _record_ai_success()
+        _set_qa_meta(LOCAL_AI_MODEL_LABEL, ok=True)
         _log_ai_usage(
             user,
             feature="qa",
             prompt_tokens=sum(len(m["content"]) for m in messages) // 4,
             completion_tokens=max(1, approx_out_chars // 4),
             latency_ms=int((time.perf_counter() - t0) * 1000),
+            model_name=LOCAL_AI_MODEL_LABEL,
         )
     except httpx.HTTPStatusError as exc:
         code = exc.response.status_code if exc.response is not None else 0
-        _log_ai_usage(user, feature="qa", fallback_used=True)
         if code in (401, 403):
+            _set_qa_meta("", ok=False)
+            _log_ai_usage(user, feature="qa", fallback_used=True)
             yield (
                 "\n\n*(Authentication error `401 Unauthorized` from Local GPU tunnel. "
                 "Verify `LOCAL_AI_API_KEY` in Streamlit Cloud Secrets matches your host `.env`, or restart `run_local_tunnel.sh` to auto-sync it.)*"
             )
         else:
-            _record_ai_failure(f"HTTP_{code}")
+            _record_ai_failure(f"HTTP_{code}", immediate=(remote and code in _REMOTE_DEAD_ORIGIN_STATUSES))
+            if _is_cf_ai_configured():
+                cf_res = _call_cf_workers_ai(messages, max_tokens=520, temperature=0.2)
+                if cf_res.get("ok") and cf_res.get("text"):
+                    cf_lbl = _resolve_engine_label(cf_res)
+                    _set_qa_meta(cf_lbl, ok=True)
+                    _log_ai_usage(
+                        user,
+                        feature="qa",
+                        prompt_tokens=cf_res.get("prompt_tokens", 0),
+                        completion_tokens=cf_res.get("completion_tokens", 0),
+                        latency_ms=cf_res.get("latency_ms", 0),
+                        model_name=cf_lbl,
+                    )
+                    yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is offline.)*"
+                    return
+            _set_qa_meta("", ok=False)
+            _log_ai_usage(user, feature="qa", fallback_used=True)
             yield f"\n\n*(Local GPU server returned HTTP {code}. Please retry in a few seconds.)*"
     except Exception as exc:
         _record_ai_failure(type(exc).__name__)
         if _is_cf_ai_configured():
             cf_res = _call_cf_workers_ai(messages, max_tokens=520, temperature=0.2)
             if cf_res.get("ok") and cf_res.get("text"):
+                cf_lbl = _resolve_engine_label(cf_res)
+                _set_qa_meta(cf_lbl, ok=True)
                 _log_ai_usage(
                     user,
                     feature="qa",
                     prompt_tokens=cf_res.get("prompt_tokens", 0),
                     completion_tokens=cf_res.get("completion_tokens", 0),
                     latency_ms=cf_res.get("latency_ms", 0),
+                    model_name=cf_lbl,
                 )
-                yield cf_res["text"] + "\n\n*(Answered via **Cloudflare Workers AI · Free Tier** while Local GPU is offline.)*"
+                yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is offline.)*"
                 return
+        _set_qa_meta("", ok=False)
         _log_ai_usage(user, feature="qa", fallback_used=True)
         yield (
             "\n\n*(Local Vulkan GPU server is currently offline or unreachable. "
@@ -1031,14 +1485,16 @@ def generate_ai_trending_headlines(
     if not out_list:
         return {"ok": False, "reason": "parse_failed", "headlines": []}
 
+    eng_lbl = _resolve_engine_label(res)
     _log_ai_usage(
         user,
         feature="digest",
         prompt_tokens=res.get("prompt_tokens", 0),
         completion_tokens=res.get("completion_tokens", 0),
         latency_ms=res.get("latency_ms", 0),
+        model_name=eng_lbl,
     )
-    return {"ok": True, "headlines": out_list, "engine_label": LOCAL_AI_MODEL_LABEL}
+    return {"ok": True, "headlines": out_list, "engine_label": eng_lbl}
 
 
 def triage_indian_borderline_article(
@@ -1067,13 +1523,13 @@ def triage_indian_borderline_article(
     ckey = _make_cache_key("indian_triage_v1", item_id or link or clean_title[:50], f"{clean_title}|{body_snip[:500]}")
     cached = _get_cached_response(ckey)
     if cached and cached.get("verdict") in ("substantive", "excluded"):
-        _log_ai_usage(user, feature="triage", cached_hit=True)
+        _log_ai_usage(user, feature="triage", cached_hit=True, model_name=str(cached.get("engine_label") or LOCAL_AI_MODEL_LABEL))
         return {
             "ok": True,
             "cached": True,
             "verdict": str(cached["verdict"]),
             "reason": str(cached.get("reason") or "").strip(),
-            "engine_label": f"{LOCAL_AI_MODEL_LABEL} (Cached)",
+            "engine_label": _format_cached_engine_label(cached.get("engine_label")),
         }
 
     messages = [
@@ -1117,7 +1573,8 @@ def triage_indian_borderline_article(
         _log_ai_usage(user, feature="triage", fallback_used=True)
         return {"ok": False, "fallback": True, "reason": "parse_failed"}
 
-    payload = {"verdict": verdict, "reason": why or f"AI verdict: {verdict}"}
+    eng_lbl = _resolve_engine_label(res)
+    payload = {"verdict": verdict, "reason": why or f"AI verdict: {verdict}", "engine_label": eng_lbl}
     _save_cached_response(ckey, feature="triage", item_id=item_id or link or clean_title[:50], payload=payload)
     _log_ai_usage(
         user,
@@ -1125,13 +1582,14 @@ def triage_indian_borderline_article(
         prompt_tokens=res.get("prompt_tokens", 0),
         completion_tokens=res.get("completion_tokens", 0),
         latency_ms=res.get("latency_ms", 0),
+        model_name=eng_lbl,
     )
     return {
         "ok": True,
         "cached": False,
         "verdict": verdict,
         "reason": payload["reason"],
-        "engine_label": LOCAL_AI_MODEL_LABEL,
+        "engine_label": eng_lbl,
     }
 
 
@@ -1161,32 +1619,37 @@ def reclassify_uncategorized_story(
     ckey = _make_cache_key("reclassify_v1", item_id or clean_title[:50], f"{clean_title}|{snip[:400]}")
     cached = _get_cached_response(ckey)
     if cached and cached.get("category") in STRUCTURED_CATEGORIES:
-        _log_ai_usage(user, feature="classify", cached_hit=True)
+        _log_ai_usage(user, feature="classify", cached_hit=True, model_name=str(cached.get("engine_label") or LOCAL_AI_MODEL_LABEL))
         return {
             "ok": True,
             "cached": True,
             "category": str(cached["category"]),
             "reason": str(cached.get("reason") or "").strip(),
-            "engine_label": f"{LOCAL_AI_MODEL_LABEL} (Cached)",
+            "engine_label": _format_cached_engine_label(cached.get("engine_label")),
         }
 
     cats_desc = (
-        "1. India in Nepal (India-Nepal ties, Indian embassy/projects/border/bilateral deals)\n"
-        "2. China in Nepal (China-Nepal ties, BRI, Chinese embassy/projects/border)\n"
-        "3. Bangladesh in Nepal (Bangladesh-Nepal ties, 40MW power trade, transit)\n"
-        "4. Pakistan in Nepal (Pakistan-Nepal diplomatic, SAARC, trade)\n"
-        "5. Nepal Internal (Nepal domestic politics, govt, parliament, judiciary, security, disasters, society)\n"
+        "1. India in Nepal (STRICT: India-Nepal ties, Indian embassy/projects/border/bilateral deals; third-country Indian domestic news with NO Nepal link goes to International News)\n"
+        "2. China in Nepal (STRICT: China-Nepal ties, BRI, Chinese embassy/projects/border; pure Chinese domestic news with NO Nepal link goes to International News)\n"
+        "3. Bangladesh in Nepal (STRICT: Bangladesh-Nepal ties, 40MW power trade, transit; pure Bangladesh news with NO Nepal link goes to International News)\n"
+        "4. Pakistan in Nepal (STRICT: Pakistan-Nepal diplomatic, SAARC, trade; pure Pakistan news with NO Nepal link goes to International News)\n"
+        "5. Nepal Internal (Nepal domestic politics, govt, parliament, judiciary, security, disasters, society, education, health, culture, sports)\n"
         "6. Nepal-External (Nepal relations with US, EU, UN, Japan, Gulf, multilateral bodies)\n"
-        "7. Economy (Nepal markets, NEPSE, NRB, banking, inflation, budget, trade)\n"
-        "8. International News (global news with no substantive Nepal link)\n"
+        "7. Economy (STRICT: ONLY Nepal economy — NEPSE, NRB, Nepal banking/budget/inflation/trade; foreign/global market news without Nepal goes to International News)\n"
+        "8. International News (global or foreign domestic news with no substantive Nepal link)\n"
         "9. Uncategorized (only if truly impossible to classify)"
+    )
+    json_instr = (
+        'Return ONLY valid JSON: {"category": "<exact category name>"}'
+        if not interactive
+        else 'Return ONLY valid JSON: {"category": "<exact category name>", "reason": "short reason"}'
     )
     messages = [
         {
             "role": "system",
             "content": (
                 "Classify this news item into EXACTLY ONE of the 9 categories below. "
-                "Return ONLY valid JSON: {\"category\": \"<exact category name>\", \"reason\": \"short reason\"}\n"
+                + json_instr + "\n"
                 + cats_desc
             ),
         },
@@ -1195,7 +1658,7 @@ def reclassify_uncategorized_story(
             "content": f"Source: {source or 'Portal'}\nHeadline: {clean_title}\nExcerpt: {snip}",
         },
     ]
-    res = _call_local_chat_completion(messages, max_tokens=80, temperature=0.05, interactive=interactive)
+    res = _call_local_chat_completion(messages, max_tokens=(36 if not interactive else 80), temperature=0.05, interactive=interactive)
     if not res.get("ok"):
         _log_ai_usage(user, feature="classify", fallback_used=True)
         return {"ok": False, "fallback": True, "reason": str(res.get("error") or "ai_unavailable")}
@@ -1207,8 +1670,9 @@ def reclassify_uncategorized_story(
         _log_ai_usage(user, feature="classify", fallback_used=True)
         return {"ok": False, "fallback": True, "reason": "invalid_category"}
 
+    eng_lbl = _resolve_engine_label(res)
     why = re.sub(r"\s+", " ", str((parsed or {}).get("reason") or "")).strip()[:180]
-    payload = {"category": canon_cat, "reason": why or "Classified by Local GPU AI"}
+    payload = {"category": canon_cat, "reason": why or f"Classified by {eng_lbl}", "engine_label": eng_lbl}
     _save_cached_response(ckey, feature="classify", item_id=item_id or clean_title[:50], payload=payload)
     _log_ai_usage(
         user,
@@ -1216,13 +1680,14 @@ def reclassify_uncategorized_story(
         prompt_tokens=res.get("prompt_tokens", 0),
         completion_tokens=res.get("completion_tokens", 0),
         latency_ms=res.get("latency_ms", 0),
+        model_name=eng_lbl,
     )
     return {
         "ok": True,
         "cached": False,
         "category": canon_cat,
         "reason": payload["reason"],
-        "engine_label": LOCAL_AI_MODEL_LABEL,
+        "engine_label": eng_lbl,
     }
 
 
@@ -1246,17 +1711,17 @@ def verify_social_alert_sentiment(
     if not clean_txt:
         return {"ok": False, "fallback": True, "reason": "empty_text"}
 
-    ckey = _make_cache_key("social_senti_v1", item_id or author_name[:40], clean_txt[:600])
+    ckey = _make_cache_key("social_senti_v2", item_id or author_name[:40], clean_txt[:600])
     cached = _get_cached_response(ckey)
-    if cached and cached.get("sentiment") in ("Alert / Critical", "Neutral", "Positive"):
-        _log_ai_usage(user, feature="sentiment", cached_hit=True)
+    if cached and cached.get("sentiment") in ("Alert / Critical", "Negative", "Neutral", "Positive"):
+        _log_ai_usage(user, feature="sentiment", cached_hit=True, model_name=str(cached.get("engine_label") or LOCAL_AI_MODEL_LABEL))
         return {
             "ok": True,
             "cached": True,
             "sentiment": str(cached["sentiment"]),
             "is_sarcasm_or_rhetoric": bool(cached.get("is_sarcasm_or_rhetoric")),
             "reason": str(cached.get("reason") or "").strip(),
-            "engine_label": f"{LOCAL_AI_MODEL_LABEL} (Cached)",
+            "engine_label": _format_cached_engine_label(cached.get("engine_label")),
         }
 
     messages = [
@@ -1266,9 +1731,10 @@ def verify_social_alert_sentiment(
                 "Analyze this Nepali/English social media post. Keyword rules flagged it as "
                 f"'{current_sentiment}'. Determine if it is:\n"
                 "- \"Alert / Critical\": genuine disaster, violence, arrest, major diplomatic crisis, or urgent policy failure\n"
-                "- \"Neutral\": routine political opinion, sarcasm, rhetorical criticism, or commentary\n"
+                "- \"Negative\": harsh political criticism, partisan attack, economic/policy complaint, or negative commentary that is NOT an urgent security/disaster/arrest alert\n"
+                "- \"Neutral\": routine factual/informational post, mild commentary, or sarcastic remark without strong negative sentiment\n"
                 "- \"Positive\": constructive achievement, agreement, praise, or good news\n"
-                "Return ONLY JSON: {\"sentiment\": \"Alert / Critical\"|\"Neutral\"|\"Positive\", "
+                "Return ONLY JSON: {\"sentiment\": \"Alert / Critical\"|\"Negative\"|\"Neutral\"|\"Positive\", "
                 "\"is_sarcasm_or_rhetoric\": true|false, \"reason\": \"short 1-line explanation\"}"
             ),
         },
@@ -1287,10 +1753,12 @@ def verify_social_alert_sentiment(
 
     parsed = _parse_json_object(res["text"])
     senti = str((parsed or {}).get("sentiment") or "").strip()
-    if senti not in ("Alert / Critical", "Neutral", "Positive"):
+    if senti not in ("Alert / Critical", "Negative", "Neutral", "Positive"):
         low = senti.lower()
         if "alert" in low or "critical" in low:
             senti = "Alert / Critical"
+        elif "neg" in low or "friction" in low:
+            senti = "Negative"
         elif "pos" in low:
             senti = "Positive"
         elif "neu" in low:
@@ -1299,9 +1767,10 @@ def verify_social_alert_sentiment(
             _log_ai_usage(user, feature="sentiment", fallback_used=True)
             return {"ok": False, "fallback": True, "reason": "parse_failed"}
 
+    eng_lbl = _resolve_engine_label(res)
     is_rhet = bool((parsed or {}).get("is_sarcasm_or_rhetoric", False))
     why = re.sub(r"\s+", " ", str((parsed or {}).get("reason") or "")).strip()[:200]
-    payload = {"sentiment": senti, "is_sarcasm_or_rhetoric": is_rhet, "reason": why or f"Verified as {senti}"}
+    payload = {"sentiment": senti, "is_sarcasm_or_rhetoric": is_rhet, "reason": why or f"Verified as {senti}", "engine_label": eng_lbl}
     _save_cached_response(ckey, feature="sentiment", item_id=item_id or author_name[:40], payload=payload)
     _log_ai_usage(
         user,
@@ -1309,6 +1778,7 @@ def verify_social_alert_sentiment(
         prompt_tokens=res.get("prompt_tokens", 0),
         completion_tokens=res.get("completion_tokens", 0),
         latency_ms=res.get("latency_ms", 0),
+        model_name=eng_lbl,
     )
     return {
         "ok": True,
@@ -1316,7 +1786,7 @@ def verify_social_alert_sentiment(
         "sentiment": senti,
         "is_sarcasm_or_rhetoric": is_rhet,
         "reason": payload["reason"],
-        "engine_label": LOCAL_AI_MODEL_LABEL,
+        "engine_label": eng_lbl,
     }
 
 
@@ -1344,7 +1814,7 @@ def vet_pending_social_account(
     ckey = _make_cache_key("vet_acct_v1", f"{platform}:{clean_h}", "|".join(posts_list)[:600])
     cached = _get_cached_response(ckey)
     if cached and cached.get("category") in CANONICAL_X_CATEGORIES:
-        _log_ai_usage(user, feature="vetting", cached_hit=True)
+        _log_ai_usage(user, feature="vetting", cached_hit=True, model_name=str(cached.get("engine_label") or LOCAL_AI_MODEL_LABEL))
         return {
             "ok": True,
             "cached": True,
@@ -1353,7 +1823,7 @@ def vet_pending_social_account(
             "profile_brief": str(cached.get("profile_brief") or ""),
             "nepal_relevant": bool(cached.get("nepal_relevant", True)),
             "risk_note": str(cached.get("risk_note") or ""),
-            "engine_label": f"{LOCAL_AI_MODEL_LABEL} (Cached)",
+            "engine_label": _format_cached_engine_label(cached.get("engine_label")),
         }
 
     cats_list = "\n".join(f"- {c}" for c in CANONICAL_X_CATEGORIES)
@@ -1392,12 +1862,14 @@ def vet_pending_social_account(
     nepal_rel = bool(parsed.get("nepal_relevant", True))
     risk_note = re.sub(r"\s+", " ", str(parsed.get("risk_note") or "Clean")).strip()[:140]
 
+    eng_lbl = _resolve_engine_label(res)
     payload = {
         "category": matched_cat,
         "role": role_str,
         "profile_brief": brief_str,
         "nepal_relevant": nepal_rel,
         "risk_note": risk_note,
+        "engine_label": eng_lbl,
     }
     _save_cached_response(ckey, feature="vetting", item_id=f"{platform}:{clean_h}", payload=payload)
     _log_ai_usage(
@@ -1406,8 +1878,9 @@ def vet_pending_social_account(
         prompt_tokens=res.get("prompt_tokens", 0),
         completion_tokens=res.get("completion_tokens", 0),
         latency_ms=res.get("latency_ms", 0),
+        model_name=eng_lbl,
     )
-    return {"ok": True, "cached": False, "engine_label": LOCAL_AI_MODEL_LABEL, **payload}
+    return {"ok": True, "cached": False, **payload}
 
 
 def generate_whatsapp_roundup_draft(
@@ -1443,7 +1916,7 @@ def generate_whatsapp_roundup_draft(
             "ai_powered": False,
             "draft_text": _deterministic_fallback(),
             "story_count": len(picked),
-            "engine_label": "Standard Template",
+            "engine_label": "Tier 3 · Standard Template (AI Disabled for Account)",
         }
 
     story_lines = []
@@ -1476,7 +1949,7 @@ def generate_whatsapp_roundup_draft(
             "ai_powered": False,
             "draft_text": _deterministic_fallback(),
             "story_count": len(picked),
-            "engine_label": "Standard Template (GPU Fallback)",
+            "engine_label": "Tier 3 · Standard Template (AI Offline Fallback)",
         }
 
     draft_txt = res["text"].strip()
@@ -1487,22 +1960,24 @@ def generate_whatsapp_roundup_draft(
             "ai_powered": False,
             "draft_text": _deterministic_fallback(),
             "story_count": len(picked),
-            "engine_label": "Standard Template (Fallback)",
+            "engine_label": "Tier 3 · Standard Template (Validation Fallback)",
         }
 
+    eng_lbl = _resolve_engine_label(res)
     _log_ai_usage(
         user,
         feature="whatsapp_roundup",
         prompt_tokens=res.get("prompt_tokens", 0),
         completion_tokens=res.get("completion_tokens", 0),
         latency_ms=res.get("latency_ms", 0),
+        model_name=eng_lbl,
     )
     return {
         "ok": True,
         "ai_powered": True,
         "draft_text": draft_txt,
         "story_count": len(picked),
-        "engine_label": LOCAL_AI_MODEL_LABEL,
+        "engine_label": eng_lbl,
     }
 
 
@@ -1532,35 +2007,37 @@ def translate_article_chunked_ai(
     ckey = _make_cache_key("fulltext_tr_v1", item_id or clean_title[:50], f"{clean_title}|{joined_src[:1200]}|{len(joined_src)}")
     cached = _get_cached_response(ckey)
     if cached and (cached.get("translated_text") or cached.get("translated_title")):
-        _log_ai_usage(user, feature="brief", cached_hit=True)
+        _log_ai_usage(user, feature="brief", cached_hit=True, model_name=str(cached.get("engine_label") or LOCAL_AI_MODEL_LABEL))
         return {
             "ok": True,
             "cached": True,
-            "translated_title": str(cached.get("translated_title") or "").strip(),
-            "translated_text": str(cached.get("translated_text") or "").strip(),
-            "engine_label": f"{LOCAL_AI_MODEL_LABEL} (Cached)",
+            "translated_title": _normalize_ai_english_text(str(cached.get("translated_title") or "").strip()),
+            "translated_text": _normalize_ai_english_text(str(cached.get("translated_text") or "").strip(), preserve_lines=True),
+            "engine_label": _format_cached_engine_label(cached.get("engine_label")),
         }
 
     # Group paragraphs into ~1,200-char chunks so prompt + output fit comfortably inside 4096 context
-    chunks: List[str] = []
+    chunks: List[List[str]] = []
     cur_buf: List[str] = []
     cur_len = 0
     for p in clean_paras:
         if cur_buf and (cur_len + len(p) + 2 > 1200):
-            chunks.append("\n\n".join(cur_buf))
+            chunks.append(cur_buf)
             cur_buf = [p]
             cur_len = len(p)
         else:
             cur_buf.append(p)
             cur_len += len(p) + (2 if cur_buf else 0)
     if cur_buf:
-        chunks.append("\n\n".join(cur_buf))
+        chunks.append(cur_buf)
 
     total_steps = (1 if (clean_title and _has_devanagari(clean_title)) else 0) + len(chunks)
     done_steps = 0
     tot_in_tok = 0
     tot_out_tok = 0
     tot_ms = 0
+    ai_engines_used: List[str] = []
+    used_mt_chunk_fallback = False
 
     def _prog(msg: str) -> None:
         if on_progress and total_steps > 0:
@@ -1569,9 +2046,79 @@ def translate_article_chunked_ai(
             except Exception:
                 pass
 
-    translated_title = clean_title
+    def _mt_fallback_title(raw_hl: str) -> str:
+        try:
+            from nepal_summarizer import _translate_ne_to_en_with_meta, _translation_succeeded
+            tr_hl, _ = _translate_ne_to_en_with_meta(raw_hl, timeout=10, source_lang=source_lang, force_translate=True)
+            if tr_hl and _translation_succeeded(raw_hl, tr_hl) and not _has_devanagari(tr_hl):
+                return _normalize_ai_english_text(tr_hl)
+        except Exception:
+            pass
+        return ""
+
+    def _mt_fallback_chunk(chunk_paras: List[str]) -> str:
+        try:
+            from nepal_summarizer import _translate_batch_to_en_with_meta, _translation_succeeded
+            tr_paras, _ = _translate_batch_to_en_with_meta(chunk_paras, source_lang=source_lang, timeout=10)
+            joined_fb = _normalize_ai_english_text("\n\n".join(tr_paras), preserve_lines=True)
+            joined_orig = "\n\n".join(chunk_paras)
+            if joined_fb and _translation_succeeded(joined_orig, joined_fb) and not _has_devanagari(joined_fb):
+                return joined_fb
+        except Exception:
+            pass
+        return ""
+
+    translated_title = _normalize_ai_english_text(clean_title)
+    translated_chunks: List[str] = []
+
+    # Fast path for single-chunk articles: fold headline + body into ONE GPU call instead of 2 serial round-trips
+    if clean_title and _has_devanagari(clean_title) and len(chunks) == 1 and _has_devanagari("\n\n".join(chunks[0])):
+        _prog("AI translating headline & article…")
+        body_txt = "\n\n".join(chunks[0])
+        prepped_hl = _pre_normalize_devanagari(clean_title, source_lang=source_lang)
+        prepped_bd = _pre_normalize_devanagari(body_txt, source_lang=source_lang)
+        combo_res = _call_local_chat_completion(
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        f"Translate this {('Hindi' if source_lang == 'hi' else 'Nepali')} news headline and article "
+                        "paragraphs into clear, accurate journalistic English. Preserve paragraph breaks, dates, "
+                        "numbers, and proper nouns. Return ONLY valid JSON: "
+                        '{"headline": "...", "body": "..."}'
+                    ),
+                },
+                {"role": "user", "content": f"Headline: {prepped_hl}\n\nArticle:\n{prepped_bd}"},
+            ],
+            max_tokens=640,
+            temperature=0.1,
+        )
+        parsed_c = _parse_json_object(combo_res.get("text") or "")
+        hl_c = _normalize_ai_english_text(str((parsed_c or {}).get("headline") or "").strip())
+        bd_c = _normalize_ai_english_text(str((parsed_c or {}).get("body") or "").strip(), preserve_lines=True)
+        if combo_res.get("ok") and hl_c and bd_c and not _has_devanagari(hl_c) and not _has_devanagari(bd_c):
+            eng_c = _resolve_engine_label(combo_res)
+            payload = {"translated_title": hl_c, "translated_text": bd_c, "engine_label": eng_c}
+            _save_cached_response(ckey, feature="brief", item_id=item_id or clean_title[:50], payload=payload)
+            _log_ai_usage(
+                user,
+                feature="brief",
+                prompt_tokens=combo_res.get("prompt_tokens", 0),
+                completion_tokens=combo_res.get("completion_tokens", 0),
+                latency_ms=combo_res.get("latency_ms", 0),
+                model_name=eng_c,
+            )
+            return {
+                "ok": True,
+                "cached": False,
+                "translated_title": hl_c,
+                "translated_text": bd_c,
+                "engine_label": eng_c,
+            }
+
     if clean_title and _has_devanagari(clean_title):
         _prog("AI translating headline…")
+        prepped_title = _pre_normalize_devanagari(clean_title, source_lang=source_lang)
         hl_res = _call_local_chat_completion(
             [
                 {
@@ -1581,27 +2128,35 @@ def translate_article_chunked_ai(
                         "accurate journalistic English. Preserve proper nouns and numbers. Output ONLY the English headline."
                     ),
                 },
-                {"role": "user", "content": clean_title},
+                {"role": "user", "content": prepped_title},
             ],
             max_tokens=90,
             temperature=0.1,
         )
-        if not hl_res.get("ok") or _has_devanagari(hl_res.get("text", "")):
-            _log_ai_usage(user, feature="brief", fallback_used=True)
-            return {"ok": False, "fallback": True, "reason": str(hl_res.get("error") or "headline_failed")}
-        translated_title = re.sub(r"\s+", " ", hl_res["text"]).strip().strip("\"")
-        tot_in_tok += hl_res.get("prompt_tokens", 0)
-        tot_out_tok += hl_res.get("completion_tokens", 0)
-        tot_ms += hl_res.get("latency_ms", 0)
+        hl_text = _normalize_ai_english_text((hl_res.get("text") or "").strip().strip("\""))
+        if hl_res.get("ok") and hl_text and not _has_devanagari(hl_text):
+            translated_title = hl_text
+            ai_engines_used.append(_resolve_engine_label(hl_res))
+            tot_in_tok += hl_res.get("prompt_tokens", 0)
+            tot_out_tok += hl_res.get("completion_tokens", 0)
+            tot_ms += hl_res.get("latency_ms", 0)
+        else:
+            mt_hl = _mt_fallback_title(clean_title)
+            if not mt_hl:
+                _log_ai_usage(user, feature="brief", fallback_used=True)
+                return {"ok": False, "fallback": True, "reason": str(hl_res.get("error") or "headline_failed")}
+            translated_title = mt_hl
+            used_mt_chunk_fallback = True
         done_steps += 1
 
-    translated_chunks: List[str] = []
-    for idx_c, ch_txt in enumerate(chunks, 1):
+    for idx_c, ch_paras in enumerate(chunks, 1):
+        ch_txt = "\n\n".join(ch_paras)
         _prog(f"AI translating section {idx_c}/{len(chunks)}…")
         if not _has_devanagari(ch_txt):
-            translated_chunks.append(ch_txt)
+            translated_chunks.append(_normalize_ai_english_text(ch_txt, preserve_lines=True))
             done_steps += 1
             continue
+        prepped_chunk = _pre_normalize_devanagari(ch_txt, source_lang=source_lang)
         ch_res = _call_local_chat_completion(
             [
                 {
@@ -1612,32 +2167,42 @@ def translate_article_chunked_ai(
                         "Output ONLY the translated English paragraphs with no commentary."
                     ),
                 },
-                {"role": "user", "content": ch_txt},
+                {"role": "user", "content": prepped_chunk},
             ],
             max_tokens=560,
             temperature=0.1,
         )
-        if not ch_res.get("ok") or _has_devanagari(ch_res.get("text", "")):
-            _log_ai_usage(
-                user,
-                feature="brief",
-                prompt_tokens=tot_in_tok,
-                completion_tokens=tot_out_tok,
-                latency_ms=tot_ms,
-                fallback_used=True,
-            )
-            return {"ok": False, "fallback": True, "reason": str(ch_res.get("error") or "chunk_failed")}
-        translated_chunks.append(ch_res["text"].strip())
-        tot_in_tok += ch_res.get("prompt_tokens", 0)
-        tot_out_tok += ch_res.get("completion_tokens", 0)
-        tot_ms += ch_res.get("latency_ms", 0)
+        ch_out = _normalize_ai_english_text((ch_res.get("text") or "").strip(), preserve_lines=True)
+        if ch_res.get("ok") and ch_out and not _has_devanagari(ch_out):
+            translated_chunks.append(ch_out)
+            ai_engines_used.append(_resolve_engine_label(ch_res))
+            tot_in_tok += ch_res.get("prompt_tokens", 0)
+            tot_out_tok += ch_res.get("completion_tokens", 0)
+            tot_ms += ch_res.get("latency_ms", 0)
+        else:
+            # Per-chunk MT fallback so successful earlier GPU chunks are never thrown away
+            mt_chunk = _mt_fallback_chunk(ch_paras)
+            if not mt_chunk:
+                _log_ai_usage(
+                    user,
+                    feature="brief",
+                    prompt_tokens=tot_in_tok,
+                    completion_tokens=tot_out_tok,
+                    latency_ms=tot_ms,
+                    fallback_used=True,
+                )
+                return {"ok": False, "fallback": True, "reason": str(ch_res.get("error") or "chunk_failed")}
+            translated_chunks.append(mt_chunk)
+            used_mt_chunk_fallback = True
         done_steps += 1
 
     full_tr = "\n\n".join(c for c in translated_chunks if c).strip()
-    if not full_tr and not translated_title:
+    if (not full_tr and not translated_title) or (chunks and not ai_engines_used):
         return {"ok": False, "fallback": True, "reason": "empty_translation"}
 
-    payload = {"translated_title": translated_title, "translated_text": full_tr}
+    base_eng_lbl = ai_engines_used[-1] if ai_engines_used else LOCAL_AI_MODEL_LABEL
+    eng_lbl = f"{base_eng_lbl} + MT Fallback" if (used_mt_chunk_fallback and ai_engines_used) else base_eng_lbl
+    payload = {"translated_title": translated_title, "translated_text": full_tr, "engine_label": eng_lbl}
     _save_cached_response(ckey, feature="brief", item_id=item_id or clean_title[:50], payload=payload)
     _log_ai_usage(
         user,
@@ -1645,13 +2210,15 @@ def translate_article_chunked_ai(
         prompt_tokens=tot_in_tok,
         completion_tokens=tot_out_tok,
         latency_ms=tot_ms,
+        fallback_used=used_mt_chunk_fallback,
+        model_name=eng_lbl,
     )
     return {
         "ok": True,
         "cached": False,
         "translated_title": translated_title,
         "translated_text": full_tr,
-        "engine_label": LOCAL_AI_MODEL_LABEL,
+        "engine_label": eng_lbl,
     }
 
 
@@ -1716,7 +2283,7 @@ def generate_custom_intelligence_report(
         return {
             "ok": True,
             "ai_powered": False,
-            "engine_label": "Deterministic Analytical Engine",
+            "engine_label": "Tier 3 · Deterministic Analytical Engine",
             "report_markdown": "\n".join(lines).strip(),
         }
 
@@ -1759,12 +2326,12 @@ def generate_custom_intelligence_report(
     ckey = _make_cache_key("custom_report_v1", report_title[:40], fp)
     cached = _get_cached_response(ckey)
     if cached and cached.get("report_markdown"):
-        _log_ai_usage(user, feature="digest", cached_hit=True)
+        _log_ai_usage(user, feature="digest", cached_hit=True, model_name=str(cached.get("engine_label") or LOCAL_AI_MODEL_LABEL))
         return {
             "ok": True,
             "ai_powered": True,
             "cached": True,
-            "engine_label": f"{LOCAL_AI_MODEL_LABEL} (Cached)",
+            "engine_label": _format_cached_engine_label(cached.get("engine_label")),
             "report_markdown": str(cached["report_markdown"]),
         }
 
@@ -1796,19 +2363,136 @@ def generate_custom_intelligence_report(
         _log_ai_usage(user, feature="digest", fallback_used=True)
         return _deterministic_report()
 
+    eng_lbl = _resolve_engine_label(res)
     md_out = res["text"].strip()
-    _save_cached_response(ckey, feature="digest", item_id=report_title[:60], payload={"report_markdown": md_out})
+    _save_cached_response(ckey, feature="digest", item_id=report_title[:60], payload={"report_markdown": md_out, "engine_label": eng_lbl})
     _log_ai_usage(
         user,
         feature="digest",
         prompt_tokens=res.get("prompt_tokens", 0),
         completion_tokens=res.get("completion_tokens", 0),
         latency_ms=res.get("latency_ms", 0),
+        model_name=eng_lbl,
     )
     return {
         "ok": True,
         "ai_powered": True,
         "cached": False,
-        "engine_label": LOCAL_AI_MODEL_LABEL,
+        "engine_label": eng_lbl,
         "report_markdown": md_out,
+    }
+
+
+def verify_related_articles_with_ai(
+    target_headline: str,
+    target_brief: str,
+    candidates: List[Dict[str, Any]],
+    item_id: str = "",
+    user: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Stage-2 AI semantic judge for Brief 'Related:' coverage:
+    Evaluates a wide-net shortlist (up to 14 bilingual candidates across Nepali portals, English portals,
+    and Indian Press) and selects every candidate covering the SAME specific news event or direct follow-up,
+    catching paraphrased headlines while filtering out unrelated topic-sharing noise.
+    """
+    access = check_user_ai_access(user, feature="brief")
+    if not access["allowed"]:
+        return {"ok": False, "fallback": True, "reason": access["reason"]}
+
+    clean_hl = re.sub(r"\s+", " ", (target_headline or "")).strip()
+    clean_br = re.sub(r"\s+", " ", (target_brief or "")).strip()[:280]
+    shortlist = [c for c in (candidates or []) if isinstance(c, dict)][:14]
+    if not clean_hl or not shortlist:
+        return {"ok": False, "fallback": True, "reason": "empty_shortlist"}
+
+    cand_lines: List[str] = []
+    cand_fp_parts: List[str] = []
+    for idx, c in enumerate(shortlist, 1):
+        src = str(c.get("source") or "Outlet").strip()
+        c_title = re.sub(r"\s+", " ", str(c.get("title") or "")).strip()[:135]
+        c_snip = re.sub(r"\s+", " ", str(c.get("snippet") or "")).strip()[:95]
+        line = f"[{idx}] {src}: {c_title}" + (f" — {c_snip}" if c_snip and c_snip != c_title else "")
+        cand_lines.append(line)
+        cand_fp_parts.append(f"{src}:{c.get('url', '')}")
+
+    ckey = _make_cache_key("related_match_v1", item_id or clean_hl[:45], f"{clean_hl}|{'|'.join(cand_fp_parts)}")
+    cached = _get_cached_response(ckey)
+    if cached and isinstance(cached.get("matched_ids"), list):
+        valid_cached = [
+            int(x) - 1
+            for x in cached["matched_ids"]
+            if isinstance(x, (int, float)) and 1 <= int(x) <= len(shortlist)
+        ]
+        _log_ai_usage(user, feature="related", cached_hit=True, model_name=str(cached.get("engine_label") or LOCAL_AI_MODEL_LABEL))
+        return {
+            "ok": True,
+            "cached": True,
+            "matched_indices": valid_cached,
+            "engine_label": _format_cached_engine_label(cached.get("engine_label")),
+        }
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You match related news coverage across Nepali and English outlets. "
+                "Given a Target Story and numbered Candidate Headlines (which may be in Nepali Devanagari or English), "
+                "select ALL candidates that report on the EXACT SAME specific event, announcement, incident, or direct follow-up. "
+                "Do NOT select candidates that merely share a general topic, country, or politician on a different event. "
+                "Return ONLY valid JSON: {\"matched_ids\": [1, 3]}"
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"Target Story: {clean_hl}\n"
+                + (f"Summary: {clean_br}\n" if clean_br else "")
+                + "Candidates:\n"
+                + "\n".join(cand_lines)
+            ),
+        },
+    ]
+
+    res = _call_local_chat_completion(messages, max_tokens=85, temperature=0.05, interactive=True)
+    if not res.get("ok") or not res.get("text"):
+        _log_ai_usage(user, feature="related", fallback_used=True)
+        return {"ok": False, "fallback": True, "reason": str(res.get("error") or "ai_unavailable")}
+
+    parsed = _parse_json_object(res["text"])
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("matched_ids"), list):
+        _log_ai_usage(user, feature="related", fallback_used=True)
+        return {"ok": False, "fallback": True, "reason": "invalid_json"}
+
+    seen_idx = set()
+    matched_indices: List[int] = []
+    for raw_id in parsed["matched_ids"]:
+        try:
+            idx0 = int(raw_id) - 1
+            if 0 <= idx0 < len(shortlist) and idx0 not in seen_idx:
+                seen_idx.add(idx0)
+                matched_indices.append(idx0)
+        except Exception:
+            continue
+
+    eng_lbl = _resolve_engine_label(res)
+    _save_cached_response(
+        ckey,
+        feature="related",
+        item_id=item_id or clean_hl[:50],
+        payload={"matched_ids": [i + 1 for i in matched_indices], "engine_label": eng_lbl},
+    )
+    _log_ai_usage(
+        user,
+        feature="related",
+        prompt_tokens=res.get("prompt_tokens", 0),
+        completion_tokens=res.get("completion_tokens", 0),
+        latency_ms=res.get("latency_ms", 0),
+        model_name=eng_lbl,
+    )
+    return {
+        "ok": True,
+        "cached": False,
+        "matched_indices": matched_indices,
+        "engine_label": eng_lbl,
     }

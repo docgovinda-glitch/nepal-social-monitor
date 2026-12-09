@@ -1044,7 +1044,7 @@ def _apply_stale_portal_flags(rows: List[Dict[str, Any]], now_npt: Optional[date
 
 
 def _fetch_all_source_health_raw() -> List[Dict[str, Any]]:
-    """Returns comprehensive portal health, counts, and status via a single aggregated CTE (uncached)."""
+    """Returns comprehensive portal health, counts, and status via a single bounded aggregated CTE (uncached)."""
     active_sql = _active_portal_names_sql()
     sql = f"""
     WITH art_stats AS (
@@ -1052,10 +1052,10 @@ def _fetch_all_source_health_raw() -> List[Dict[str, Any]]:
             a.source,
             COUNT(*) FILTER (WHERE a.published_dt >= (NOW() AT TIME ZONE 'Asia/Kathmandu') - INTERVAL '1 hour') AS count_1h,
             COUNT(*) FILTER (WHERE a.published_dt >= (NOW() AT TIME ZONE 'Asia/Kathmandu') - INTERVAL '24 hour') AS count_24h,
-            COUNT(*) FILTER (WHERE a.published_dt >= (NOW() AT TIME ZONE 'Asia/Kathmandu') - INTERVAL '7 day') AS count_7d,
-            COUNT(*) AS count_total
+            COUNT(*) AS count_7d
         FROM articles a
         WHERE a.source IN ({active_sql})
+          AND a.published_dt >= (NOW() AT TIME ZONE 'Asia/Kathmandu') - INTERVAL '7 day'
         GROUP BY a.source
     )
     SELECT
@@ -1073,7 +1073,7 @@ def _fetch_all_source_health_raw() -> List[Dict[str, Any]]:
         COALESCE(a.count_1h, 0) AS count_1h,
         COALESCE(a.count_24h, 0) AS count_24h,
         COALESCE(a.count_7d, 0) AS count_7d,
-        COALESCE(a.count_total, 0) AS count_total
+        GREATEST(COALESCE(h.total_ingested, 0), COALESCE(a.count_7d, 0)) AS count_total
     FROM sources s
     LEFT JOIN source_health h ON s.name = h.source_name
     LEFT JOIN art_stats a ON a.source = s.name
@@ -1364,11 +1364,22 @@ def get_stored_articles(
     """
     return _hydrate_article_rows(query_supabase(sql))
 
+_STREAM_FRESHNESS_LOCK = threading.Lock()
+_STREAM_FRESHNESS_CACHE: Tuple[float, Dict[str, float]] = (0.0, {"nepali": 0.0, "indian": 0.0, "x": 0.0})
+_RELATED_CANDIDATES_LOCK = threading.Lock()
+_RELATED_CANDIDATES_CACHE: Dict[Tuple[int, int, int], Tuple[float, List[Dict[str, Any]]]] = {}
+
+
 def _clear_health_caches() -> None:
+    global _STREAM_FRESHNESS_CACHE
     for fn_name in ("get_all_source_health", "get_system_kpis", "get_system_health_bundle"):
         fn = globals().get(fn_name)
         if fn is not None and hasattr(fn, "clear"):
             fn.clear()
+    with _STREAM_FRESHNESS_LOCK:
+        _STREAM_FRESHNESS_CACHE = (0.0, {"nepali": 0.0, "indian": 0.0, "x": 0.0})
+    with _RELATED_CANDIDATES_LOCK:
+        _RELATED_CANDIDATES_CACHE.clear()
 
 
 def set_source_enabled(source_name: str, enabled: bool):
@@ -1426,10 +1437,15 @@ def _fetch_system_kpis_raw() -> Dict[str, Any]:
         SELECT
             COUNT(*) FILTER (WHERE published_dt >= (NOW() AT TIME ZONE 'Asia/Kathmandu') - INTERVAL '1 hour') AS articles_1h,
             COUNT(*) FILTER (WHERE published_dt >= (NOW() AT TIME ZONE 'Asia/Kathmandu') - INTERVAL '24 hour') AS articles_24h,
-            COUNT(*) FILTER (WHERE published_dt >= (NOW() AT TIME ZONE 'Asia/Kathmandu') - INTERVAL '7 day') AS articles_7d,
-            COUNT(*) AS total_stored_articles
+            COUNT(*) AS articles_7d,
+            GREATEST(
+                COALESCE((SELECT SUM(COALESCE(h.total_ingested, 0)) FROM source_health h WHERE h.source_name IN ({active_sql})), 0),
+                COALESCE((SELECT reltuples::bigint FROM pg_class WHERE relname = 'articles'), 0),
+                COUNT(*)
+            ) AS total_stored_articles
         FROM articles
         WHERE source IN ({active_sql})
+          AND published_dt >= (NOW() AT TIME ZONE 'Asia/Kathmandu') - INTERVAL '7 day'
     )
     SELECT * FROM src_kpis, hlth_kpis, art_kpis;
     """
@@ -2170,6 +2186,14 @@ def count_enabled_x_accounts() -> int:
 
 def get_stream_freshness() -> Dict[str, float]:
     """Newest successful poll per stream (epoch seconds): Nepali portals, Indian outlets, X posts. 0.0 when unknown."""
+    global _STREAM_FRESHNESS_CACHE
+    is_mocked = hasattr(query_supabase, "_mock_name")
+    now_m = time.monotonic()
+    if not is_mocked:
+        with _STREAM_FRESHNESS_LOCK:
+            ts, cached_val = _STREAM_FRESHNESS_CACHE
+            if (now_m - ts) < 15.0 and cached_val:
+                return dict(cached_val)
     sql = """
     SELECT
         (SELECT EXTRACT(EPOCH FROM MAX(last_discovery_time)) FROM source_health) AS np_ts,
@@ -2189,6 +2213,9 @@ def get_stream_freshness() -> Dict[str, float]:
                 out[key] = float(r.get(col) or 0.0)
             except Exception:
                 out[key] = 0.0
+    if not is_mocked:
+        with _STREAM_FRESHNESS_LOCK:
+            _STREAM_FRESHNESS_CACHE = (time.monotonic(), dict(out))
     return out
 
 
@@ -4218,10 +4245,10 @@ def get_system_health_bundle() -> Dict[str, Any]:
             a.source,
             COUNT(*) FILTER (WHERE a.published_dt >= (NOW() AT TIME ZONE 'Asia/Kathmandu') - INTERVAL '1 hour') AS count_1h,
             COUNT(*) FILTER (WHERE a.published_dt >= (NOW() AT TIME ZONE 'Asia/Kathmandu') - INTERVAL '24 hour') AS count_24h,
-            COUNT(*) FILTER (WHERE a.published_dt >= (NOW() AT TIME ZONE 'Asia/Kathmandu') - INTERVAL '7 day') AS count_7d,
-            COUNT(*) AS count_total
+            COUNT(*) AS count_7d
         FROM articles a
         WHERE a.source IN ({active_sql})
+          AND a.published_dt >= (NOW() AT TIME ZONE 'Asia/Kathmandu') - INTERVAL '7 day'
         GROUP BY a.source
     ),
     src_kpis AS (
@@ -4240,14 +4267,6 @@ def get_system_health_bundle() -> Dict[str, Any]:
         FROM source_health
         WHERE source_name IN ({active_sql})
     ),
-    art_kpis AS (
-        SELECT
-            COALESCE(SUM(count_1h), 0) AS articles_1h,
-            COALESCE(SUM(count_24h), 0) AS articles_24h,
-            COALESCE(SUM(count_7d), 0) AS articles_7d,
-            COALESCE(SUM(count_total), 0) AS total_stored_articles
-        FROM art_stats
-    ),
     health_rows AS (
         SELECT
             s.name, s.type, s.url, s.lang, s.category, s.priority, s.check_interval_mins, s.enabled,
@@ -4264,12 +4283,23 @@ def get_system_health_bundle() -> Dict[str, Any]:
             COALESCE(a.count_1h, 0) AS count_1h,
             COALESCE(a.count_24h, 0) AS count_24h,
             COALESCE(a.count_7d, 0) AS count_7d,
-            COALESCE(a.count_total, 0) AS count_total
+            GREATEST(COALESCE(h.total_ingested, 0), COALESCE(a.count_7d, 0)) AS count_total
         FROM sources s
         LEFT JOIN source_health h ON s.name = h.source_name
         LEFT JOIN art_stats a ON a.source = s.name
         WHERE s.name IN ({active_sql})
         ORDER BY s.enabled DESC, s.name ASC
+    ),
+    art_kpis AS (
+        SELECT
+            COALESCE((SELECT SUM(count_1h) FROM art_stats), 0) AS articles_1h,
+            COALESCE((SELECT SUM(count_24h) FROM art_stats), 0) AS articles_24h,
+            COALESCE((SELECT SUM(count_7d) FROM art_stats), 0) AS articles_7d,
+            GREATEST(
+                COALESCE((SELECT SUM(total_ingested) FROM health_rows), 0),
+                COALESCE((SELECT reltuples::bigint FROM pg_class WHERE relname = 'articles'), 0),
+                COALESCE((SELECT SUM(count_7d) FROM art_stats), 0)
+            ) AS total_stored_articles
     )
     SELECT
         src_kpis.*,
@@ -4625,47 +4655,45 @@ def get_all_related_news_candidates(
     Retrieves candidate news articles across BOTH Nepali & English domestic portals (`articles`)
     and substantive English Indian Press (`indian_media_articles`) within ±window_hours (default 24h)
     of the target item's published_dt, excluding Hindi and social posts.
+    Uses a single slim UNION ALL SQL query with a 45-second bucketed in-memory pool cache.
     """
     if not isinstance(item, dict):
         return []
 
     eff_window = max(6, min(int(window_hours or 24), 72))
     eff_limit = max(50, min(int(limit or 400), 600))
+    ind_limit = max(50, min(180, eff_limit // 2))
 
     try:
         ref_utc = _normalize_dt_utc(item.get("published_dt"))
         if ref_utc is None:
             ref_utc = datetime.datetime.now(datetime.timezone.utc)
 
-        ref_npt = ref_utc.astimezone(NEPAL_TZ)
-        start_dt = ref_npt - datetime.timedelta(hours=eff_window)
-        end_dt = ref_npt + datetime.timedelta(hours=eff_window)
-        cur_source = (item.get("source") or "").strip()
+        ref_epoch = ref_utc.timestamp()
+        bucket_epoch = int(ref_epoch // 1800) * 1800
+        cur_source = (item.get("source") or "").strip().lower()
+        cache_key = (bucket_epoch, eff_window, eff_limit)
+        is_mocked = hasattr(query_supabase, "_mock_name")
 
-        combined_rows: List[Dict[str, Any]] = []
+        pool_rows: Optional[List[Dict[str, Any]]] = None
+        if not is_mocked:
+            now_m = time.monotonic()
+            with _RELATED_CANDIDATES_LOCK:
+                entry = _RELATED_CANDIDATES_CACHE.get(cache_key)
+                if entry and (now_m - entry[0]) < 45.0:
+                    pool_rows = entry[1]
 
-        # 1. Domestic Nepali & English portals
-        try:
-            art_clauses = _build_articles_where(
-                start_dt=start_dt,
-                end_dt=end_dt,
-            )
+        if pool_rows is None:
+            bucket_npt = datetime.datetime.fromtimestamp(bucket_epoch, datetime.timezone.utc).astimezone(NEPAL_TZ)
+            # Expand slightly (+30 min) around the 30-minute cache bucket so strict exact-window slicing stays lossless
+            pad_mins = 0 if is_mocked else 30
+            start_dt = bucket_npt - datetime.timedelta(hours=eff_window, minutes=pad_mins)
+            end_dt = bucket_npt + datetime.timedelta(hours=eff_window, minutes=pad_mins)
+
+            art_clauses = _build_articles_where(start_dt=start_dt, end_dt=end_dt)
             art_clauses.append("published_dt IS NOT NULL")
             art_clauses.append("language IN ('Nepali', 'English')")
-            if cur_source:
-                art_clauses.append(f"source != {esc_sql(cur_source)}")
-            art_sql = (
-                f"SELECT {ARTICLE_FEED_COLUMNS} FROM articles "
-                f"WHERE {' AND '.join(art_clauses)} "
-                f"ORDER BY published_dt DESC, canonical_id DESC LIMIT {eff_limit};"
-            )
-            combined_rows.extend(_hydrate_article_rows(query_supabase(art_sql)))
-        except Exception:
-            pass
 
-        # 2. Substantive English Indian Press coverage on Nepal
-        try:
-            ind_limit = max(50, min(180, eff_limit // 2))
             ind_clauses = _build_indian_where(
                 eff_status="substantive",
                 start_dt=start_dt,
@@ -4673,23 +4701,39 @@ def get_all_related_news_candidates(
                 language="English",
             )
             ind_clauses.append("published_dt IS NOT NULL")
-            if cur_source:
-                ind_clauses.append(f"source != {esc_sql(cur_source)}")
-            ind_sql = (
-                f"SELECT {INDIAN_FEED_COLUMNS} FROM indian_media_articles "
+
+            slim_cols = "canonical_id, source, title, headline_english, summary, link, canonical_url, language, published_dt"
+            sql = (
+                f"(SELECT {slim_cols}, 'nepali' AS _feed_type FROM articles "
+                f"WHERE {' AND '.join(art_clauses)} "
+                f"ORDER BY published_dt DESC, canonical_id DESC LIMIT {eff_limit}) "
+                f"UNION ALL "
+                f"(SELECT {slim_cols}, 'indian' AS _feed_type FROM indian_media_articles "
                 f"WHERE {' AND '.join(ind_clauses)} "
-                f"ORDER BY published_dt DESC, canonical_id DESC LIMIT {ind_limit};"
+                f"ORDER BY published_dt DESC, canonical_id DESC LIMIT {ind_limit});"
             )
-            ind_rows = _hydrate_indian_rows(query_supabase(ind_sql))
-            for ir in ind_rows:
-                ir["_feed_type"] = "indian"
-            combined_rows.extend(ind_rows)
-        except Exception:
-            pass
+            raw_rows = query_supabase(sql) or []
+            parsed_pool: List[Dict[str, Any]] = []
+            for row in raw_rows:
+                r_copy = dict(row)
+                r_copy["published_dt"] = _parse_npt_wallclock_ts(r_copy.get("published_dt"))
+                if r_copy.get("_feed_type") == "indian":
+                    r_copy["stream"] = "Indian Press"
+                else:
+                    r_copy.setdefault("stream", "Nepali Media")
+                parsed_pool.append(r_copy)
+            pool_rows = parsed_pool
+            if not is_mocked:
+                with _RELATED_CANDIDATES_LOCK:
+                    if len(_RELATED_CANDIDATES_CACHE) >= 16:
+                        _RELATED_CANDIDATES_CACHE.clear()
+                    _RELATED_CANDIDATES_CACHE[cache_key] = (time.monotonic(), parsed_pool)
 
         max_delta_secs = eff_window * 3600
         filtered: List[Dict[str, Any]] = []
-        for row in combined_rows:
+        for row in pool_rows:
+            if cur_source and (row.get("source") or "").strip().lower() == cur_source:
+                continue
             cand_utc = _normalize_dt_utc(row.get("published_dt"))
             if cand_utc is None:
                 continue

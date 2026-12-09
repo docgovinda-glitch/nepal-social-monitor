@@ -1270,13 +1270,44 @@ def _render_article_tags_html(item: Dict[str, Any], is_indian: bool = False) -> 
     return f'<div class="chip-row">{chips}</div>'
 
 
+def _honest_tier_label(engine_label: str = "", default_tier3_label: str = "") -> str:
+    try:
+        from nepal_ai import format_honest_tier_badge
+        return format_honest_tier_badge(engine_label, default_tier3_label=default_tier3_label)
+    except Exception:
+        raw = str(engine_label or "").strip()
+        if raw:
+            return raw
+        return f"Tier 3 · {default_tier3_label}" if default_tier3_label else ""
+
+
+def _tier_icon_prefix(tier_badge: str) -> str:
+    low = str(tier_badge or "").lower()
+    if low.startswith("tier 1"):
+        return "✨"
+    if low.startswith("tier 2+3"):
+        return "⚡"
+    if low.startswith("tier 2"):
+        return "☁️" if "cloudflare" in low else "🌐"
+    if low.startswith("tier 3"):
+        return "⚡"
+    return "ℹ️"
+
+
 def _translation_engine_badge_html(item: Dict[str, Any]) -> str:
-    """Renders a subtle non-intrusive badge when an item was processed by Local GPU AI or translated via MT."""
+    """Renders an honest tier & engine badge when an item was processed by AI or translated via MT."""
     eng = str((item or {}).get("translation_engine") or "").strip()
     if not eng:
         return ""
-    is_ai = bool((item or {}).get("ai_powered")) or ("gemma" in eng.lower() or "local gpu" in eng.lower())
-    label = f"✨ AI · {eng}" if is_ai else f"Translated via {eng}"
+    low = eng.lower()
+    if "cloudflare" in low:
+        label = f"☁️ Tier 2 AI · {eng}"
+    elif "mt fallback" in low and ("gemma" in low or "local gpu" in low):
+        label = f"✨ Tier 1+2 · {eng}"
+    elif bool((item or {}).get("ai_powered")) or ("gemma" in low or "local gpu" in low):
+        label = f"✨ Tier 1 AI · {eng}"
+    else:
+        label = f"Tier 2 MT · Translated via {eng}"
     esc = html.escape(label)
     return f'<span class="lang-label" title="{esc}">{esc}</span>'
 
@@ -1345,6 +1376,8 @@ def _render_x_metrics_html(p: Dict[str, Any]) -> str:
     sentiment = p.get("sentiment", "Neutral")
     if "Alert" in sentiment or "Critical" in sentiment:
         senti_class = "x-sentiment-alert"
+    elif "Negative" in sentiment:
+        senti_class = "x-sentiment-negative"
     elif "Positive" in sentiment:
         senti_class = "x-sentiment-positive"
     else:
@@ -1995,9 +2028,10 @@ def _show_read_in_app_dialog() -> None:
             if ft_tr.get("translated_text") or ft_tr.get("translated_title"):
                 st.session_state["ondemand_fulltext_view"][cache_id] = "en"
                 _ft_eng_lbl = str(ft_tr.get("translation_engine") or "").strip()
-                if ft_tr.get("ai_powered") and _ft_eng_lbl:
-                    tr_status.update(label=f"Translated by {_ft_eng_lbl}", state="complete", expanded=False)
-                    st.toast(f"Translated via {_ft_eng_lbl}", icon=":material/auto_awesome:")
+                _ft_tier_lbl = str(ft_tr.get("tier_badge") or _honest_tier_label(_ft_eng_lbl)).strip()
+                if _ft_tier_lbl:
+                    tr_status.update(label=f"Translated via {_ft_tier_lbl}", state="complete", expanded=False)
+                    st.toast(f"Translated via {_ft_tier_lbl}", icon=":material/auto_awesome:" if ft_tr.get("ai_powered") else ":material/translate:")
                 else:
                     tr_status.update(label="English translation ready", state="complete", expanded=False)
                     st.toast("Headline & full article translated to English", icon=":material/translate:")
@@ -2232,12 +2266,9 @@ def _show_read_in_app_dialog() -> None:
         reader_src = html.escape((item.get("source") or "").strip())
         reader_time = html.escape((item.get("exact_time") or item.get("relative_time") or "").strip())
         _rd_ft_obj = st.session_state.get("ondemand_fulltext", {}).get(cache_id) or {}
-        _rd_is_ai = bool(_rd_ft_obj.get("ai_powered")) or ("gemma" in _rd_eng.lower() or "local gpu" in _rd_eng.lower())
-        _rd_eng_meta = (
-            f"✨ AI · {html.escape(_rd_eng)}"
-            if (is_en_view and _rd_eng and _rd_is_ai)
-            else (f"Translated via {html.escape(_rd_eng)}" if (is_en_view and _rd_eng) else "")
-        )
+        _rd_tier_lbl = str(_rd_ft_obj.get("tier_badge") or _honest_tier_label(_rd_eng)).strip()
+        _rd_ico = _tier_icon_prefix(_rd_tier_lbl)
+        _rd_eng_meta = f"{_rd_ico} {html.escape(_rd_tier_lbl)}" if (is_en_view and _rd_tier_lbl) else ""
         meta_parts = [p for p in (reader_src, reader_time, _rd_eng_meta) if p]
         reader_meta_html = f'<div class="fulltext-reader-box__meta">{" · ".join(meta_parts)}</div>' if meta_parts else ""
 
@@ -2248,7 +2279,7 @@ def _show_read_in_app_dialog() -> None:
         ft_src_html = _render_source_link_html(ft_src)
 
         _partial_chip = '' if is_complete else '<span class="extraction-badge extraction-badge--partial" title="Partial extraction">⚠</span>'
-        _rd_ai_pill = f'<span class="lang-label" title="Translated by {html.escape(_rd_eng, quote=True)}">✨ AI · {html.escape(_rd_eng)}</span>' if (is_en_view and _rd_is_ai and _rd_eng) else ''
+        _rd_ai_pill = f'<span class="lang-label" title="Processed by {html.escape(_rd_tier_lbl, quote=True)}">{_rd_ico} {html.escape(_rd_tier_lbl)}</span>' if (is_en_view and _rd_tier_lbl) else ''
         _rd_unsaved = '<span class="share-draft-pill share-draft-pill--unsaved" title="Unsaved changes">●</span>' if (read_draft and has_unsaved) else ''
         _rd_sent = f'<span class="share-draft-pill share-draft-pill--sent" title="Already sent to WhatsApp">✓ Sent</span>' if persisted_sent else ''
         header_pills = f'{_partial_chip}{_rd_ai_pill}{_rd_unsaved}{_rd_sent}'
@@ -2604,6 +2635,7 @@ def _show_share_dialog() -> None:
         try:
             from nepal_fetcher import resolve_google_news_url
             res_link = resolve_google_news_url(item_link)
+            item["_gnews_checked"] = True
             if res_link and "news.google.com" not in res_link.lower():
                 item_link = res_link
                 item["link"] = res_link
@@ -2618,7 +2650,7 @@ def _show_share_dialog() -> None:
                 except Exception:
                     pass
         except Exception:
-            pass
+            item["_gnews_checked"] = True
 
     st.session_state.setdefault("ondemand_generated", {})
     st.session_state.setdefault("share_drafts", {})
@@ -2686,7 +2718,7 @@ def _show_share_dialog() -> None:
             draft["draft_headline"] = gen_headline
         if not is_x and "related_links" not in draft:
             draft["related_links"] = related_links
-        if not is_x and (time.time() - float(draft.get("_related_refreshed_ts") or 0.0)) > 90.0:
+        if not is_x and not draft.get("is_editing") and (time.time() - float(draft.get("_related_refreshed_ts") or 0.0)) > 600.0:
             try:
                 from nepal_summarizer import find_comprehensive_related_articles
                 fresh_rels = find_comprehensive_related_articles(
@@ -2787,8 +2819,12 @@ def _show_share_dialog() -> None:
 
     st.markdown('<div class="share-modal-anchor"></div>', unsafe_allow_html=True)
     _sh_eng = str(generated.get("translation_engine") or "").strip()
-    _sh_is_ai = bool(generated.get("ai_powered"))
-    _sh_badge_txt = f"AI · {_sh_eng}" if _sh_is_ai else f"Translated via {_sh_eng}"
+    _sh_tier_lbl = str(
+        generated.get("tier_badge")
+        or _honest_tier_label(_sh_eng, default_tier3_label=("" if is_x else "LexRank Extractive"))
+    ).strip()
+    _sh_badge_txt = f"{_tier_icon_prefix(_sh_tier_lbl)} {_sh_tier_lbl}" if _sh_tier_lbl else ""
+    _sh_rel_tier = str(generated.get("related_tier_badge") or "").strip() if (not is_x and eff_related) else ""
     _min_chips = (
         ('<span class="share-draft-pill share-draft-pill--unsaved" title="Unsaved changes">●</span>' if has_unsaved else "")
         + (
@@ -2797,7 +2833,11 @@ def _show_share_dialog() -> None:
         )
         + (
             f'<span class="lang-label" title="{html.escape(_sh_badge_txt, quote=True)}">{html.escape(_sh_badge_txt)}</span>'
-            if _sh_eng else ""
+            if _sh_badge_txt else ""
+        )
+        + (
+            f'<span class="lang-label" title="Related news matched by {html.escape(_sh_rel_tier, quote=True)}">Related: {html.escape(_sh_rel_tier)}</span>'
+            if _sh_rel_tier else ""
         )
     )
     if _min_chips:
@@ -3071,9 +3111,13 @@ def render_feed_item_with_actions(
                                 update_x_post_sentiment_in_db(_post_id_str, new_s)
                                 item["sentiment"] = new_s
                             _verified_map[item_uid] = v_res
-                            st.toast(f"AI verified sentiment: {new_s}", icon=":material/verified_user:")
+                            _v_tier_lbl = _honest_tier_label(v_res.get("engine_label", ""))
+                            st.toast(
+                                f"Verified sentiment: {new_s}" + (f" ({_v_tier_lbl})" if _v_tier_lbl else ""),
+                                icon=":material/verified_user:",
+                            )
                         else:
-                            st.warning("Local GPU AI is offline or busy.", icon=":material/memory:")
+                            st.warning("AI sentiment verifier is offline or busy (Tier 1 & Tier 2 unavailable).", icon=":material/memory:")
             ci += 1
         with cols[ci]:
             if st.button(
@@ -3098,7 +3142,9 @@ def render_feed_item_with_actions(
         if item_uid in _verified_map:
             _vr = _verified_map[item_uid]
             _rhet_tag = " · Sarcasm/Rhetoric detected" if _vr.get("is_sarcasm_or_rhetoric") else ""
-            st.caption(f":material/auto_awesome: **AI Alert Check ({_vr.get('sentiment')}{_rhet_tag}):** {_vr.get('reason', '')}")
+            _vr_tier = _honest_tier_label(_vr.get("engine_label", ""))
+            _vr_tier_part = f" · {_vr_tier}" if _vr_tier else ""
+            st.caption(f":material/auto_awesome: **AI Alert Check ({_vr.get('sentiment')}{_rhet_tag}{_vr_tier_part}):** {_vr.get('reason', '')}")
 
 
 def _on_show_more_feed(state_key: str) -> None:
@@ -5133,7 +5179,8 @@ def render_indian_press_section() -> None:
                     promoted_n = 0
                     excluded_n = 0
                     cur_u = _get_current_user()
-                    with st.spinner("Triaging borderline Indian Press stories on local GPU…"):
+                    _tr_engines_used = []
+                    with st.spinner("Triaging borderline Indian Press stories…"):
                         for b_art in borderline_items[:10]:
                             t_res = triage_indian_borderline_article(
                                 title=b_art.get("title", ""),
@@ -5147,11 +5194,14 @@ def render_indian_press_section() -> None:
                             if t_res.get("ok"):
                                 v = t_res["verdict"]
                                 rsn = t_res.get("reason", "")
+                                t_eng_tier = _honest_tier_label(t_res.get("engine_label", ""))
+                                if t_eng_tier and t_eng_tier not in _tr_engines_used:
+                                    _tr_engines_used.append(t_eng_tier)
                                 update_indian_article_relevance(
                                     canonical_id=b_art.get("canonical_id", ""),
                                     link=b_art.get("link", ""),
                                     relevance_status=v,
-                                    relevance_reason=f"[AI] {rsn}",
+                                    relevance_reason=f"[{t_eng_tier or 'AI'}] {rsn}",
                                 )
                                 if v == "substantive":
                                     promoted_n += 1
@@ -5160,15 +5210,20 @@ def render_indian_press_section() -> None:
                                 triaged_notes.append(f"**{v.upper()}** · {b_art.get('source', '')}: {b_art.get('title', '')[:70]} — *{rsn}*")
                     st.session_state.pop("_user_ai_cfg_cache", None)
                     if triaged_notes:
+                        from nepal_ai import LOCAL_AI_MODEL_LABEL
+                        _tr_eng_summary = ", ".join(_tr_engines_used) or f"Tier 1 · {LOCAL_AI_MODEL_LABEL}"
                         st.session_state["indian_ai_triage_report"] = triaged_notes
+                        st.session_state["indian_ai_triage_engine"] = _tr_eng_summary
                         _invalidate_ui_caches_after_indian_ingest()
-                        st.toast(f"AI triaged {len(triaged_notes)} items ({promoted_n} substantive, {excluded_n} excluded)", icon=":material/auto_awesome:")
+                        st.toast(f"Triaged {len(triaged_notes)} items via {_tr_eng_summary} ({promoted_n} substantive, {excluded_n} excluded)", icon=":material/auto_awesome:")
                         st.rerun()
                     else:
-                        st.warning("Local GPU AI server is offline or busy. Start it in Settings → Local AI Engine.", title="AI triage unavailable")
+                        st.warning("AI triage unavailable (Tier 1 GPU & Tier 2 Cloud offline or busy). Check Settings → Local AI Engine.", title="AI triage unavailable")
             if st.session_state.get("indian_ai_triage_report"):
                 with st.container(border=True):
-                    st.caption("✨ Triaged by Local GPU AI (Gemma 3 4B)")
+                    from nepal_ai import LOCAL_AI_MODEL_LABEL
+                    _triage_eng_hdr = str(st.session_state.get("indian_ai_triage_engine") or f"Tier 1 · {LOCAL_AI_MODEL_LABEL}")
+                    st.caption(f"{_tier_icon_prefix(_triage_eng_hdr)} Triaged by **{_triage_eng_hdr}**")
                     for note in st.session_state["indian_ai_triage_report"]:
                         st.markdown(f"- {note}")
             for b_art in borderline_items[:15]:
@@ -5665,19 +5720,42 @@ def _export_title_tokens(item: Dict[str, Any]) -> Set[str]:
     return {t for t in raw if t not in _EXPORT_STOPWORDS}
 
 
+def _export_bilingual_features(item: Dict[str, Any]) -> Tuple[Set[str], Set[str]]:
+    raw = item.get("raw_item") if isinstance(item.get("raw_item"), dict) else {}
+    t_str = str(raw.get("title") or item.get("title") or "").strip()
+    en_str = str(raw.get("headline_english") or item.get("headline_en") or item.get("headline_english") or "").strip()
+    s_str = str(raw.get("summary") or item.get("summary") or "").strip()
+    try:
+        from nepal_summarizer import _extract_unified_bilingual_features
+        t_feat, all_feat, _, _ = _extract_unified_bilingual_features(
+            title=t_str,
+            summary=s_str,
+            en_title=en_str,
+        )
+        return t_feat, all_feat
+    except Exception:
+        toks = _export_title_tokens(item)
+        return toks, toks
+
+
 def _group_related_export_items(
     items: List[Dict[str, Any]],
     manual_parent_overrides: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, Any]]:
     """
     Groups related news items directly below the main item based on manual parent
-    overrides (first) and headline token overlap (automatic).
+    overrides (first) and unified bilingual headline/feature overlap (automatic, ±24h).
     """
     if len(items) < 2:
         return items
+    try:
+        from nepal_summarizer import _BILATERAL_COUNTRY_MARKERS
+    except Exception:
+        _BILATERAL_COUNTRY_MARKERS = ()
+
     overrides = manual_parent_overrides or {}
     link_to_idx = {str(it.get("link") or "").strip(): idx for idx, it in enumerate(items) if it.get("link")}
-    tokens_list = [_export_title_tokens(it) for it in items]
+    feats_list = [_export_bilingual_features(it) for it in items]
 
     # Resolve manual parent links (only when target parent exists and is not self)
     forced_children: Dict[int, List[int]] = {}
@@ -5714,11 +5792,12 @@ def _group_related_export_items(
             child_copy["parent_link"] = main_link
             grouped.append(child_copy)
 
-        t_main = tokens_list[i]
-        if len(t_main) < 2:
+        t_main, all_main = feats_list[i]
+        if len(t_main) < 2 and len(all_main) < 2:
             continue
         dt_main = main_it.get("published_dt")
-        src_main = str(main_it.get("source") or "").strip().lower()
+        src_main = str(main_it.get("source") or main_it.get("source_label") or "").strip().lower()
+        c_main = {c for c in _BILATERAL_COUNTRY_MARKERS if c in all_main}
 
         for j in range(i + 1, len(items)):
             if used[j] or j in is_forced_child:
@@ -5727,23 +5806,34 @@ def _group_related_export_items(
             cand_lk = str(cand_it.get("link") or "").strip()
             if overrides.get(cand_lk) == "__NONE__":
                 continue
-            src_cand = str(cand_it.get("source") or "").strip().lower()
+            src_cand = str(cand_it.get("source") or cand_it.get("source_label") or "").strip().lower()
             if src_main and src_cand and src_main == src_cand:
                 continue
             dt_cand = cand_it.get("published_dt")
             if dt_main and dt_cand:
                 try:
-                    if abs((dt_main - dt_cand).total_seconds()) > 12 * 3600:
+                    if abs((dt_main - dt_cand).total_seconds()) > 24 * 3600:
                         continue
                 except Exception:
                     pass
-            t_cand = tokens_list[j]
-            if len(t_cand) < 2:
+            t_cand, all_cand = feats_list[j]
+            if len(t_cand) < 2 and len(all_cand) < 2:
                 continue
-            shared = t_main & t_cand
-            union_n = len(t_main | t_cand)
-            jaccard = (len(shared) / union_n) if union_n else 0.0
-            if len(shared) >= 3 or (len(shared) >= 2 and jaccard >= 0.34):
+            if c_main:
+                c_cand = {c for c in _BILATERAL_COUNTRY_MARKERS if c in all_cand}
+                if c_cand and not (c_main & c_cand):
+                    continue
+            shared_t = t_main & t_cand
+            union_t = len(t_main | t_cand)
+            t_jacc = (len(shared_t) / union_t) if union_t else 0.0
+            shared_all = all_main & all_cand
+            union_all = len(all_main | all_cand)
+            all_jacc = (len(shared_all) / union_all) if union_all else 0.0
+            if (
+                len(shared_t) >= 3
+                or (len(shared_t) >= 2 and t_jacc >= 0.30)
+                or (len(shared_all) >= 4 and all_jacc >= 0.24 and len(shared_t) >= 1)
+            ):
                 used[j] = True
                 child_copy = dict(cand_it)
                 child_copy["is_related_child"] = True
@@ -6383,21 +6473,26 @@ def render_export_analytics_section() -> None:
                     from nepal_fetcher import reclassify_uncategorized_with_ai
                     cur_u = _get_current_user()
                     reclass_cnt = 0
-                    with st.spinner("Re-classifying Uncategorized stories on local GPU…"):
+                    reclass_engines: List[str] = []
+                    with st.spinner("Re-classifying Uncategorized stories…"):
                         for g_it in grid_items[:15]:
                             rc = reclassify_uncategorized_with_ai(g_it.get("raw_item") or g_it, user=cur_u)
                             if rc.get("ok") and rc.get("changed") and rc.get("category") in STRUCTURED_CATEGORIES:
                                 _persist_story_category_override(g_it, rc["category"], sec_overrides)
                                 if rc["category"] in DIGEST_CATEGORIES:
                                     desel_links.discard(g_it.get("link"))
+                                rc_tier = _honest_tier_label(rc.get("engine_label", ""))
+                                if rc_tier and rc_tier not in reclass_engines:
+                                    reclass_engines.append(rc_tier)
                                 reclass_cnt += 1
                     st.session_state.pop("_user_ai_cfg_cache", None)
                     if reclass_cnt:
                         st.session_state["editor_ver_univ"] += 1
-                        st.toast(f"AI reclassified {reclass_cnt} story/stories", icon=":material/auto_awesome:")
+                        eng_note = f" via {', '.join(reclass_engines)}" if reclass_engines else ""
+                        st.toast(f"Reclassified {reclass_cnt} story/stories{eng_note}", icon=":material/auto_awesome:")
                         st.rerun()
                     else:
-                        st.info("No Uncategorized items could be reassigned (ensure Local GPU AI is online in Settings).")
+                        st.info("No Uncategorized items could be reassigned (ensure Tier 1 GPU or Tier 2 Cloud AI is available).")
             grid_rows = [
                 {
                     "✓": (it.get("link") not in desel_links) if it["is_digest"] else False,
@@ -6692,19 +6787,23 @@ def render_export_analytics_section() -> None:
                         )
                         st.session_state.pop("_user_ai_cfg_cache", None)
                         if ai_tr_res.get("ok") and ai_tr_res.get("headlines"):
+                            from nepal_ai import LOCAL_AI_MODEL_LABEL
                             synth_hls = ai_tr_res["headlines"]
+                            tr_tier_lbl = _honest_tier_label(ai_tr_res.get("engine_label") or LOCAL_AI_MODEL_LABEL)
                             st.session_state["ai_custom_trending_headlines"] = synth_hls
-                            st.session_state["ai_custom_trending_engine"] = ai_tr_res.get("engine_label") or "Gemma 3 4B · Local GPU"
+                            st.session_state["ai_custom_trending_engine"] = tr_tier_lbl
                             st.session_state["univ_trending_multiselect"] = synth_hls[:6]
-                            st.toast(f"Synthesized top trending headlines ({st.session_state['ai_custom_trending_engine']})", icon=":material/auto_awesome:")
+                            st.toast(f"Synthesized top trending headlines ({tr_tier_lbl})", icon=":material/auto_awesome:")
                             st.rerun()
                         else:
                             st.warning(
-                                "Local GPU AI server is offline or busy. Start it in Settings → Local AI Engine, or use manual headline selection.",
+                                "AI engine (Tier 1 GPU & Tier 2 Cloud) is offline or busy. Check Settings → Local AI Engine, or use manual headline selection.",
                                 title="AI synthesis unavailable",
                             )
             if st.session_state.get("ai_custom_trending_headlines"):
-                st.caption(f"✨ Trending headlines synthesized by {st.session_state.get('ai_custom_trending_engine') or 'Local GPU AI'}")
+                from nepal_ai import LOCAL_AI_MODEL_LABEL
+                _tr_eng_disp = _honest_tier_label(st.session_state.get("ai_custom_trending_engine") or LOCAL_AI_MODEL_LABEL)
+                st.caption(f"{_tier_icon_prefix(_tr_eng_disp)} Trending headlines synthesized by **{_tr_eng_disp}**")
             default_tr = [h for h in pinned_trending_titles if h in all_hl_options][:6] or all_hl_options[:6]
             chosen_trending = st.multiselect(
                 "Today's Top Trending News (up to 6 headlines)",
@@ -6783,14 +6882,16 @@ def render_export_analytics_section() -> None:
                             )
                             st.session_state.pop("_user_ai_cfg_cache", None)
                             if rd_res.get("ok"):
+                                _rd_tier_lbl = _honest_tier_label(rd_res.get("engine_label", ""), default_tier3_label="Standard Template")
                                 st.session_state["wa_roundup_draft_text"] = rd_res["draft_text"]
-                                st.session_state["wa_roundup_engine"] = rd_res.get("engine_label", "")
-                                st.toast(f"Roundup drafted ({rd_res.get('engine_label', '')})", icon=":material/check_circle:")
+                                st.session_state["wa_roundup_engine"] = _rd_tier_lbl
+                                st.toast(f"Roundup drafted ({_rd_tier_lbl})", icon=":material/check_circle:")
                 if st.session_state.get("wa_roundup_draft_text"):
-                    _wa_eng_lbl = str(st.session_state.get("wa_roundup_engine") or "").strip()
+                    _wa_eng_lbl = _honest_tier_label(str(st.session_state.get("wa_roundup_engine") or "").strip())
                     if _wa_eng_lbl:
-                        _wa_prefix = "✨ AI Drafted by" if ("gemma" in _wa_eng_lbl.lower() or "local gpu" in _wa_eng_lbl.lower()) else "⚡ Deterministic Fallback:"
-                        st.caption(f"{_wa_prefix} {_wa_eng_lbl}")
+                        _wa_ico = _tier_icon_prefix(_wa_eng_lbl)
+                        _wa_verb = "Deterministic Fallback:" if _wa_eng_lbl.lower().startswith("tier 3") else "AI Drafted by"
+                        st.caption(f"{_wa_ico} {_wa_verb} **{_wa_eng_lbl}**")
                     edited_roundup = st.text_area(
                         "WhatsApp Briefing Draft",
                         value=st.session_state["wa_roundup_draft_text"],
@@ -6949,6 +7050,7 @@ def _render_geopolitics_view(
     is_online: bool,
     cur_u: Dict[str, Any],
     ai_allowed: bool,
+    cf_ready: bool = False,
 ) -> None:
     """Executive analytics for Nepal geopolitics, bilateral tracks, and international politics."""
     import altair as alt
@@ -7084,11 +7186,11 @@ def _render_geopolitics_view(
             ) or "All Geopolitics"
         with f_col2:
             gen_geo_ai = st.button(
-                "AI Geopolitical Brief",
-                icon=":material/auto_awesome:",
+                "AI Geopolitical Brief" if (is_online or cf_ready) else "Geopolitical Brief (Tier 3)",
+                icon=":material/auto_awesome:" if (is_online or cf_ready) else ":material/bolt:",
                 key="btn_ana_geo_brief",
-                disabled=not (ai_allowed and is_online),
-                help="Synthesize an executive assessment of the selected geopolitical track on Local GPU AI",
+                disabled=not (ai_allowed or track_items),
+                help="Synthesize an executive assessment via Tier 1 GPU, Tier 2 Cloudflare AI, or Tier 3 Deterministic Engine",
                 width="stretch",
             )
 
@@ -7102,7 +7204,7 @@ def _render_geopolitics_view(
         if gen_geo_ai and track_items:
             from nepal_ai import generate_custom_intelligence_report
             from nepal_analytics import format_metrics_summary_for_prompt
-            with st.spinner(f"Synthesizing {track_pick} assessment on Local GPU…"):
+            with st.spinner(f"Synthesizing {track_pick} assessment…"):
                 rep = generate_custom_intelligence_report(
                     items=track_items,
                     report_title=f"{track_pick} — Geopolitical Assessment",
@@ -7113,12 +7215,13 @@ def _render_geopolitics_view(
                 )
             st.session_state.pop("_user_ai_cfg_cache", None)
             if rep.get("ok") and rep.get("report_markdown"):
+                rep_tier_lbl = _honest_tier_label(rep.get("engine_label", ""), default_tier3_label="Deterministic Analytical Engine")
                 st.session_state["ana_geo_ai_md"] = rep["report_markdown"]
-                st.session_state["ana_geo_ai_lbl"] = f"{track_pick} · {rep.get('engine_label', 'Local GPU AI')}"
-                st.toast(f"Generated {track_pick} brief ({rep.get('engine_label', '')})", icon=":material/auto_awesome:")
+                st.session_state["ana_geo_ai_lbl"] = f"{track_pick} · {_tier_icon_prefix(rep_tier_lbl)} {rep_tier_lbl}"
+                st.toast(f"Generated {track_pick} brief ({rep_tier_lbl})", icon=":material/auto_awesome:" if rep.get("ai_powered") else ":material/bolt:")
 
         if st.session_state.get("ana_geo_ai_md"):
-            with st.expander(f"✨ AI Assessment — {st.session_state.get('ana_geo_ai_lbl', '')}", expanded=True):
+            with st.expander(f"Assessment — {st.session_state.get('ana_geo_ai_lbl', '')}", expanded=True):
                 st.markdown(st.session_state["ana_geo_ai_md"])
 
         df_geo_tbl = pd.DataFrame([
@@ -7328,15 +7431,17 @@ def _render_custom_queries_view(
 
     st.session_state.setdefault("ai_qa_messages", [])
 
-    # Compact ChatGPT-style top bar: model selector badge + scope + New chat
-    eng_dot = "🟢" if is_online else ("🟡" if cf_ready else "⚪")
+    # Compact ChatGPT-style top bar: honest tier status badge + scope + New chat
+    from nepal_ai import LOCAL_AI_MODEL_LABEL, is_ai_circuit_open
+    cb_open = is_ai_circuit_open()
+    eng_dot = "🟢" if (is_online and not cb_open) else ("🟡" if cf_ready else "⚪")
     mode_tag = "Remote Tunnel" if gpu_health.get("is_remote") else "Local GPU"
-    if is_online:
-        eng_txt = f"{eng_dot} {gpu_health.get('model', 'Gemma 3 4B')} ({mode_tag})"
+    if is_online and not cb_open:
+        eng_txt = f"{eng_dot} Tier 1 · {gpu_health.get('model', LOCAL_AI_MODEL_LABEL)} ({mode_tag})"
     elif cf_ready:
-        eng_txt = f"{eng_dot} Cloudflare Workers AI (Free)"
+        eng_txt = f"{eng_dot} Tier 2 · Cloudflare Workers AI (Free — Tier 1 Offline)"
     else:
-        eng_txt = f"{eng_dot} Offline"
+        eng_txt = f"{eng_dot} Offline (Tier 1 & Tier 2 Unavailable)"
 
     hc1, hc2, hc3 = st.columns([2.2, 2.5, 0.9], vertical_alignment="center")
     with hc1:
@@ -7408,6 +7513,8 @@ def _render_custom_queries_view(
     for msg in st.session_state["ai_qa_messages"]:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
+            if msg.get("tier_badge"):
+                st.caption(f"{_tier_icon_prefix(msg['tier_badge'])} Answered by **{msg['tier_badge']}**")
             refs = msg.get("sources") or []
             if refs:
                 with st.expander(f"Referenced sources ({len(refs)})", expanded=False):
@@ -7434,17 +7541,27 @@ def _render_custom_queries_view(
 
         with st.chat_message("assistant"):
             pool_for_q = scoped_pool if scoped_pool else all_recs
+            qa_meta: Dict[str, Any] = {}
+            pre_target = (
+                f"✨ Tier 1 · {gpu_health.get('model', LOCAL_AI_MODEL_LABEL)}"
+                if (is_online and not is_ai_circuit_open())
+                else ("☁️ Tier 2 · Cloudflare Workers AI (Gemma 4 26B)" if cf_ready else "Offline")
+            )
             with st.status(":shimmer[Retrieving grounded evidence…]", type="compact") as st_box:
                 matched_items = _select_qa_evidence_items(prompt, pool_for_q, max_items=12)
-                st_box.update(label=f"Grounded on {len(matched_items)} monitored items ({scope_pick}) · ✨ Gemma 3 4B · Local GPU", state="complete")
+                st_box.update(label=f"Grounded on {len(matched_items)} monitored items ({scope_pick}) · Routing to {pre_target}", state="complete")
             answer_txt = st.write_stream(
                 stream_ask_the_monitor(
                     question=prompt,
                     context_items=matched_items,
                     timeframe_label=tf_lbl,
                     user=cur_u,
+                    out_meta=qa_meta,
                 )
             )
+            actual_qa_tier = str(qa_meta.get("tier_badge") or "").strip()
+            if actual_qa_tier:
+                st.caption(f"{_tier_icon_prefix(actual_qa_tier)} Answered by **{actual_qa_tier}**")
             if matched_items:
                 with st.expander(f"Referenced sources ({len(matched_items)})", expanded=False):
                     for idx_r, r_it in enumerate(matched_items, 1):
@@ -7461,6 +7578,7 @@ def _render_custom_queries_view(
             "role": "assistant",
             "content": str(answer_txt or ""),
             "sources": matched_items,
+            "tier_badge": actual_qa_tier,
         })
 
 
@@ -7469,6 +7587,7 @@ def _render_custom_report_builder_view(
     tf_lbl: str,
     is_online: bool,
     cur_u: Dict[str, Any],
+    cf_ready: bool = False,
 ) -> None:
     """Generates custom analytical reports tailored to user instructions and downloadable in DOCX, HTML, MD, CSV, or TXT."""
     from nepal_ai import generate_custom_intelligence_report
@@ -7557,9 +7676,14 @@ def _render_custom_report_builder_view(
                     key="ana_rep_fmt",
                 )
 
+            _rep_btn_suffix = (
+                " (Tier 1 · Local GPU AI)"
+                if is_online
+                else (" (Tier 2 · Cloudflare Workers AI)" if cf_ready else " (Tier 3 · Deterministic Engine)")
+            )
             gen_submit = st.form_submit_button(
-                "Generate Custom Report" + (" (Local GPU AI)" if is_online else " (Deterministic Mode)"),
-                icon=":material/auto_awesome:" if is_online else ":material/bolt:",
+                "Generate Custom Report" + _rep_btn_suffix,
+                icon=":material/auto_awesome:" if (is_online or cf_ready) else ":material/bolt:",
                 type="primary",
                 width="stretch",
             )
@@ -7594,21 +7718,26 @@ def _render_custom_report_builder_view(
                 )
             st.session_state.pop("_user_ai_cfg_cache", None)
             if res_rep.get("ok"):
+                _rep_tier_lbl = _honest_tier_label(
+                    res_rep.get("engine_label", ""),
+                    default_tier3_label="Deterministic Analytical Engine",
+                )
                 st.session_state["ana_built_report"] = {
                     "title": rep_title.strip() or "Nepal Intelligence Report",
                     "markdown": res_rep["report_markdown"],
-                    "engine_label": res_rep.get("engine_label", "Analytical Engine"),
+                    "engine_label": _rep_tier_lbl,
                     "ai_powered": bool(res_rep.get("ai_powered")),
                     "timeframe": tf_lbl,
                     "primary_format": rep_format_pref,
                     "items": filtered[:40],
                 }
-                st.toast(f"Report generated ({res_rep.get('engine_label', '')})", icon=":material/check_circle:")
+                st.toast(f"Report generated ({_rep_tier_lbl})", icon=":material/check_circle:")
 
     built = st.session_state.get("ana_built_report")
     if built:
         with st.container(border=True):
-            eng_badge = f"✨ AI · {built['engine_label']}" if built.get("ai_powered") else f"⚡ {built['engine_label']}"
+            _b_tier = _honest_tier_label(built.get("engine_label", ""), default_tier3_label="Deterministic Analytical Engine")
+            eng_badge = f"{_tier_icon_prefix(_b_tier)} {_b_tier}"
             st.caption(f"{eng_badge} · {len(built['items'])} grounded items · Window: {built['timeframe']}")
 
             # Editable preview so user can fine-tune before exporting in any format
@@ -7740,6 +7869,7 @@ def render_ai_analysis_section() -> None:
         width="stretch",
     ) or view_options[0]
 
+    cf_ready = bool(gpu_health.get("cf_fallback_ready"))
     if active_view == view_options[0]:
         with st.container(key="ana_view_geopolitics"):
             _render_geopolitics_view(
@@ -7748,6 +7878,7 @@ def render_ai_analysis_section() -> None:
                 is_online=is_online,
                 cur_u=cur_u,
                 ai_allowed=bool(access.get("allowed")),
+                cf_ready=cf_ready,
             )
     elif active_view == view_options[1]:
         with st.container(key="ana_view_sentiment"):
@@ -7769,6 +7900,7 @@ def render_ai_analysis_section() -> None:
                 tf_lbl=tf_lbl,
                 is_online=is_online,
                 cur_u=cur_u,
+                cf_ready=cf_ready,
             )
 
 
@@ -8497,30 +8629,37 @@ def render_settings_section() -> None:
             stop_local_ai_server,
         )
 
-        eng_info = check_local_ai_server_health(timeout=1.5)
+        eng_info = check_local_ai_server_health(timeout=1.5, force_refresh=bool(st.session_state.pop("_force_ai_health_refresh", False)))
         is_eng_on = bool(eng_info.get("online"))
         is_remote = bool(eng_info.get("is_remote"))
         auth_cfg = bool(eng_info.get("auth_configured"))
+        cf_cfg_on = bool(eng_info.get("cf_fallback_ready"))
+        _ctx_disp = int(eng_info.get("ctx_size") or 2048)
+        _mdl_lbl = str(eng_info.get("model") or "Gemma 4 E2B · Local GPU").replace(" · Local GPU", "").strip()
+        _mdl_gb = eng_info.get("model_size_gb") or 0.0
         with st.container(border=True):
-            st.markdown("##### Local Vulkan GPU Server (`llama.cpp` · AMD Radeon Pro 580X 8 GB)")
+            st.markdown("##### 3-Tier AI & NLP Engine Stack")
             if is_remote:
                 st.caption(
-                    "Connected to your iMac Radeon Pro 580X GPU over a secure remote tunnel (`LOCAL_AI_BASE_URL`). "
-                    "Process Start/Stop controls are disabled in remote mode; manage `llama-server` on the host iMac."
+                    "**Tier 1:** iMac Radeon Pro 580X GPU over remote tunnel (`LOCAL_AI_BASE_URL`) · "
+                    f"**Tier 2:** Cloudflare Workers AI (`{'Configured' if cf_cfg_on else 'Not Configured'}`) + Google/IndicTrans2 MT · "
+                    "**Tier 3:** Pure-Python LexRank & Bilingual Rules (Always Ready)."
                 )
             else:
                 st.caption(
-                    "Runs 100% offline inside your Radeon Pro 580X GPU VRAM via Vulkan/MoltenVK (`-ngl 99 -fa off -c 4096 -np 2`) "
-                    "with zero token fees and automatic fallback to deterministic LexRank whenever stopped."
+                    f"**Tier 1:** Local Vulkan GPU `llama-server` (`-ngl 99 -fa off -c {_ctx_disp} -np 1 --reasoning off`) · "
+                    f"**Tier 2:** Cloudflare Workers AI (`{'Configured' if cf_cfg_on else 'Not Configured'}`) + Google/IndicTrans2 MT · "
+                    "**Tier 3:** Pure-Python LexRank & Bilingual Rules (Always Ready)."
                 )
             e1, e2, e3, e4 = st.columns(4)
-            e1.metric("Engine Status", "Online" if is_eng_on else ("Loading…" if eng_info.get("status") == "loading_model" else "Offline"))
-            e2.metric("Mode", "Remote Tunnel" if is_remote else "Local GPU")
-            e3.metric("Bearer Auth", "Configured" if auth_cfg else "None")
+            e1.metric("Tier 1 (Local GPU)", "Online" if is_eng_on else ("Loading…" if eng_info.get("status") == "loading_model" else "Offline"))
+            e2.metric("Tier 2 (Cloudflare AI)", "Gemma 4 26B Ready" if cf_cfg_on else "Not Configured")
+            e3.metric("Tier 1 Mode / Auth", ("Tunnel" if is_remote else "Local") + (" · Auth" if auth_cfg else " · Open"))
             if is_remote:
-                e4.metric("Model (`Gemma 3 4B Q4`)", "Remote Host")
+                e4.metric("Tier 3 (LexRank NLP)", "Always Ready")
             else:
-                e4.metric("Model (`Gemma 3 4B Q4`)", "Ready (2.3 GB)" if eng_info.get("model_ready") else "Missing")
+                _sz_txt = f"Ready ({_mdl_gb:.1f} GB)" if (_mdl_gb and eng_info.get("model_ready")) else ("Ready" if eng_info.get("model_ready") else "Missing")
+                e4.metric(f"Model (`{_mdl_lbl} Q4`)", _sz_txt)
 
             b_start, b_stop, b_ref = st.columns(3, gap="small")
             with b_start:
@@ -8534,6 +8673,7 @@ def render_settings_section() -> None:
                 ):
                     with st.spinner("Launching llama-server on AMD Radeon Pro 580X (Vulkan)…"):
                         ok_s, msg_s = start_local_ai_server_background()
+                        st.session_state["_force_ai_health_refresh"] = True
                         if ok_s:
                             st.success(msg_s)
                             time.sleep(0.8)
@@ -8549,6 +8689,7 @@ def render_settings_section() -> None:
                     width="stretch",
                 ):
                     ok_k, msg_k = stop_local_ai_server()
+                    st.session_state["_force_ai_health_refresh"] = True
                     if ok_k:
                         st.info(msg_k)
                         st.rerun()
@@ -8556,6 +8697,7 @@ def render_settings_section() -> None:
                         st.warning(msg_k)
             with b_ref:
                 if st.button("Refresh Status", icon=":material/refresh:", key="btn_ref_local_ai", width="stretch"):
+                    st.session_state["_force_ai_health_refresh"] = True
                     st.rerun()
 
             st.caption(f"Endpoint: `{eng_info.get('base_url')}` · CLI launcher: `./run_local_ai.sh`")
@@ -8565,18 +8707,19 @@ def render_settings_section() -> None:
                 _ai_act_rows = _ai_act_sql(
                     """
                     SELECT feature,
+                           COALESCE(NULLIF(model_name, ''), 'Unknown') AS tier_engine,
                            COUNT(*) AS total_calls,
                            SUM(CASE WHEN cached_hit THEN 1 ELSE 0 END) AS cache_hits,
                            SUM(CASE WHEN fallback_used THEN 1 ELSE 0 END) AS fallbacks,
                            ROUND(AVG(NULLIF(latency_ms, 0)))::int AS avg_ms
                     FROM ai_usage_log
                     WHERE created_at >= NOW() - INTERVAL '24 hours'
-                    GROUP BY feature
+                    GROUP BY feature, COALESCE(NULLIF(model_name, ''), 'Unknown')
                     ORDER BY total_calls DESC;
                     """
                 )
                 if _ai_act_rows:
-                    with st.expander("Last 24h Local AI Task Activity", expanded=False):
+                    with st.expander("Last 24h AI Task Activity (by Feature & Actual Tier/Engine)", expanded=False):
                         st.dataframe(_ai_act_rows, width="stretch", hide_index=True)
             except Exception:
                 pass
@@ -8662,8 +8805,9 @@ def render_settings_section() -> None:
                                             role=vet_res["role"],
                                             profile_brief=vet_res["profile_brief"],
                                         )
+                                        _vet_tier = _honest_tier_label(vet_res.get("engine_label", ""))
                                         st.toast(
-                                            f"AI drafted profile for {handle_lbl}: {vet_res['category']} ({vet_res.get('risk_note', 'Clean')})",
+                                            f"Drafted profile for {handle_lbl} ({_vet_tier}): {vet_res['category']} ({vet_res.get('risk_note', 'Clean')})",
                                             icon=":material/psychology:",
                                         )
                                         st.rerun()

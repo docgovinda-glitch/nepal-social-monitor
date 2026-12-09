@@ -44,16 +44,17 @@ Tracks what leading Indian national dailies, broadcast networks, and border regi
 
 ---
 
-## 📑 Structured Nepali Media Classification (8 Categories)
-Every article published across Nepal's online news portals is automatically classified into the following 8 structured categories:
+## 📑 Structured Nepali Media Classification (7+2 Canonical Taxonomy)
+Every article published across Nepal's online news portals is automatically classified into the following 7+2 canonical categories:
 1. **🇮🇳 India in Nepal**: Indian activities, Embassy, visits, bilateral deals, SAARC, BIMSTEC, borders.
 2. **🇨🇳 China in Nepal**: Chinese projects, BRI, Embassy, visits, border points, investments.
-3. **🇵🇰 Pakistan in Nepal**: Diplomatic, trade, and bilateral affairs.
-4. **🇧🇩 Bangladesh in Nepal**: Bilateral trade, energy/power exports, transit, diplomatic news.
-5. **🏛 Nepal – Internal Politics**: Domestic political developments, parties, elections, parliament, constitution, judiciary.
-6. **🌐 Nepal – External Relations (Others)**: UN, EU, World Bank, IMF, US, Japan, Gulf states, embassies.
-7. **💰 Economy**: Markets, banking, monetary policy, trade, business, macroeconomic indicators, inflation.
-8. **📌 Others**: Trending public interest news excluding politics (tech, climate, sports, culture, disaster).
+3. **🇧🇩 Bangladesh in Nepal**: Bilateral trade, 40 MW power exports, transit, diplomatic news.
+4. **🇵🇰 Pakistan in Nepal**: Diplomatic, trade, and bilateral affairs.
+5. **🇳🇵 Nepal Internal**: Domestic politics, governance, parliament, constitution, judiciary, security, disasters, and major education, health, culture, and sports events.
+6. **🌐 Nepal-External**: UN, EU, World Bank, IMF, US, Japan, Gulf states, embassies, multilateral forums.
+7. **📈 Economy**: Nepal markets (NEPSE), banking (NRB), monetary policy, trade, business, macroeconomic indicators, inflation.
+8. **🌍 International News** *(non-digest)*: Global or third-country domestic news with no substantive Nepal link.
+9. **⚪ Uncategorized** *(non-digest)*: Low-signal or ambiguous items awaiting editorial or AI review.
 
 ---
 

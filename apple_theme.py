@@ -619,6 +619,7 @@ _PILL_AND_FEED_CARD_CSS = """
     .x-metrics-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .x-metric-item { font-weight: 500; }
     .x-sentiment-positive { background: var(--green-soft); color: var(--green); }
+    .x-sentiment-negative { background: rgba(255, 159, 10, 0.14); color: #C96A00; }
     .x-sentiment-alert { background: var(--red-soft); color: var(--red); }
 
     .wa-already-sent-notice {
@@ -3120,6 +3121,7 @@ _DARK_CSS_BODY = """
     .x-type-badge { color: #7DBBFF !important; }
     .x-post-text b { color: #7DBBFF !important; }
     .x-sentiment-positive { background: rgba(50, 215, 75, 0.18) !important; color: #6BE585 !important; }
+    .x-sentiment-negative { background: rgba(255, 159, 10, 0.2) !important; color: #FFB340 !important; }
     .x-sentiment-alert { background: rgba(255, 99, 99, 0.2) !important; color: #FF9B9B !important; }
     #scroll-sentinel, .feed-end-note { color: #A1A1AA !important; }
 
@@ -3324,6 +3326,7 @@ _POLISH2_CSS = """
     .feed-card-wrap .x-metric-item { background: transparent !important; padding: 0 !important; font-size: 0.76rem; color: var(--label-3) !important; gap: 4px; }
     .feed-card-wrap .x-sentiment-badge { background: transparent !important; padding: 0 !important; font-size: 0.74rem; font-weight: 650; }
     .feed-card-wrap .x-sentiment-positive { color: var(--green) !important; }
+    .feed-card-wrap .x-sentiment-negative { color: #D97706 !important; }
     .feed-card-wrap .x-sentiment-alert { color: var(--red) !important; }
 
     @media (max-width: 640px) {
