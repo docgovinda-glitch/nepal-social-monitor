@@ -946,6 +946,28 @@ def run_breaking_push_alerts_sweep() -> int:
     return sent_count
 
 
+_LAST_AI_RETENTION_CLEANUP_TIME = 0.0
+
+
+def run_ai_retention_cleanup_sweep(days: int = 30) -> None:
+    """Prunes old ai_response_cache (excluding system_* keys) and ai_usage_log rows older than `days`."""
+    try:
+        keep_days = max(7, int(days or 30))
+        query_supabase(
+            f"""
+            DELETE FROM ai_response_cache
+            WHERE feature NOT LIKE 'system_%'
+              AND created_at < NOW() - INTERVAL '{keep_days} days';
+            DELETE FROM ai_usage_log
+            WHERE created_at < NOW() - INTERVAL '{keep_days} days';
+            DELETE FROM ai_category_audit_log
+            WHERE created_at < NOW() - INTERVAL '{keep_days} days';
+            """
+        )
+    except Exception:
+        pass
+
+
 def _monitoring_daemon_loop(stop_ev: Optional[threading.Event] = None):
     """Background continuous loop that checks and ingests Nepali portals, Indian press, and X posts."""
     global _LAST_X_SCAN_TIME, _LAST_INDIAN_SCAN_TIME
@@ -1044,6 +1066,10 @@ def _monitoring_daemon_loop(stop_ev: Optional[threading.Event] = None):
                     _LAST_AI_BRIEF_PREWARM_TIME = now_sec
                     run_ai_top_brief_prewarm_sweep(batch_size=3)
                 run_breaking_push_alerts_sweep()
+                global _LAST_AI_RETENTION_CLEANUP_TIME
+                if (now_sec - _LAST_AI_RETENTION_CLEANUP_TIME) >= 86400.0:
+                    _LAST_AI_RETENTION_CLEANUP_TIME = now_sec
+                    run_ai_retention_cleanup_sweep(days=30)
             finally:
                 _INGEST_RUN_LOCK.release()
 

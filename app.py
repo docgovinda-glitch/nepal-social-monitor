@@ -3904,6 +3904,32 @@ def render_infinite_workspace_feed(
     if modal_action_requested is None:
         _process_component_event(ev, is_pre_pass=False)
 
+    _story_qp = (st.query_params.get("story") or "").strip() if hasattr(st, "query_params") else ""
+    if _story_qp and not st.session_state.get("active_modal") and st.session_state.get("_handled_story_param") != _story_qp:
+        st.session_state["_handled_story_param"] = _story_qp
+        try:
+            from nepal_news_store import esc_sql, query_supabase
+            _s_rows = query_supabase(
+                f"SELECT canonical_id, source, title, headline_english, summary, link, canonical_url, language, published_dt "
+                f"FROM articles WHERE canonical_id = {esc_sql(_story_qp)} LIMIT 1;"
+            ) or query_supabase(
+                f"SELECT canonical_id, source, title, headline_english, summary, link, canonical_url, language, published_dt "
+                f"FROM indian_media_articles WHERE canonical_id = {esc_sql(_story_qp)} LIMIT 1;"
+            ) or []
+            if _s_rows:
+                _sr = dict(_s_rows[0])
+                st.session_state["active_modal"] = {
+                    "type": "share",
+                    "item": _sr,
+                    "is_x": False,
+                    "cache_id": _story_qp,
+                    "item_uid": _story_qp,
+                    "item_link": str(_sr.get("link") or ""),
+                }
+                st.session_state["_active_modal_opened"] = False
+        except Exception:
+            pass
+
     active_m = st.session_state.get("active_modal")
     if active_m and not st.session_state.get("_active_modal_opened"):
         st.session_state["_active_modal_opened"] = True
@@ -4347,7 +4373,7 @@ def _sync_inline_html(pipes: Dict[str, Dict[str, Any]], final: bool = False) -> 
     return "".join(out)
 
 
-@st.fragment(run_every=2)
+@st.fragment(run_every=12)
 def _render_brand_sync() -> None:
     # Pause background polling while any modal dialog is active to avoid visual flickering
     if st.session_state.get("active_modal"):
@@ -4563,7 +4589,7 @@ def _format_sync_age(finished_at: float) -> str:
     return f"{age // 86400}d ago"
 
 
-@st.fragment(run_every=2)
+@st.fragment(run_every=12)
 def _render_sync_status_bar() -> None:
     """Inline sync status bar: per-stream pills plus a data-freshness chip."""
     snap = get_manual_sync_status()
@@ -8856,6 +8882,33 @@ def render_settings_section() -> None:
                 if isinstance(_sug_data, dict) and _sug_data.get("suggestions"):
                     st.caption(f"Analyzed {_sug_data.get('count', 0)} recent disagreements via {_sug_data.get('engine_label', 'AI')}")
                     st.markdown(_sug_data["suggestions"])
+
+                st.divider()
+                st.markdown("**Runtime Custom Category Rules** *(applied immediately at ingestion without code edits)*")
+                from nepal_fetcher import get_custom_category_rules_cached, save_custom_category_rules
+                _cur_rules = get_custom_category_rules_cached()
+                rc1, rc2, rc3, rc4 = st.columns([1.4, 1.5, 0.9, 0.8], vertical_alignment="bottom")
+                with rc1:
+                    _r_cat = st.selectbox("Category", options=list(STRUCTURED_CATEGORIES), key="custom_rule_cat")
+                with rc2:
+                    _r_kw = st.text_input("Keyword / Phrase (EN or NE)", key="custom_rule_kw", placeholder="e.g. Sensex, 40 MW")
+                with rc3:
+                    _r_mode = st.selectbox("Action", options=["include", "exclude"], key="custom_rule_mode")
+                with rc4:
+                    if st.button("Add Rule", icon=":material/add:", key="btn_add_custom_rule", width="stretch"):
+                        if _r_kw.strip():
+                            _new_rules = list(_cur_rules) + [{"category": _r_cat, "keyword": _r_kw.strip(), "mode": _r_mode}]
+                            if save_custom_category_rules(_new_rules):
+                                st.success(f"Added {_r_mode} rule `{_r_kw.strip()}` → `{_r_cat}`")
+                                st.rerun()
+                if _cur_rules:
+                    for idx_r, cr in enumerate(_cur_rules):
+                        c_txt, c_del = st.columns([5, 1], vertical_alignment="center")
+                        c_txt.caption(f"`{cr.get('mode', 'include').upper()}` **{cr.get('keyword')}** → *{cr.get('category')}*")
+                        if c_del.button("Remove", key=f"del_crule_{idx_r}", width="stretch"):
+                            _rem = [r for i_r, r in enumerate(_cur_rules) if i_r != idx_r]
+                            save_custom_category_rules(_rem)
+                            st.rerun()
 
     with tab_sm:
         from nepal_config import CANONICAL_X_CATEGORIES

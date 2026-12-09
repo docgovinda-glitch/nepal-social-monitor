@@ -453,6 +453,67 @@ def batch_fetch_full_content(articles: list, max_workers: int = 25, summarize_en
 
 # Category Taxonomy, Portals & parse_to_nepal_time live in nepal_config.py (imported above for compatibility)
 
+_CUSTOM_CAT_RULES_LOCK = threading.Lock()
+_CUSTOM_CAT_RULES_CACHE: Tuple[float, List[Dict[str, str]]] = (0.0, [])
+_CUSTOM_CAT_RULES_KEY = "__system_custom_cat_rules__"
+
+
+def get_custom_category_rules_cached() -> List[Dict[str, str]]:
+    """Loads runtime-editable custom category keyword rules (60s in-memory TTL)."""
+    global _CUSTOM_CAT_RULES_CACHE
+    now_m = time.monotonic()
+    with _CUSTOM_CAT_RULES_LOCK:
+        if (now_m - _CUSTOM_CAT_RULES_CACHE[0]) < 60.0:
+            return list(_CUSTOM_CAT_RULES_CACHE[1])
+    rules: List[Dict[str, str]] = []
+    try:
+        from nepal_news_store import query_supabase
+        if hasattr(query_supabase, "_mock_name"):
+            return []
+        rows = query_supabase(
+            f"SELECT response_json FROM ai_response_cache WHERE cache_key = '{_CUSTOM_CAT_RULES_KEY}' LIMIT 1;"
+        ) or []
+        if rows:
+            raw = rows[0].get("response_json")
+            val = json.loads(raw) if isinstance(raw, str) else raw
+            if isinstance(val, dict) and isinstance(val.get("rules"), list):
+                rules = [r for r in val["rules"] if isinstance(r, dict) and r.get("keyword") and r.get("category")]
+    except Exception:
+        rules = []
+    with _CUSTOM_CAT_RULES_LOCK:
+        _CUSTOM_CAT_RULES_CACHE = (now_m, list(rules))
+    return rules
+
+
+def save_custom_category_rules(rules: List[Dict[str, str]]) -> bool:
+    """Persists runtime-editable custom category keyword rules to Supabase and clears cache."""
+    global _CUSTOM_CAT_RULES_CACHE
+    clean = [
+        {
+            "category": str(r.get("category") or "").strip(),
+            "keyword": str(r.get("keyword") or "").strip(),
+            "mode": "exclude" if str(r.get("mode") or "").lower() == "exclude" else "include",
+        }
+        for r in (rules or [])
+        if str(r.get("category") or "").strip() and str(r.get("keyword") or "").strip()
+    ]
+    try:
+        from nepal_news_store import esc_sql, query_supabase
+        json_str = json.dumps({"rules": clean}, ensure_ascii=False)
+        query_supabase(
+            f"""
+            INSERT INTO ai_response_cache (cache_key, feature, item_id, model_name, response_json, created_at)
+            VALUES ('{_CUSTOM_CAT_RULES_KEY}', 'system_rules', 'custom_cat_rules', 'rules', {esc_sql(json_str)}::jsonb, NOW())
+            ON CONFLICT (cache_key) DO UPDATE SET response_json = EXCLUDED.response_json, created_at = NOW();
+            """
+        )
+        with _CUSTOM_CAT_RULES_LOCK:
+            _CUSTOM_CAT_RULES_CACHE = (time.monotonic(), list(clean))
+        return True
+    except Exception:
+        return False
+
+
 def classify_article_editorial(
     title: str,
     summary: str = "",
@@ -524,6 +585,16 @@ def classify_article_editorial(
         ]
     )
     is_nepali_portal = any(p["name"].lower() == source_lower for p in TOP_NEPAL_NEWS_PORTALS)
+
+    # Apply runtime-editable custom category rules (if configured by Admin)
+    for cr in get_custom_category_rules_cached():
+        c_cat = cr.get("category", "")
+        c_kw = cr.get("keyword", "").lower()
+        if c_cat in scores and c_kw and (c_kw in title_lower or c_kw in full_text):
+            if cr.get("mode") == "exclude":
+                scores[c_cat] = max(0, scores[c_cat] - 6)
+            else:
+                scores[c_cat] += 5 if c_kw in title_lower else 3
 
     # 1. Bilateral / Nepal Context Detector
     nepal_indicators = [
