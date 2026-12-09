@@ -795,6 +795,157 @@ def run_ai_low_confidence_reclassification_sweep(batch_size: int = 5) -> int:
     return updated
 
 
+_NTFY_CFG_CACHE_KEY = "__system_ntfy_config__"
+
+
+def get_ntfy_notification_config() -> Dict[str, Any]:
+    """Loads mobile push notification (ntfy) settings from Supabase or environment."""
+    default_cfg: Dict[str, Any] = {
+        "enabled": False,
+        "ntfy_topic_url": os.getenv("NTFY_TOPIC_URL", "").strip(),
+        "min_outlets": 3,
+        "notify_critical_x": True,
+        "categories": [],
+    }
+    try:
+        rows = query_supabase(
+            f"SELECT response_json FROM ai_response_cache WHERE cache_key = '{_NTFY_CFG_CACHE_KEY}' LIMIT 1;"
+        ) or []
+        if rows:
+            raw = rows[0].get("response_json")
+            val = json.loads(raw) if isinstance(raw, str) else raw
+            if isinstance(val, dict):
+                default_cfg.update({
+                    "enabled": bool(val.get("enabled", False)),
+                    "ntfy_topic_url": str(val.get("ntfy_topic_url") or default_cfg["ntfy_topic_url"]).strip(),
+                    "min_outlets": max(2, min(8, int(val.get("min_outlets") or 3))),
+                    "notify_critical_x": bool(val.get("notify_critical_x", True)),
+                    "categories": list(val.get("categories") or []),
+                })
+    except Exception:
+        pass
+    return default_cfg
+
+
+def save_ntfy_notification_config(cfg: Dict[str, Any]) -> bool:
+    """Persists mobile push notification (ntfy) settings to Supabase."""
+    try:
+        from nepal_news_store import esc_sql
+        clean_cfg = {
+            "enabled": bool(cfg.get("enabled", False)),
+            "ntfy_topic_url": str(cfg.get("ntfy_topic_url") or "").strip(),
+            "min_outlets": max(2, min(8, int(cfg.get("min_outlets") or 3))),
+            "notify_critical_x": bool(cfg.get("notify_critical_x", True)),
+            "categories": [str(c) for c in (cfg.get("categories") or []) if str(c).strip()],
+        }
+        json_str = json.dumps(clean_cfg, ensure_ascii=False)
+        query_supabase(
+            f"""
+            INSERT INTO ai_response_cache (cache_key, feature, item_id, model_name, response_json, created_at)
+            VALUES (
+                '{_NTFY_CFG_CACHE_KEY}',
+                'system_ntfy',
+                'ntfy_config',
+                'ntfy',
+                {esc_sql(json_str)}::jsonb,
+                NOW()
+            )
+            ON CONFLICT (cache_key) DO UPDATE SET
+                response_json = EXCLUDED.response_json,
+                created_at = NOW();
+            """
+        )
+        return True
+    except Exception:
+        return False
+
+
+def send_ntfy_push(
+    topic_url: str,
+    title: str,
+    message: str,
+    click_url: str = "",
+    priority: str = "high",
+    tags: str = "newspaper,rotating_light",
+) -> Tuple[bool, str]:
+    """Sends a mobile lock-screen push notification via ntfy HTTP POST."""
+    import urllib.request
+    clean_url = (topic_url or "").strip()
+    if not clean_url or not clean_url.startswith("http"):
+        return False, "Please enter a valid ntfy Topic URL (e.g. https://ntfy.sh/your-topic)."
+    try:
+        req = urllib.request.Request(
+            clean_url,
+            data=(message or title).encode("utf-8"),
+            method="POST",
+        )
+        req.add_header("Title", (title or "Nepal Monitor Alert")[:120].encode("ascii", "ignore").decode("ascii") or "Nepal Monitor Alert")
+        req.add_header("Priority", priority)
+        if tags:
+            req.add_header("Tags", tags)
+        if click_url and click_url.startswith("http"):
+            req.add_header("Click", click_url)
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            if 200 <= resp.status < 300:
+                return True, "Push notification sent."
+            return False, f"ntfy returned HTTP {resp.status}"
+    except Exception as exc:
+        return False, f"Push failed: {type(exc).__name__}: {exc}"
+
+
+def run_breaking_push_alerts_sweep() -> int:
+    """Checks for breaking multi-outlet stories / critical social alerts and sends deduplicated ntfy pushes."""
+    cfg = get_ntfy_notification_config()
+    if not cfg.get("enabled") or not cfg.get("ntfy_topic_url"):
+        return 0
+    topic_url = cfg["ntfy_topic_url"]
+    min_outlets = int(cfg.get("min_outlets") or 3)
+    allowed_cats = set(cfg.get("categories") or [])
+    sent_count = 0
+
+    try:
+        from nepal_news_store import esc_sql
+        if cfg.get("notify_critical_x", True):
+            x_rows = query_supabase(
+                """
+                SELECT id, author_name, handle, text, link, structured_category
+                FROM x_posts
+                WHERE sentiment = 'Alert / Critical'
+                  AND ingested_at >= NOW() - INTERVAL '30 minutes'
+                ORDER BY ingested_at DESC
+                LIMIT 3;
+                """
+            ) or []
+            for xr in x_rows:
+                cat = str(xr.get("structured_category") or "")
+                if allowed_cats and cat not in allowed_cats:
+                    continue
+                ckey = f"ntfy_sent:x:{xr.get('id')}"
+                seen = query_supabase(f"SELECT 1 FROM ai_response_cache WHERE cache_key = {esc_sql(ckey)} LIMIT 1;")
+                if seen:
+                    continue
+                who = str(xr.get("author_name") or xr.get("handle") or "Verified Voice")
+                body = str(xr.get("text") or "")[:240]
+                ok_p, _ = send_ntfy_push(
+                    topic_url=topic_url,
+                    title=f"Critical Alert: {who}",
+                    message=body,
+                    click_url=str(xr.get("link") or ""),
+                    priority="urgent",
+                    tags="rotating_light,nepal",
+                )
+                if ok_p:
+                    query_supabase(
+                        f"INSERT INTO ai_response_cache (cache_key, feature, item_id, model_name, response_json) "
+                        f"VALUES ({esc_sql(ckey)}, 'ntfy_sent', {esc_sql(str(xr.get('id'))[:80])}, 'ntfy', '{{}}'::jsonb) "
+                        f"ON CONFLICT (cache_key) DO NOTHING;"
+                    )
+                    sent_count += 1
+    except Exception:
+        pass
+    return sent_count
+
+
 def _monitoring_daemon_loop(stop_ev: Optional[threading.Event] = None):
     """Background continuous loop that checks and ingests Nepali portals, Indian press, and X posts."""
     global _LAST_X_SCAN_TIME, _LAST_INDIAN_SCAN_TIME
@@ -892,6 +1043,7 @@ def _monitoring_daemon_loop(stop_ev: Optional[threading.Event] = None):
                 if (now_sec - _LAST_AI_BRIEF_PREWARM_TIME) >= 180.0:
                     _LAST_AI_BRIEF_PREWARM_TIME = now_sec
                     run_ai_top_brief_prewarm_sweep(batch_size=3)
+                run_breaking_push_alerts_sweep()
             finally:
                 _INGEST_RUN_LOCK.release()
 

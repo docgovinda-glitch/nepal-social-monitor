@@ -8518,14 +8518,92 @@ def render_settings_section() -> None:
     m5.metric("Green API Ready", sum(1 for u in approved_users if u.get("id_instance") and u.get("sending_enabled")))
 
     pending_lbl = f"Pending Approvals ({len(pending_users)})" if pending_users else "Pending Approvals"
-    tab_pending, tab_users, tab_ai_eng, tab_sm, tab_mine, tab_chpwd = st.tabs([
+    tab_pending, tab_users, tab_ai_eng, tab_sm, tab_mine, tab_chpwd, tab_notif = st.tabs([
         pending_lbl,
         f"All Users ({len(users)})",
         "Local AI Engine",
         "Social Media (Pending & Audit)",
         "Green API",
         "Change Password",
+        "Mobile Alerts (ntfy)",
     ])
+
+    with tab_notif:
+        import secrets
+        from nepal_news_scheduler import (
+            get_ntfy_notification_config,
+            save_ntfy_notification_config,
+            send_ntfy_push,
+        )
+
+        st.markdown("##### Mobile Lock-Screen Push Notifications (`ntfy`)")
+        st.caption(
+            "Receive instant mobile lock-screen alerts for critical Nepal developments even when the web app is closed."
+        )
+        dl1, dl2, dl3 = st.columns(3, gap="small")
+        dl1.link_button("Download ntfy (iOS App Store)", "https://apps.apple.com/app/ntfy/id1625396347", icon=":material/phone_iphone:", width="stretch")
+        dl2.link_button("Download ntfy (Google Play)", "https://play.google.com/store/apps/details?id=io.heckel.ntfy", icon=":material/android:", width="stretch")
+        dl3.link_button("Open ntfy Web / Docs", "https://ntfy.sh", icon=":material/open_in_new:", width="stretch")
+
+        ntfy_cfg = get_ntfy_notification_config()
+        if "ntfy_topic_input" not in st.session_state:
+            st.session_state["ntfy_topic_input"] = ntfy_cfg.get("ntfy_topic_url") or ""
+
+        tc1, tc2 = st.columns([3, 1], vertical_alignment="bottom")
+        with tc1:
+            topic_val = st.text_input(
+                "Private ntfy Topic URL",
+                key="ntfy_topic_input",
+                placeholder="https://ntfy.sh/nsm-your-private-topic",
+                help="Subscribe to this exact topic name inside the ntfy app on your phone.",
+            )
+        with tc2:
+            if st.button("Generate Topic", icon=":material/casino:", key="btn_gen_ntfy_topic", width="stretch"):
+                st.session_state["ntfy_topic_input"] = f"https://ntfy.sh/nsm-{secrets.token_hex(6)}"
+                st.rerun()
+
+        ntfy_en = st.checkbox("Enable mobile push alerts", value=bool(ntfy_cfg.get("enabled")), key="ntfy_en_chk")
+        nc1, nc2 = st.columns(2)
+        with nc1:
+            ntfy_min_out = st.number_input("Min outlets for breaking story", min_value=2, max_value=8, value=int(ntfy_cfg.get("min_outlets") or 3), key="ntfy_min_out")
+        with nc2:
+            ntfy_crit_x = st.checkbox("Notify on Alert / Critical social posts", value=bool(ntfy_cfg.get("notify_critical_x", True)), key="ntfy_crit_x")
+
+        ntfy_cats = st.multiselect(
+            "Filter by categories (leave empty for all)",
+            options=list(STRUCTURED_CATEGORIES),
+            default=[c for c in (ntfy_cfg.get("categories") or []) if c in STRUCTURED_CATEGORIES],
+            key="ntfy_cats_sel",
+        )
+
+        nb1, nb2 = st.columns(2, gap="small")
+        with nb1:
+            if st.button("Save Notification Settings", icon=":material/save:", type="primary", key="btn_save_ntfy", width="stretch"):
+                ok_sv = save_ntfy_notification_config({
+                    "enabled": ntfy_en,
+                    "ntfy_topic_url": topic_val,
+                    "min_outlets": ntfy_min_out,
+                    "notify_critical_x": ntfy_crit_x,
+                    "categories": ntfy_cats,
+                })
+                if ok_sv:
+                    st.success("Notification settings saved.")
+                else:
+                    st.error("Failed to save notification settings.")
+        with nb2:
+            if st.button("Send Test Push", icon=":material/notifications_active:", key="btn_test_ntfy", width="stretch"):
+                ok_tp, msg_tp = send_ntfy_push(
+                    topic_url=topic_val,
+                    title="Nepal Monitor Test Alert",
+                    message="Mobile push notifications are connected and working.",
+                    click_url="https://ntfy.sh",
+                    priority="high",
+                    tags="white_check_mark,nepal",
+                )
+                if ok_tp:
+                    st.success(msg_tp)
+                else:
+                    st.error(msg_tp)
 
     with tab_pending:
         if not pending_users:
