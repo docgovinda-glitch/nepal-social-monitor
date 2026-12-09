@@ -11,7 +11,7 @@
     <div class="login-card">
       <div class="pill-live"><span class="dot"></span> LIVE MONITORING · NPT</div>
       <h1>Monitor & Analytics</h1>
-      <p class="sub">Unified intelligence across Nepali newsrooms, Indian press, and social voices.</p>
+      <p class="sub">Unified intelligence across Nepali newsrooms, Indian press, and verified social voices.</p>
       <form id="login-form">
         <input id="login-user" type="text" placeholder="First Name (or admin)" value="admin" required />
         <input id="login-pass" type="password" placeholder="Password" required />
@@ -32,10 +32,19 @@
         <button data-stream="nepali" class="tab">Portals</button>
         <button data-stream="indian" class="tab">Outlets</button>
         <button data-stream="x" class="tab">Social</button>
-        <button data-stream="qa" class="tab">Analysis</button>
+        <button data-stream="analysis" class="tab">Analysis</button>
+        <button data-stream="export" class="tab">Export</button>
         <button data-stream="health" class="tab">Health</button>
+        <button data-stream="settings" class="tab">Settings</button>
       </nav>
       <div class="actions">
+        <select id="time-select" class="time-select" title="Timeframe">
+          <option value="1">Last 1h</option>
+          <option value="6">Last 6h</option>
+          <option value="12">Last 12h</option>
+          <option value="24" selected>Last 24h</option>
+          <option value="168">Last 7d</option>
+        </select>
         <button id="theme-btn" class="btn-ghost" title="Toggle theme">◐</button>
         <button id="logout-btn" class="btn-ghost">Log out</button>
       </div>
@@ -43,7 +52,7 @@
 
     <main class="container">
       <div id="toolbar" class="toolbar">
-        <input id="search-input" type="search" placeholder="Search headlines, outlets, topics..." />
+        <input id="search-input" type="search" placeholder="Search headlines, outlets, topics (⌘K)..." />
         <select id="cat-select">
           <option value="All">All Categories</option>
           <option value="Nepal Internal">Nepal Internal</option>
@@ -53,15 +62,32 @@
           <option value="Pakistan in Nepal">Pakistan in Nepal</option>
           <option value="Nepal-External">Nepal-External</option>
           <option value="Economy">Economy</option>
+          <option value="International News">International News</option>
         </select>
-        <button id="refresh-btn" class="btn-secondary">↻ Refresh</button>
+        <select id="lang-select">
+          <option value="All">All Languages</option>
+          <option value="Nepali">Nepali</option>
+          <option value="English">English</option>
+          <option value="Hindi">Hindi</option>
+        </select>
+        <select id="sort-select">
+          <option value="newest">Newest First</option>
+          <option value="oldest">Oldest First</option>
+        </select>
+        <label class="chk-pill"><input type="checkbox" id="cluster-chk" checked /> +N outlets</label>
+        <button id="refresh-btn" class="btn-secondary">↻</button>
       </div>
 
       <section id="feed-list" class="feed-grid"></section>
 
-      <section id="qa-panel" class="qa-panel hidden">
-        <div class="qa-box">
-          <h2>Custom Queries (AI Q&A)</h2>
+      <section id="analysis-panel" class="hidden">
+        <div class="kpi-row" id="ana-kpis"></div>
+        <div class="ana-grid">
+          <div class="card"><h3>Coverage by Category</h3><div id="ana-cats"></div></div>
+          <div class="card"><h3>Social Sentiment Mix</h3><div id="ana-sents"></div></div>
+        </div>
+        <div class="qa-box" style="margin-top:16px">
+          <h3>Custom Queries (AI Q&A)</h3>
           <p class="sub">Grounded in latest monitored stories · Tier 1 (Local GPU) → Tier 2 (Cloudflare Gemma 4 26B)</p>
           <div id="qa-messages" class="qa-messages"></div>
           <form id="qa-form" class="qa-form">
@@ -71,7 +97,34 @@
         </div>
       </section>
 
-      <section id="health-panel" class="health-panel hidden"></section>
+      <section id="export-panel" class="hidden">
+        <div class="card">
+          <h3>Export & Briefing Builder</h3>
+          <p class="sub">Download the active filtered stream in CSV, Markdown, or Text format.</p>
+          <div class="card-actions" style="flex-wrap:wrap">
+            <button id="exp-csv" class="btn-primary" style="width:auto">Download CSV</button>
+            <button id="exp-md" class="btn-secondary">Download Markdown (.md)</button>
+            <button id="exp-txt" class="btn-secondary">Download Briefing (.txt)</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="health-panel" class="hidden"></section>
+
+      <section id="settings-panel" class="hidden">
+        <div class="card">
+          <h3>Mobile Lock-Screen Alerts (ntfy)</h3>
+          <p class="sub">Receive instant mobile push alerts even when the browser is closed.</p>
+          <div class="card-actions" style="margin-bottom:12px;flex-wrap:wrap">
+            <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" class="btn-secondary">iOS App Store ↗</a>
+            <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" class="btn-secondary">Google Play ↗</a>
+            <a href="https://ntfy.sh" target="_blank" class="btn-secondary">ntfy.sh ↗</a>
+          </div>
+          <input id="ntfy-url" type="url" placeholder="https://ntfy.sh/nsm-your-private-topic" />
+          <button id="ntfy-test" class="btn-primary" style="width:auto">Send Test Push</button>
+          <div id="ntfy-status" class="sub" style="margin-top:8px"></div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -83,10 +136,23 @@
       </div>
       <h2 id="brief-hl"></h2>
       <p id="brief-body" class="brief-body"></p>
-      <div class="modal-actions">
+      <div class="modal-actions" style="flex-wrap:wrap">
         <a id="brief-src" target="_blank" rel="noopener" class="btn-secondary">Source ↗</a>
+        <a id="brief-wa" target="_blank" rel="noopener" class="btn-secondary">WhatsApp ↗</a>
+        <button id="brief-link" class="btn-secondary">Copy Link</button>
         <button id="brief-copy" class="btn-primary">Copy Brief</button>
       </div>
+    </div>
+  </div>
+
+  <div id="read-modal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:720px;max-height:85vh;overflow-y:auto">
+      <div class="modal-head">
+        <span id="read-badge" class="tier-badge"></span>
+        <button id="read-close" class="btn-ghost">✕</button>
+      </div>
+      <h2 id="read-hl"></h2>
+      <div id="read-body" class="brief-body" style="white-space:pre-wrap"></div>
     </div>
   </div>
 
