@@ -1332,6 +1332,12 @@ def render_apple_article_card(item: Dict[str, Any], is_indian: bool = False, sho
         review_flag = ""
 
     sec_tags_html = _render_article_tags_html(item, is_indian=is_indian) if show_tags else ""
+    _cl_cnt = int(item.get("_cluster_count") or 0)
+    if _cl_cnt > 0:
+        _cl_srcs = ", ".join(str(s) for s in (item.get("_cluster_sources") or [])[:6])
+        _cl_lbl = f"+{_cl_cnt} outlet" if _cl_cnt == 1 else f"+{_cl_cnt} outlets"
+        _cl_title = html.escape(f"Also covered by: {_cl_srcs}", quote=True) if _cl_srcs else ""
+        sec_tags_html += f'<span class="sec-tag-chip" title="{_cl_title}">{_cl_lbl}</span>'
 
     lang = item.get("language", "")
     lang_badge = f'<span class="lang-label">{html.escape(lang)}</span>' if lang else ""
@@ -3606,6 +3612,54 @@ def _floor_60s(dt: datetime.datetime) -> datetime.datetime:
     return dt.replace(second=0, microsecond=0)
 
 
+def _cluster_live_feed_batch(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Collapses duplicate news coverage of the same event within a feed batch into 1 lead card + '+N outlets'."""
+    if not rows or len(rows) <= 1:
+        return rows
+    try:
+        from nepal_summarizer import _extract_unified_bilingual_features
+    except Exception:
+        return rows
+
+    leaders: List[Tuple[Dict[str, Any], Set[str], Set[str]]] = []
+    out_rows: List[Dict[str, Any]] = []
+    for r in rows:
+        ftype = r.get("_feed_type") or r.get("stream") or ""
+        if ftype == "x" or "raw_handle" in r or "handle" in r:
+            out_rows.append(r)
+            continue
+        tf, af, _, _ = _extract_unified_bilingual_features(
+            title=str(r.get("title") or ""),
+            summary=str(r.get("summary") or ""),
+            en_title=str(r.get("headline_english") or ""),
+        )
+        if len(af) < 3:
+            out_rows.append(r)
+            continue
+        src = str(r.get("source") or "").strip()
+        matched_leader = None
+        for lead_item, lead_tf, lead_af in leaders:
+            if src and src.lower() == str(lead_item.get("source") or "").strip().lower():
+                continue
+            shared_t = len(tf & lead_tf)
+            shared_a = len(af & lead_af)
+            union_a = len(af | lead_af) or 1
+            if (shared_t >= 3 or shared_a >= 6) and (shared_a / union_a) >= 0.28:
+                matched_leader = lead_item
+                break
+        if matched_leader is not None:
+            matched_leader["_cluster_count"] = int(matched_leader.get("_cluster_count") or 0) + 1
+            if src:
+                matched_leader.setdefault("_cluster_sources", []).append(src)
+        else:
+            r_copy = dict(r)
+            r_copy["_cluster_count"] = 0
+            r_copy["_cluster_sources"] = []
+            leaders.append((r_copy, tf, af))
+            out_rows.append(r_copy)
+    return out_rows
+
+
 def render_infinite_workspace_feed(
     workspace: str,
     renderer: Callable[[Dict[str, Any]], str],
@@ -3625,6 +3679,7 @@ def render_infinite_workspace_feed(
     wa_sent_map: Optional[Dict[str, Dict[str, Any]]] = None,
     prefetched_init: Optional[Dict[str, Any]] = None,
     platform: str = "",
+    cluster_stories: bool = False,
 ) -> Dict[str, int]:
     """
     Shared incremental infinite-scroll feed engine across Live Feed, Nepali Media, Indian Press, and X.
@@ -3672,8 +3727,9 @@ def render_infinite_workspace_feed(
     eff_wa_map = wa_sent_map if wa_sent_map is not None else _get_wa_sent_map()
 
     def _append_batch(rows: List[Dict[str, Any]], seq_idx: int) -> Dict[str, Any]:
+        eff_rows = _cluster_live_feed_batch(rows) if cluster_stories else rows
         html_parts: List[str] = []
-        for r in rows:
+        for r in eff_rows:
             dedup_key = (
                 r.get("_feed_type", workspace),
                 str(r.get("canonical_id") or r.get("id") or r.get("link") or ""),
@@ -5048,6 +5104,7 @@ def _toolbar_columns(ws_suffix: str, defaults: Dict[str, Any], only_theme: bool 
 def render_live_feed_section() -> None:
     st.session_state.setdefault("comb_cat_filter", CAT_FILTER_ALL_UNFILTERED)
     st.session_state.setdefault("comb_sort_mode", "Newest First")
+    st.session_state.setdefault("comb_cluster_stories", True)
     sel_comb_stream = "All Sources"
 
     _lf_pop = _toolbar_columns("lf", {"comb_cat_filter": CAT_FILTER_ALL_UNFILTERED, "comb_sort_mode": "Newest First"})
@@ -5059,6 +5116,7 @@ def render_live_feed_section() -> None:
             format_func=lambda s: f"⇅ {s}",
             key="comb_sort_mode",
         )
+        _cluster_on = st.checkbox("Group duplicate coverage (+N outlets)", key="comb_cluster_stories")
 
     _live_active = []
     if sel_comb_cat != CAT_FILTER_ALL_UNFILTERED:
@@ -5071,7 +5129,7 @@ def render_live_feed_section() -> None:
         "live",
     )
 
-    _sig = f"live|{active_preset}|tf{_tf_epoch}|v{_v_live}|{sel_comb_stream}|{sel_comb_cat}|{comb_sort_mode}|{search_query or ''}"
+    _sig = f"live|{active_preset}|tf{_tf_epoch}|v{_v_live}|{sel_comb_stream}|{sel_comb_cat}|{comb_sort_mode}|cl{int(bool(_cluster_on))}|{search_query or ''}"
 
     def _fetch_all_now():
         with st.spinner(_busy("feed", "all streams")):
@@ -5093,6 +5151,7 @@ def render_live_feed_section() -> None:
         on_fetch_now=_fetch_all_now,
         wa_sent_map=_shared_wa_sent_map,
         prefetched_init=(_prefetched_live_init if _sig == _prefetched_live_sig else None),
+        cluster_stories=bool(_cluster_on),
     )
 
 
