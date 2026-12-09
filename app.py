@@ -1263,7 +1263,7 @@ def _render_article_tags_html(item: Dict[str, Any], is_indian: bool = False) -> 
     if not sec_tags:
         return ""
     shown = sec_tags[:3]
-    chips = f'<span class="hl-chip hl-chip--cat">{html.escape(str(cat))}</span>' if cat else "".join(f'<span class="sec-tag-chip">#{html.escape(str(t))}</span>' for t in shown)
+    chips = f'<span class="sec-tag-chip">#{html.escape(str(shown[0]))}</span>'
     if len(shown) > 1:
         hidden = ", ".join(f"#{html.escape(str(t))}" for t in shown[1:])
         chips += f'<span class="sec-tag-chip sec-tag-more" title="{hidden}">+{len(shown) - 1}</span>'
