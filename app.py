@@ -21,7 +21,7 @@ import html
 import re
 import os
 import concurrent.futures
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from apple_theme import AUTH_CSS, theme_override_css
 

@@ -19,7 +19,7 @@ import urllib.request
 import urllib.parse
 import concurrent.futures
 from collections import Counter
-from typing import List, Dict, Any, Callable, Optional, Tuple
+from typing import List, Dict, Any, Callable, Optional, Set, Tuple
 from nepal_config import _has_devanagari
 
 logger = logging.getLogger("nepal_summarizer")
