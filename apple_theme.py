@@ -4709,6 +4709,51 @@ div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"]:not(
     -webkit-mask: url("data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222.2%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m13 17 5-5-5-5%22/%3E%3Cpath d=%22m6 17 5-5-5-5%22/%3E%3C/svg%3E") center / contain no-repeat !important;
     mask: url("data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222.2%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m13 17 5-5-5-5%22/%3E%3Cpath d=%22m6 17 5-5-5-5%22/%3E%3C/svg%3E") center / contain no-repeat !important;
 }
+div[data-testid="stDialog"]:has([data-testid="stForm"]) div[role="dialog"]:not(#a):not(#b) {
+    border-radius: 14px !important;
+    background: linear-gradient(165deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 255, 0.93) 100%) !important;
+    backdrop-filter: blur(32px) saturate(180%) !important;
+    -webkit-backdrop-filter: blur(32px) saturate(180%) !important;
+    border: 1px solid rgba(15, 23, 42, 0.08) !important;
+    box-shadow: 0 24px 60px -12px rgba(15, 23, 42, 0.16), 0 4px 16px rgba(15, 23, 42, 0.05) !important;
+    padding: 14px 18px 16px 18px !important;
+}
+div[data-testid="stDialog"]:has([data-testid="stForm"]) [data-testid="InputInstructions"] {
+    display: none !important;
+}
+div[data-testid="stDialog"]:has([data-testid="stForm"]) div[data-baseweb="input"]:not(#a):not(#b),
+div[data-testid="stDialog"]:has([data-testid="stForm"]) div[data-baseweb="input"]:not(#a):not(#b) > div:not(#a):not(#b) {
+    background: #FFFFFF !important;
+    border-radius: 8px !important;
+    min-height: 40px !important;
+}
+div[data-testid="stDialog"]:has([data-testid="stForm"]) div[data-baseweb="input"]:not(#a):not(#b) > div:first-child {
+    border: 1px solid rgba(15, 23, 42, 0.14) !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+}
+div[data-testid="stDialog"]:has([data-testid="stForm"]) div[data-baseweb="input"]:not(#a):not(#b) > div:first-child:focus-within {
+    border-color: #0066FF !important;
+    box-shadow: 0 0 0 3px rgba(0, 102, 255, 0.12) !important;
+}
+div[data-testid="stDialog"]:has([data-testid="stForm"]) button[kind="primaryFormSubmit"]:not(#a):not(#b) {
+    background: linear-gradient(180deg, #0A74FF 0%, #005CE6 100%) !important;
+    color: #FFFFFF !important;
+    border: none !important;
+    border-radius: 8px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    font-weight: 650 !important;
+    box-shadow: 0 3px 10px rgba(0, 102, 255, 0.24) !important;
+}
+div[data-testid="stDialog"]:has([data-testid="stForm"]) button[kind="secondaryFormSubmit"]:not(#a):not(#b) {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    border: 1px solid rgba(15, 23, 42, 0.14) !important;
+    border-radius: 8px !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    font-weight: 600 !important;
+}
 """
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _POPOVER_POLISH_CSS)
 FEED_CARD_CSS = _append_css(FEED_CARD_CSS, """
