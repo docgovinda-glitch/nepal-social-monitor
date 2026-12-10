@@ -1101,11 +1101,12 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
     }
 
     /* =========================================================================
-       FROSTED DAYLIGHT BRIEF MODAL (Single Unified Glass Container)
+       FROSTED DAYLIGHT MODAL (Brief + Read in App Single Unified Glass)
        ========================================================================= */
-    div[data-testid="stDialog"]:has(.share-modal-anchor) div[role="dialog"] {
-        max-width: 720px !important;
-        width: min(720px, 95vw) !important;
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[role="dialog"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[role="dialog"] {
+        max-width: 780px !important;
+        width: min(780px, 95vw) !important;
         border-radius: 26px !important;
         background: rgba(255, 255, 255, 0.72) !important;
         backdrop-filter: blur(36px) saturate(200%) !important;
@@ -1116,7 +1117,8 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
                     inset 0 1px 0 0 rgba(255, 255, 255, 0.95) !important;
         padding: 20px 26px 22px 26px !important;
     }
-    div[data-testid="stDialog"]:has(.share-modal-anchor) div[role="dialog"] > div:first-child {
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[role="dialog"] > div:first-child,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[role="dialog"] > div:first-child {
         display: none !important;
     }
     .frosted-brief-header {
@@ -1230,7 +1232,8 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         white-space: nowrap;
         line-height: 36px;
     }
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions button {
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions button,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions button {
         background: rgba(255, 255, 255, 0.82) !important;
         border: 1px solid rgba(15, 23, 42, 0.12) !important;
         box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
@@ -1241,12 +1244,14 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         padding: 4px 11px !important;
         border-radius: 10px !important;
     }
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions button:hover {
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions button:hover,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions button:hover {
         background: #FFFFFF !important;
         border-color: rgba(15, 23, 42, 0.22) !important;
         color: #0F172A !important;
     }
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_close_wrap button {
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_close_wrap button,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_close_wrap button {
         width: 32px !important;
         height: 32px !important;
         min-height: 32px !important;
@@ -1256,7 +1261,8 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         border: 1px solid rgba(15, 23, 42, 0.08) !important;
         color: #475569 !important;
     }
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row button[kind="primary"] {
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row button[kind="primary"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row button[kind="primary"] {
         background: rgba(220, 252, 231, 0.85) !important;
         color: #15803D !important;
         border: 1px solid rgba(22, 163, 74, 0.25) !important;
@@ -1266,11 +1272,14 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         font-size: 0.82rem !important;
         min-height: 36px !important;
     }
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row button[kind="primary"]:hover {
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row button[kind="primary"]:hover,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row button[kind="primary"]:hover {
         background: rgba(187, 247, 208, 0.95) !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_share_wrap button,
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_share_wrap a {
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_share_wrap a,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_share_wrap button,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_share_wrap a {
         background: #0066FF !important;
         color: #FFFFFF !important;
         border: none !important;

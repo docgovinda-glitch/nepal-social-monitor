@@ -1959,30 +1959,38 @@ def _render_read_send_fragment(
     )
     _user_wa_cfg = _get_current_user_greenapi_config()
     if not is_sending_active(session_approved=True, config=_user_wa_cfg):
-        _render_native_share_button(_wa_direct_txt, title=saved_headline, uid=f"rd_{item_uid}")
+        _nc1, _nc2 = st.columns([3.2, 1.0], vertical_alignment="center")
+        with _nc2:
+            with st.container(key="frosted_share_wrap"):
+                _render_native_share_button(_wa_direct_txt, title=saved_headline, uid=f"rd_{item_uid}")
         return
 
     _tg = targets if (targets and len(targets) > 1) else [{"name": dest_name, "id": selected_gid}]
     _multi = len(_tg) > 1
-    _bcols = st.columns([1] * len(_tg) + [0.85], gap="small")
     _clicked = None
-    for _i, _t in enumerate(_tg):
-        _short = " ".join(_t["name"].split()[:2]) if _multi else btn_label
-        with _bcols[_i]:
-            if st.button(
-                "Sent" if is_sent else _short,
-                icon=btn_icon,
-                type="secondary" if is_sent else "primary",
-                key=f"dlg_rd_conf_{item_uid}" + (f"_{_i}" if _multi else ""),
-                disabled=is_sent,
-                help=("Already sent" if is_sent else f"Send to {_t['name']}"),
-                on_click=_set_pending_dest,
-                args=("read", cache_id, _i),
-                width="stretch",
-            ):
-                _clicked = _i
-    with _bcols[-1]:
-        _render_native_share_button(_wa_direct_txt, title=saved_headline, uid=f"rd_{item_uid}")
+    with st.container(key="frosted_wa_row"):
+        _row_spec = [0.75] + [1.2] * len(_tg) + [1.45, 1.05]
+        _bcols = st.columns(_row_spec, vertical_alignment="center", gap="small")
+        with _bcols[0]:
+            st.markdown('<span class="frosted-send-label">QUICK SEND</span>', unsafe_allow_html=True)
+        for _i, _t in enumerate(_tg):
+            _short = " ".join(_t["name"].split()[:2]) if _multi else btn_label
+            with _bcols[1 + _i]:
+                if st.button(
+                    "Sent" if is_sent else _short,
+                    icon=":material/check:" if is_sent else ":material/chat:",
+                    type="secondary" if is_sent else "primary",
+                    key=f"dlg_rd_conf_{item_uid}" + (f"_{_i}" if _multi else ""),
+                    disabled=is_sent,
+                    help=("Already sent" if is_sent else f"Send to {_t['name']}"),
+                    on_click=_set_pending_dest,
+                    args=("read", cache_id, _i),
+                    width="stretch",
+                ):
+                    _clicked = _i
+        with _bcols[-1]:
+            with st.container(key="frosted_share_wrap"):
+                _render_native_share_button(_wa_direct_txt, title=saved_headline, uid=f"rd_{item_uid}")
     if _clicked is None and st.session_state.get("pending_read_send") == cache_id:
         _clicked = st.session_state.pop("pending_read_dest", 0)
     st.session_state.pop("pending_read_send", None)
@@ -2284,6 +2292,38 @@ def _show_read_in_app_dialog() -> None:
 
         st.markdown('<div class="read-modal-anchor"></div>', unsafe_allow_html=True)
         _rd_eng = str(fulltext_data.get("translation_engine") or "").strip()
+        _rd_ft_obj = st.session_state.get("ondemand_fulltext", {}).get(cache_id) or {}
+        _rd_tier_lbl = _clean_brief_model_label(str(_rd_ft_obj.get("tier_badge") or _honest_tier_label(_rd_eng)).strip())
+        _rd_status_html = (
+            '<span class="share-draft-pill share-draft-pill--unsaved">● Unsaved</span>'
+            if has_unsaved
+            else (
+                f'<span class="share-draft-pill share-draft-pill--sent">✓ Sent</span>'
+                if persisted_sent
+                else '<span class="frosted-ready-pill">● Ready</span>'
+            )
+        )
+        _top_l, _top_r = st.columns([4.4, 0.55], vertical_alignment="center", gap="small")
+        with _top_l:
+            st.markdown(
+                f'<div class="frosted-brief-header">'
+                f'<span class="frosted-brief-icon">📖</span>'
+                f'<span class="frosted-brief-title">Read in App</span>'
+                f'{_rd_status_html}'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+        with _top_r:
+            with st.container(key="frosted_close_wrap"):
+                st.button(
+                    "",
+                    icon=":material/close:",
+                    key=f"dlg_ft_cls_{item_uid}",
+                    help="Close",
+                    on_click=_on_read_req_close_guard,
+                    args=(dkey,),
+                )
+        st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
 
         if read_draft and read_draft.get("is_editing"):
             st.markdown(
@@ -2365,18 +2405,67 @@ def _show_read_in_app_dialog() -> None:
         _rd_words = len((shown_text or "").split())
         _rd_mins = max(1, round(_rd_words / 180)) if _rd_words >= 80 else 0
         _rd_readtime = f"{_rd_mins} min read" if _rd_mins else ""
-        _rd_ft_obj = st.session_state.get("ondemand_fulltext", {}).get(cache_id) or {}
-        _rd_tier_lbl = str(_rd_ft_obj.get("tier_badge") or _honest_tier_label(_rd_eng)).strip()
-        _rd_ico = _tier_icon_prefix(_rd_tier_lbl)
-        _rd_eng_meta = f"{_rd_ico} {html.escape(_rd_tier_lbl)}" if (is_en_view and _rd_tier_lbl) else ""
-        _src_pill_html = f'<span class="reader-source-pill">{reader_src}</span>' if reader_src else ""
-        _meta_tail = " · ".join(p for p in (reader_time, _rd_readtime, _rd_eng_meta) if p)
-        _meta_inner = f"{_src_pill_html} {_meta_tail}".strip()
-        reader_meta_html = f'<div class="fulltext-reader-box__meta">{_meta_inner}</div>' if _meta_inner else ""
+        _rd_eng_meta = _rd_tier_lbl if (is_en_view and _rd_tier_lbl) else ""
+        _meta_tail = " · ".join(p for p in (reader_src, reader_time, _rd_readtime, _rd_eng_meta) if p)
+        if _meta_tail:
+            _rd_pill_html = f'<span class="frosted-model-pill"><strong>{reader_src}</strong>{(" · " + " · ".join(p for p in (reader_time, _rd_readtime, _rd_eng_meta) if p)) if any((reader_time, _rd_readtime, _rd_eng_meta)) else ""}</span>'
+        else:
+            _rd_pill_html = ""
+
+        needs_tr = (ft_lang != "en") or _has_devanagari(raw_title) or _has_devanagari(fulltext_data.get("original_text", ""))
+        has_tr_btn = needs_tr or has_tr
+        _show_ai_tr_btn = bool(has_tr_btn and needs_tr and _is_user_ai_allowed("brief"))
+        _can_undo = bool(read_draft and read_draft.get("history"))
 
         body_paras = [p.strip() for p in re.split(r"\n\s*\n", (shown_text or "").strip()) if p.strip()]
         if body_paras and len(body_paras) > 1 and body_paras[0] in (raw_title, shown_title, base_shown_title):
             body_paras = body_paras[1:]
+        copy_body = "\n\n".join(body_paras) if body_paras else (shown_text or "").strip()
+        ft_copy_payload = format_reader_copy_payload(
+            headline=shown_title,
+            full_body=copy_body,
+            source_url=ft_src,
+            whatsapp_bold=False,
+        )
+
+        _meta_l, _meta_r = st.columns([2.2, 2.8], vertical_alignment="center", gap="small")
+        with _meta_l:
+            if _rd_pill_html:
+                st.markdown(_rd_pill_html, unsafe_allow_html=True)
+        with _meta_r:
+            with st.container(key="frosted_hdr_actions"):
+                _ut_spec = ([1] if has_tr_btn else []) + ([1] if _show_ai_tr_btn else []) + [0.9, 0.9, 0.9] + ([0.9] if _can_undo else [])
+                _ut_cols = st.columns(_ut_spec, vertical_alignment="center", gap="small")
+                _ui = 0
+                if has_tr_btn:
+                    with _ut_cols[_ui]:
+                        if needs_tr and not has_tr:
+                            st.button("Translate", help="Translate to English", icon=":material/translate:",
+                                      key=f"dlg_ft_tr_{item_uid}", on_click=_on_req_read_translate, args=(cache_id,), width="stretch")
+                        else:
+                            st.button("Original" if is_english_mode else "English", help="Switch between original and English",
+                                      icon=":material/swap_horiz:", key=f"dlg_ft_tog_{item_uid}",
+                                      on_click=_on_toggle_read_view, args=(cache_id,), width="stretch")
+                    _ui += 1
+                if _show_ai_tr_btn:
+                    with _ut_cols[_ui]:
+                        st.button("AI", help="AI Translate", icon=":material/auto_awesome:",
+                                  key=f"dlg_ft_tr_ai_{item_uid}", on_click=_on_req_read_translate_ai, args=(cache_id,), width="stretch")
+                    _ui += 1
+                with _ut_cols[_ui]:
+                    st.button("Edit", icon=":material/edit:", key=f"dlg_rd_edit_{item_uid}", help="Edit",
+                              on_click=_on_read_enter_edit, args=(dkey,), width="stretch")
+                with _ut_cols[_ui + 1]:
+                    _render_copy_button(ft_copy_payload, uid=f"dlg_ft_{item_uid}", icon_only=False)
+                with _ut_cols[_ui + 2]:
+                    st.button("Save", icon=":material/bookmark_border:" if has_unsaved else ":material/bookmark:",
+                              key=f"dlg_rd_save_bar_{item_uid}", disabled=not has_unsaved,
+                              help="Save draft without sending" if has_unsaved else "All changes saved",
+                              on_click=_on_read_save, args=(dkey, "", ""), width="stretch")
+                if _can_undo:
+                    with _ut_cols[_ui + 3]:
+                        st.button("Undo", icon=":material/undo:", key=f"dlg_rd_undo_{item_uid}",
+                                  help="Undo last saved edit", on_click=_on_read_undo, args=(dkey,), width="stretch")
 
         summary_callout_html = ""
         if body_paras and body_paras[0].lower().startswith("news summary"):
@@ -2406,23 +2495,20 @@ def _show_read_in_app_dialog() -> None:
                 body_paras = body_paras[_idx:]
 
         body_html = summary_callout_html + "".join(f'<p class="reader-para">{html.escape(p)}</p>' for p in body_paras)
-        ft_src_html = _render_source_link_html(ft_src)
-
-        _partial_chip = '' if is_complete else '<span class="extraction-badge extraction-badge--partial" title="Partial extraction">⚠</span>'
-        _rd_ai_pill = f'<span class="lang-label" title="Processed by {html.escape(_rd_tier_lbl, quote=True)}">{_rd_ico} {html.escape(_rd_tier_lbl)}</span>' if (is_en_view and _rd_tier_lbl) else ''
-        _rd_unsaved = '<span class="share-draft-pill share-draft-pill--unsaved" title="Unsaved changes">●</span>' if (read_draft and has_unsaved) else ''
-        _rd_sent = f'<span class="share-draft-pill share-draft-pill--sent" title="Already sent to WhatsApp">✓ Sent</span>' if persisted_sent else ''
-        header_pills = f'{_partial_chip}{_rd_ai_pill}{_rd_unsaved}{_rd_sent}'
         st.markdown(
-            f'<div class="fulltext-reader-box">'
-            f'{"<div class=fulltext-reader-box__header>" + header_pills + "</div>" if header_pills else ""}'
-            f'<div class="fulltext-reader-box__title">{reader_title}</div>'
-            f'{reader_meta_html}'
-            f'<div class="fulltext-reader-box__body">{body_html}</div>'
-            f'{ft_src_html}'
-            f'</div>',
+            f'<div class="frosted-brief-headline">{reader_title}</div>'
+            f'<div class="fulltext-reader-box__body">{body_html}</div>',
             unsafe_allow_html=True,
         )
+        _dom_lbl = _extract_source_domain(ft_src) or "Source"
+        if ft_src:
+            st.markdown(
+                f'<div class="frosted-source-label">Source:'
+                f'<a class="frosted-source-pill" href="{html.escape(ft_src, quote=True)}" target="_blank" rel="noopener noreferrer">'
+                f'🌐 {html.escape(_dom_lbl)} ↗</a></div>',
+                unsafe_allow_html=True,
+            )
+        st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
         if fulltext_data.get("error"):
             st.warning(fulltext_data["error"])
 
@@ -2473,100 +2559,9 @@ def _show_read_in_app_dialog() -> None:
                         args=(dkey,),
                     )
 
-        needs_tr = (ft_lang != "en") or _has_devanagari(raw_title) or _has_devanagari(fulltext_data.get("original_text", ""))
-        has_tr_btn = needs_tr or has_tr
-
-        if len(_wa_targets) > 1:
-            dest_name = _wa_dest_from_state(_wa_targets, _wa_grp_key)
-            selected_gid = _target_by_name[dest_name]
-
-        copy_body = "\n\n".join(body_paras) if body_paras else (shown_text or "").strip()
-        ft_copy_payload = format_reader_copy_payload(
-            headline=shown_title,
-            full_body=copy_body,
-            source_url=ft_src,
-            whatsapp_bold=False,
-        )
-
         if True:
             _multi_wa = len(_wa_targets) > 1
-            _show_ai_tr_btn = bool(has_tr_btn and needs_tr and _is_user_ai_allowed("brief"))
-            _can_undo = bool(read_draft and read_draft.get("history"))
-            _spec = ([1.25] if has_tr_btn else []) + ([1.05] if _show_ai_tr_btn else []) + [0.8, 0.95, 1.1] + ([0.95] if _can_undo else []) + ([1.1] if has_unsaved else [])
             with st.container(key=f"wa_actions_{item_uid}"):
-                cols = st.columns(_spec, vertical_alignment="center", gap="small")
-                ci = 0
-                if has_tr_btn:
-                    with cols[ci]:
-                        if needs_tr and not has_tr:
-                            st.button("Translate", help="Translate to English", icon=":material/translate:", type="primary",
-                                      key=f"dlg_ft_tr_{item_uid}", on_click=_on_req_read_translate, args=(cache_id,), width="stretch")
-                        else:
-                            st.button("Original" if is_english_mode else "English", help="Switch between original and English",
-                                      icon=":material/swap_horiz:", type="secondary", key=f"dlg_ft_tog_{item_uid}",
-                                      on_click=_on_toggle_read_view, args=(cache_id,), width="stretch")
-                    ci += 1
-                if _show_ai_tr_btn:
-                    with cols[ci]:
-                        st.button(
-                            "AI Translate",
-                            help="Chunked idiomatic translation on Local GPU AI (cached in DB)",
-                            icon=":material/auto_awesome:",
-                            type="secondary",
-                            key=f"dlg_ft_tr_ai_{item_uid}",
-                            on_click=_on_req_read_translate_ai,
-                            args=(cache_id,),
-                            width="stretch",
-                        )
-                    ci += 1
-                with cols[ci]:
-                    _render_copy_button(ft_copy_payload, uid=f"dlg_ft_{item_uid}", icon_only=False)
-                with cols[ci + 1]:
-                    st.button(
-                        "Edit",
-                        icon=":material/edit:",
-                        key=f"dlg_rd_edit_{item_uid}",
-                        help="Edit",
-                        on_click=_on_read_enter_edit,
-                        args=(dkey,),
-                        width="stretch",
-                    )
-                with cols[ci + 2]:
-                    st.button(
-                        "Save",
-                        icon=":material/save:",
-                        key=f"dlg_rd_save_bar_{item_uid}",
-                        disabled=not has_unsaved,
-                        help="Save draft without sending" if has_unsaved else "All changes saved",
-                        on_click=_on_read_save,
-                        args=(dkey, "", ""),
-                        width="stretch",
-                    )
-                ci += 3
-                if _can_undo:
-                    with cols[ci]:
-                        st.button(
-                            "Undo",
-                            icon=":material/undo:",
-                            key=f"dlg_rd_undo_{item_uid}",
-                            help="Undo last saved edit",
-                            on_click=_on_read_undo,
-                            args=(dkey,),
-                            width="stretch",
-                        )
-                    ci += 1
-                if has_unsaved:
-                    with cols[ci]:
-                        st.button(
-                            "Close",
-                            icon=":material/close:",
-                            key=f"dlg_ft_cls_{item_uid}",
-                            help="Close",
-                            on_click=_on_read_req_close_guard,
-                            args=(dkey,),
-                            width="stretch",
-                        )
-                    ci += 1
                 _render_read_send_fragment(
                     cache_id=cache_id,
                     item_uid=item_uid,
