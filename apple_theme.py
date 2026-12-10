@@ -4612,6 +4612,58 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
     border-top-left-radius: 0 !important;
     border-bottom-left-radius: 0 !important;
 }
+@media (max-width: 640px) {
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .frosted-model-pill,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .frosted-model-pill {
+        background: transparent !important;
+        border: none !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        display: inline !important;
+        font-size: 0.76rem !important;
+        line-height: 1.4 !important;
+    }
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stHorizontalBlock"]:has(.frosted-brief-header),
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stHorizontalBlock"]:has(.frosted-brief-header) {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+    }
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stHorizontalBlock"]:has(.frosted-brief-header) > div[data-testid="stColumn"]:first-child,
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stHorizontalBlock"]:has(.frosted-brief-header) > div[data-testid="stColumn"]:first-child {
+        flex: 1 1 100% !important;
+        width: 100% !important;
+    }
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stHorizontalBlock"]:has(.frosted-brief-header) > div[data-testid="stColumn"]:last-child,
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stHorizontalBlock"]:has(.frosted-brief-header) > div[data-testid="stColumn"]:last-child {
+        flex: 0 0 auto !important;
+        width: auto !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) {
+        flex-wrap: wrap !important;
+        row-gap: 8px !important;
+        gap: 6px !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child:not(#a):not(#b) {
+        flex: 1 1 100% !important;
+        width: 100% !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .frosted-send-label,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .frosted-send-label {
+        line-height: 1.2 !important;
+        display: block !important;
+    }
+    [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child:not(#a):not(#b) {
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+    }
+    [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) button:not(#a):not(#b) {
+        padding: 0 10px !important;
+        font-size: 0.78rem !important;
+    }
+}
 """
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _INLINE_EDIT_CSS)
 _POPOVER_POLISH_CSS = """
