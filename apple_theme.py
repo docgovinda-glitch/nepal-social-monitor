@@ -4550,13 +4550,14 @@ _RAIL_TOGGLE_CSS = """
   top: calc(var(--rail-gap, 10px) + 11px + env(safe-area-inset-top, 0px));
   bottom: auto;
   left: calc(max(var(--rail-gap, 10px), env(safe-area-inset-left, 0px)) + var(--rail-w, 76px) / 2 - 15px);
-  width: 30px; height: 30px; padding: 0; border: 0; border-radius: 10px;
+  width: 30px; height: 30px; padding: 0; border: 1px solid transparent; border-radius: 999px;
   background: transparent; color: var(--label-3, #6E6E73); box-shadow: none;
   display: grid; place-items: center; cursor: pointer; z-index: 1000001;
-  transition: left .22s ease, top .22s ease, background-color .15s ease, color .15s ease;
+  transition: left .22s ease, top .22s ease, background-color .15s ease, color .15s ease, border-color .15s ease, transform .15s ease;
   -webkit-tap-highlight-color: transparent;
 }
-#rail-toggle:hover { background: var(--fill, rgba(0, 0, 0, 0.06)); color: var(--label, #1d1d1f); }
+#rail-toggle:hover { background: var(--fill, rgba(15, 23, 42, 0.06)); border-color: rgba(15, 23, 42, 0.08); color: var(--label, #0F172A); }
+#rail-toggle:active { transform: scale(0.94); }
 #rail-toggle .rt-arr { transform-box: fill-box; transform-origin: center; transition: transform .22s ease; }
 .st-key-app_nav_seg:not(#a):not(#b):not(#c) { transition: transform .22s ease, box-shadow .22s ease, opacity .22s ease; }
 div[data-testid="stMainBlockContainer"], .block-container { transition: padding-left .22s ease; }
@@ -4564,11 +4565,25 @@ html[data-rail="collapsed"] { --rail-w: 0px !important; --rail-gap: 0px !importa
 html[data-rail="collapsed"] #rail-toggle {
   top: calc(12px + env(safe-area-inset-top, 0px)); bottom: auto;
   left: max(10px, env(safe-area-inset-left, 0px));
-  width: 34px; height: 34px; border-radius: 11px;
-  background: var(--rail-bg, rgba(255, 255, 255, 0.88));
-  border: 1px solid var(--rail-border, rgba(0, 0, 0, 0.08));
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.10);
+  width: 34px; height: 34px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.90);
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  color: #334155;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
   backdrop-filter: blur(18px) saturate(1.8); -webkit-backdrop-filter: blur(18px) saturate(1.8);
+}
+html[data-rail="collapsed"] #rail-toggle:hover {
+  background: #FFFFFF;
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #0F172A;
+}
+html[data-theme="dark"] #rail-toggle { color: rgba(226, 232, 240, 0.65); }
+html[data-theme="dark"] #rail-toggle:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.12); color: #F8FAFC; }
+html[data-theme="dark"][data-rail="collapsed"] #rail-toggle {
+  background: rgba(20, 22, 28, 0.86);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #E2E8F0;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
 }
 html[data-rail="collapsed"] #rail-toggle .rt-arr { transform: rotate(180deg); }
 html[data-rail="collapsed"] .st-key-app_nav_seg:not(#a):not(#b):not(#c) { transform: translateX(calc(-100% - 28px)); box-shadow: none !important; opacity: 0; pointer-events: none; }

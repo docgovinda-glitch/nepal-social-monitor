@@ -4502,7 +4502,7 @@ _RAIL_TOGGLE_JS = """
     var b = d.createElement('button');
     b.id = 'rail-toggle'; b.type = 'button';
     b.setAttribute('aria-label', 'Hide sidebar'); b.title = 'Hide sidebar';
-    b.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/><path class="rt-arr" d="M16 9.5L13.5 12l2.5 2.5"/></svg>';
+    b.innerHTML = '<svg class="rt-arr" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/></svg>';
     b.addEventListener('click', function () {
       var h = d.documentElement, collapsed = h.getAttribute('data-rail') === 'collapsed';
       if (collapsed) { h.removeAttribute('data-rail'); } else { h.setAttribute('data-rail', 'collapsed'); }
