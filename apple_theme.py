@@ -1103,19 +1103,39 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
     /* =========================================================================
        FROSTED DAYLIGHT MODAL (Brief + Read in App Single Unified Glass)
        ========================================================================= */
-    div[data-testid="stDialog"]:has(.share-modal-anchor) div[role="dialog"],
-    div[data-testid="stDialog"]:has(.read-modal-anchor) div[role="dialog"] {
+    div[data-testid="stDialog"]:has(.share-modal-anchor):not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor):not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[role="dialog"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[role="dialog"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogContent"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogContent"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.share-modal-anchor) > div:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) > div:not(#a):not(#b) {
         max-width: 780px !important;
         width: min(780px, 95vw) !important;
         border-radius: 24px !important;
-        background: linear-gradient(165deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 250, 255, 0.90) 100%) !important;
-        backdrop-filter: blur(44px) saturate(180%) !important;
-        -webkit-backdrop-filter: blur(44px) saturate(180%) !important;
-        border: 1px solid rgba(255, 255, 255, 0.96) !important;
+        background: #FCFEFF !important;
+        background-color: #FCFEFF !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[role="dialog"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[role="dialog"]:not(#a):not(#b) {
+        border: 1px solid rgba(15, 23, 42, 0.08) !important;
         box-shadow: 0 28px 70px -14px rgba(15, 23, 42, 0.16),
-                    0 4px 18px -2px rgba(15, 23, 42, 0.05),
-                    inset 0 1.5px 0 0 rgba(255, 255, 255, 1) !important;
+                    0 4px 18px -2px rgba(15, 23, 42, 0.05) !important;
         padding: 14px 22px 18px 22px !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogBody"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogBody"],
+    div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogBody"] > div,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogBody"] > div,
+    div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stLayoutWrapper"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stLayoutWrapper"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stHorizontalBlock"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stHorizontalBlock"]:not(#a):not(#b) {
+        background: transparent !important;
+        background-color: transparent !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogHeader"],
     div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogHeader"] {
@@ -4661,12 +4681,14 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
         min-height: 34px !important;
         padding: 0 !important;
     }
+    [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) {
         flex-wrap: wrap !important;
         row-gap: 8px !important;
         gap: 6px !important;
     }
+    [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child:not(#a):not(#b) {
         flex: 1 1 100% !important;
@@ -4677,6 +4699,7 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
         line-height: 1.2 !important;
         display: block !important;
     }
+    [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child:not(#a):not(#b) {
         flex: 0 0 96px !important;
