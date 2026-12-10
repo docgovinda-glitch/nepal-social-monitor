@@ -1,0 +1,16 @@
+name: Keep Cloud Run Warm (Daytime NPT)
+
+on:
+  schedule:
+    # 6:00 AM - 10:00 PM NPT (UTC+5:45) == 00:15 - 16:15 UTC
+    - cron: '*/10 0-16 * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Cloud Run /_stcore/health
+        run: |
+          code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 "https://nepal-social-monitor-321279128437.us-central1.run.app/_stcore/health" || echo "000")
+          echo "Cloud Run health HTTP=$code"

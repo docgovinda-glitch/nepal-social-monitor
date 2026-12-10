@@ -1,9 +1,13 @@
 .git
+.github
 .venv
 __pycache__
 *.pyc
 *.pyo
-*.pyd
+*.gguf
+*.bin
 .env
-.pytest_cache
-tests
+.env.*
+tests/
+*.log
+.DS_Store
