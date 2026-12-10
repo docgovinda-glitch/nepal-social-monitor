@@ -7810,22 +7810,21 @@ def _render_custom_queries_view(
     # Compact ChatGPT-style top bar: honest tier status badge + scope + New chat
     from nepal_ai import LOCAL_AI_MODEL_LABEL, is_ai_circuit_open
     cb_open = is_ai_circuit_open()
-    eng_dot = "🟢" if (is_online and not cb_open) else ("🟡" if cf_ready else "⚪")
-    mode_tag = "Remote Tunnel" if gpu_health.get("is_remote") else "Local GPU"
     if is_online and not cb_open:
-        eng_txt = f"{eng_dot} Tier 1 · {gpu_health.get('model', LOCAL_AI_MODEL_LABEL)} ({mode_tag})"
+        eng_badge_txt = f"✦ {gpu_health.get('model', LOCAL_AI_MODEL_LABEL)}"
     elif cf_ready:
-        eng_txt = f"{eng_dot} Tier 2 · Cloudflare Workers AI (Free — Tier 1 Offline)"
+        eng_badge_txt = "✦ Gemma 4 26B · Cloud"
     else:
-        eng_txt = f"{eng_dot} Offline (Tier 1 & Tier 2 Unavailable)"
+        eng_badge_txt = "Offline"
 
     hc1, hc3 = st.columns([4.2, 0.9], vertical_alignment="center")
     with hc1:
-        st.markdown(f"**{eng_txt}** · `{quota_lbl}`")
+        st.markdown(f'<span class="gem-model-pill">{html.escape(eng_badge_txt)}</span>', unsafe_allow_html=True)
     with hc3:
-        if st.button("New chat", icon=":material/add:", key="btn_clear_ai_qa", disabled=not bool(st.session_state["ai_qa_messages"]), width="stretch"):
-            st.session_state["ai_qa_messages"] = []
-            st.rerun()
+        if st.session_state["ai_qa_messages"]:
+            if st.button("New chat", icon=":material/edit_square:", key="btn_clear_ai_qa", width="stretch"):
+                st.session_state["ai_qa_messages"] = []
+                st.rerun()
 
     scope_pick = "All Streams"
     all_recs = snap["records"]
@@ -7843,11 +7842,12 @@ def _render_custom_queries_view(
     if not st.session_state["ai_qa_messages"]:
         st.markdown(
             """
-            <div style="text-align:center; padding: 56px 12px 28px 12px;">
-                <div style="font-size:1.55rem; font-weight:700; letter-spacing:-0.02em; color:var(--label, #1D1D1F);">
-                    What would you like to analyze?
+            <div class="gem-hero">
+                <div class="gem-hero__title">
+                    <span class="gem-sparkle">✦</span>
+                    <span class="gem-grad">Where should we start?</span>
                 </div>
-                <div style="font-size:0.88rem; color:var(--label-3, #6E6E73); margin-top:6px;">
+                <div class="gem-hero__sub">
                     Grounded in {cnt:,} monitored items · {tf_lbl}
                 </div>
             </div>
@@ -7856,13 +7856,11 @@ def _render_custom_queries_view(
         )
 
     for msg in st.session_state["ai_qa_messages"]:
-        with st.chat_message(msg["role"]):
+        with st.chat_message(msg["role"], avatar="✦" if msg["role"] == "assistant" else None):
             st.markdown(msg["content"])
-            if msg.get("tier_badge"):
-                st.caption(f"{_tier_icon_prefix(msg['tier_badge'])} Answered by **{msg['tier_badge']}**")
             refs = msg.get("sources") or []
             if refs:
-                with st.expander(f"Referenced sources ({len(refs)})", expanded=False):
+                with st.expander(f"Sources ({len(refs)})", expanded=False):
                     for idx_r, r_it in enumerate(refs, 1):
                         r_hl = r_it.get("headline_en") or r_it.get("title") or "Source"
                         r_lk = r_it.get("link") or ""
@@ -7873,7 +7871,7 @@ def _render_custom_queries_view(
                             st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}* (`{r_tn}`)")
 
     prompt = st.chat_input(
-        f"Ask anything about {len(scoped_pool):,} monitored items…",
+        "Ask Gemini-style Intelligence…",
         submit_mode="stop",
         disabled=not ai_usable,
         key="ana_qa_chat_input",

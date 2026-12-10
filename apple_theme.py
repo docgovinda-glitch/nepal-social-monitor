@@ -3823,6 +3823,12 @@ _DARK_CSS_BODY = """
         border-color: rgba(255, 255, 255, 0.08) !important;
         color: #F5F5F7 !important;
     }
+    .gem-model-pill {
+        background: rgba(255, 255, 255, 0.07) !important;
+        color: #E5E5EA !important;
+        border-color: rgba(255, 255, 255, 0.12) !important;
+    }
+    .gem-hero__sub { color: #A1A1AA !important; }
     input::placeholder, textarea::placeholder {
         color: #9CA3AF !important;
         opacity: 1 !important;
@@ -4937,6 +4943,69 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"
 }
 .st-key-frosted_hl_edit_wrap [data-testid="InputInstructions"] {
     display: none !important;
+}
+.st-key-ana_view_qa {
+    max-width: 780px !important;
+    margin: 0 auto !important;
+}
+.gem-model-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: #F1F5F9;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #334155;
+}
+.gem-hero {
+    text-align: center;
+    padding: 64px 12px 34px 12px;
+}
+.gem-hero__title {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    font-family: "Plus Jakarta Sans", "Inter", sans-serif;
+    font-size: clamp(1.75rem, 3.2vw, 2.35rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+}
+.gem-sparkle {
+    background: linear-gradient(135deg, #4285F4 0%, #9B72CB 50%, #D96570 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+.gem-grad {
+    background: linear-gradient(90deg, #4285F4 0%, #7C6FF6 48%, #38BDF8 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+.gem-hero__sub {
+    font-size: 0.88rem;
+    color: #64748B;
+    margin-top: 8px;
+}
+.st-key-ana_view_qa div[data-testid="stChatInput"]:not(#a):not(#b) {
+    max-width: 780px !important;
+    margin: 0 auto !important;
+    border-radius: 26px !important;
+    border: 1px solid rgba(15, 23, 42, 0.12) !important;
+    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06) !important;
+    padding: 4px 10px !important;
+    background: #FFFFFF !important;
+}
+.st-key-ana_view_qa div[data-testid="stChatInput"] button {
+    border-radius: 999px !important;
+}
+.st-key-ana_view_qa div[data-testid="stChatMessage"] {
+    border-radius: 18px !important;
+    padding: 10px 14px !important;
 }
 div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"],
 div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"],
