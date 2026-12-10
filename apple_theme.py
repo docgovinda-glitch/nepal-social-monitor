@@ -1108,10 +1108,8 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         max-width: 780px !important;
         width: min(780px, 95vw) !important;
         border-radius: 24px !important;
-        background: rgba(255, 255, 255, 0.78) !important;
-        backdrop-filter: blur(36px) saturate(200%) !important;
-        -webkit-backdrop-filter: blur(36px) saturate(200%) !important;
-        border: 1px solid rgba(255, 255, 255, 0.88) !important;
+        background: #FFFFFF !important;
+        border: 1px solid rgba(15, 23, 42, 0.08) !important;
         box-shadow: 0 24px 64px -12px rgba(15, 23, 42, 0.14),
                     0 4px 16px -2px rgba(15, 23, 42, 0.05),
                     inset 0 1px 0 0 rgba(255, 255, 255, 0.95) !important;
