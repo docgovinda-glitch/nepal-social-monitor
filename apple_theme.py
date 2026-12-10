@@ -1028,12 +1028,13 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
 
     /* Unified Copyable Brief / Translation Inset Panel */
     .unified-brief-box {
-        background: #F8FAFC;
-        border: 1px solid rgba(15, 23, 42, 0.09);
-        border-radius: 14px;
-        padding: 18px 20px;
-        margin: 8px 0 12px 0;
-        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+        background: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        border-top: 3px solid #2563EB;
+        border-radius: 18px;
+        padding: 22px 24px;
+        margin: 8px 0 14px 0;
+        box-shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.03);
     }
     .unified-brief-box__eyebrow {
         font-size: 0.72rem;
@@ -1047,23 +1048,23 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         gap: 6px;
     }
     .unified-brief-box__headline {
-        font-size: 1.10rem;
-        font-weight: 700;
-        line-height: 1.42;
+        font-size: 1.20rem;
+        font-weight: 800;
+        line-height: 1.38;
         color: #0F172A;
-        letter-spacing: -0.015em;
-        padding-bottom: 10px;
-        margin-bottom: 10px;
-        border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+        letter-spacing: -0.02em;
+        padding-bottom: 12px;
+        margin-bottom: 12px;
+        border-bottom: 1px solid rgba(15, 23, 42, 0.08);
         word-break: break-word;
     }
     .unified-brief-box__body {
-        font-size: 0.93rem;
-        line-height: 1.66;
-        color: #334155;
+        font-size: 0.96rem;
+        line-height: 1.72;
+        color: #1E293B;
         white-space: pre-wrap;
         word-break: break-word;
-        margin-bottom: 12px;
+        margin-bottom: 14px;
         user-select: all;
     }
     .unified-brief-box__profile {
@@ -1404,27 +1405,77 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         align-items: center;
         justify-content: space-between;
         flex-wrap: wrap;
-        gap: 6px;
-        background: linear-gradient(135deg, rgba(0, 102, 204, 0.05), rgba(0, 102, 204, 0.09));
-        border: 1px solid rgba(0, 102, 204, 0.16);
-        border-radius: 11px;
-        padding: 8px 12px;
-        margin: 6px 0 12px 0;
+        gap: 8px;
+        background: linear-gradient(135deg, #EFF6FF 0%, #FFFFFF 100%);
+        border: 1px solid rgba(37, 99, 235, 0.18);
+        border-left: 4px solid #2563EB;
+        border-radius: 14px;
+        padding: 11px 15px;
+        margin: 6px 0 14px 0;
+        box-shadow: 0 4px 14px -4px rgba(37, 99, 235, 0.10);
     }
     .editorial-edit-banner__tag {
         display: inline-flex;
         align-items: center;
-        font-size: 0.72rem;
-        font-weight: 750;
+        font-size: 0.74rem;
+        font-weight: 800;
         letter-spacing: 0.06em;
         text-transform: uppercase;
-        color: #0066CC;
+        color: #1D4ED8;
     }
     .editorial-edit-banner__hint {
-        font-size: 0.74rem;
+        font-size: 0.75rem;
         font-weight: 500;
         color: #64748B;
     }
+    .reader-source-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: #EFF6FF;
+        color: #1D4ED8;
+        border: 1px solid #DBEAFE;
+        font-size: 0.74rem;
+        font-weight: 600;
+    }
+    .reader-summary-callout {
+        background: linear-gradient(135deg, #EFF6FF 0%, #F8FAFC 100%);
+        border: 1px solid #DBEAFE;
+        border-left: 4px solid #2563EB;
+        border-radius: 14px;
+        padding: 14px 18px;
+        margin: 0 0 18px 0;
+    }
+    .reader-summary-callout__head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 0.74rem;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #1D4ED8;
+        margin-bottom: 8px;
+    }
+    .reader-summary-callout__sub {
+        font-size: 0.72rem;
+        font-weight: 600;
+        text-transform: none;
+        letter-spacing: 0;
+        color: #64748B;
+    }
+    .reader-summary-callout__list {
+        margin: 0;
+        padding-left: 18px;
+        font-size: 0.92rem;
+        line-height: 1.66;
+        color: #1E293B;
+    }
+    .reader-summary-callout__list li { margin-bottom: 5px; }
+    .reader-summary-callout__list li:last-child { margin-bottom: 0; }
 
     /* Dialog Headline Editor (stTextInput) - Override 34px pill chip constraint */
     div[data-testid="stDialog"] div[data-testid="stTextInput"] div[data-baseweb="input"],
