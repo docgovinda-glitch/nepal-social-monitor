@@ -2391,7 +2391,6 @@ def _show_read_in_app_dialog() -> None:
 
         needs_tr = (ft_lang != "en") or _has_devanagari(raw_title) or _has_devanagari(fulltext_data.get("original_text", ""))
         has_tr_btn = needs_tr or has_tr
-        _show_ai_tr_btn = bool(has_tr_btn and needs_tr and _is_user_ai_allowed("brief"))
         _can_undo = bool(read_draft and read_draft.get("history"))
 
         body_paras = [p.strip() for p in re.split(r"\n\s*\n", (shown_text or "").strip()) if p.strip()]
@@ -2414,14 +2413,14 @@ def _show_read_in_app_dialog() -> None:
                 else '<span class="frosted-ready-pill">● Ready</span>'
             )
         )
-        _meta_l, _meta_r = st.columns([3.4, 1.6] if not (has_tr_btn or _show_ai_tr_btn) else [3.0, 2.0], vertical_alignment="center", gap="small")
+        _meta_l, _meta_r = st.columns([3.4, 1.6] if not has_tr_btn else [3.1, 1.9], vertical_alignment="center", gap="small")
         with _meta_l:
             _rd_left = f"{_rd_status_html} {_rd_pill_html}".strip()
             if _rd_left:
                 st.markdown(f'<div class="frosted-brief-header">{_rd_left}</div>', unsafe_allow_html=True)
         with _meta_r:
             with st.container(key="frosted_hdr_actions"):
-                _ut_spec = ([1] if has_tr_btn else []) + ([1] if _show_ai_tr_btn else []) + [1, 1, 1] + ([1] if _can_undo else [])
+                _ut_spec = ([1] if has_tr_btn else []) + [1, 1, 1] + ([1] if _can_undo else [])
                 _ut_cols = st.columns(_ut_spec, vertical_alignment="center", gap="small")
                 _ui = 0
                 if has_tr_btn:
@@ -2433,11 +2432,6 @@ def _show_read_in_app_dialog() -> None:
                             st.button("", help="Switch between original and English",
                                       icon=":material/swap_horiz:", key=f"dlg_ft_tog_{item_uid}",
                                       on_click=_on_toggle_read_view, args=(cache_id,), width="stretch")
-                    _ui += 1
-                if _show_ai_tr_btn:
-                    with _ut_cols[_ui]:
-                        st.button("", help="AI Translate", icon=":material/auto_awesome:",
-                                  key=f"dlg_ft_tr_ai_{item_uid}", on_click=_on_req_read_translate_ai, args=(cache_id,), width="stretch")
                     _ui += 1
                 with _ut_cols[_ui]:
                     st.button("", icon=":material/edit:", key=f"dlg_rd_edit_{item_uid}", help="Edit",
