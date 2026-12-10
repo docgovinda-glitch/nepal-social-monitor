@@ -17,7 +17,7 @@ _DESIGN_TOKENS_CSS = """
         --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
 
         /* Neutrals */
-        --bg: #F8FAFC;
+        --bg: #FCFEFF;
         --surface: #FFFFFF;
         --surface-muted: #F1F5F9;
         --label: #0F172A;
@@ -3145,7 +3145,7 @@ AUTH_CSS = _append_css(AUTH_CSS, _AUTH_LIGHT_CSS)
 _APPLE_POLISH_CSS = """
     /* ===== Apple-grade polish: neutral greys, flat fills, hairlines, one blue ===== */
     :root {
-        --bg: #F5F5F7; --surface: #FFFFFF; --surface-muted: #F5F5F7;
+        --bg: #FCFEFF; --surface: #FFFFFF; --surface-muted: #F5F5F7;
         --label: #1D1D1F; --label-2: #424245; --label-3: #6E6E73;
         --separator: rgba(0, 0, 0, 0.08); --separator-strong: rgba(0, 0, 0, 0.14);
         --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.04);
@@ -4754,9 +4754,14 @@ div[data-testid="stDialog"]:has([data-testid="stForm"]) button[kind="secondaryFo
     min-height: 36px !important;
     font-weight: 600 !important;
 }
+html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+    background: #FCFEFF !important;
+    background-color: #FCFEFF !important;
+}
 """
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _POPOVER_POLISH_CSS)
 FEED_CARD_CSS = _append_css(FEED_CARD_CSS, """
+html, body { background: #FCFEFF !important; }
 .x-post-header__meta { flex-grow: 1; }
 .x-post-header__meta .hl-chip--ok { margin-left: auto; }
 .feed-card-wrap:not(:has(.x-post-card)) {
