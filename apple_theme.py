@@ -4648,7 +4648,6 @@ FEED_CARD_CSS = _append_css(FEED_CARD_CSS, """
     border-color: rgba(15, 23, 42, 0.16) !important;
     box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.08) !important;
 }
-.feed-card-wrap:not(:has(.x-post-card)) .apple-news-card {
 .feed-card-wrap:not(:has(.x-post-card)) .apple-news-card,
 .feed-card-wrap:not(:has(.x-post-card)) .hl-card {
     flex: 1 1 auto !important;
