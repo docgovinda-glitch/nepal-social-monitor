@@ -189,14 +189,13 @@ def _render_native_share_button(text: str, title: str = "", uid: str = "share") 
         f"""
         <div style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;">
           <button id="{btn_id}" type="button" style="
-            width:100%;height:36px;border:none;border-radius:12px;
-            background:linear-gradient(180deg,#0A74FF 0%,#005CE6 100%);
-            color:#FFFFFF;font-size:13.2px;font-weight:650;letter-spacing:-0.01em;
-            box-shadow:0 3px 10px rgba(0,102,255,0.26),inset 0 1px 0 rgba(255,255,255,0.22);
+            width:100%;height:36px;border:1px solid rgba(15,23,42,0.12);border-radius:11px;
+            background:#F8FAFC;color:#0F172A;font-size:13px;font-weight:600;letter-spacing:-0.01em;
+            box-shadow:0 1px 2px rgba(15,23,42,0.04);
             cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;
-            transition:transform .12s ease,opacity .15s ease;
-          ">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            transition:background .15s ease,border-color .15s ease;
+          " onmouseover="this.style.background='#FFFFFF';this.style.borderColor='rgba(15,23,42,0.22)'" onmouseout="this.style.background='#F8FAFC';this.style.borderColor='rgba(15,23,42,0.12)'">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0066FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
               <polyline points="16 6 12 2 8 6"/>
               <line x1="12" y1="2" x2="12" y2="15"/>
