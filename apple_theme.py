@@ -1091,12 +1091,12 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         font-size: 0.78rem;
         line-height: 1.4;
         color: #64748B;
-        padding-top: 8px;
-        margin-top: 8px;
-        border-top: 1px dashed rgba(15, 23, 42, 0.08);
+        padding-top: 0;
+        margin-top: 6px;
+        border-top: none;
         display: flex;
-        align-items: flex-start;
-        gap: 8px;
+        align-items: center;
+        gap: 6px;
         flex-wrap: wrap;
     }
 
@@ -1224,8 +1224,9 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         gap: 6px;
         flex-wrap: wrap;
         min-height: 28px;
-        padding-bottom: 12px;
-        margin: 4px 0 4px 0 !important;
+        padding: 10px 0 12px 0;
+        margin: 4px 0 2px 0 !important;
+        border-top: 1px solid rgba(15, 23, 42, 0.08);
         border-bottom: 1px solid rgba(15, 23, 42, 0.08);
     }
     a.frosted-source-pill {
