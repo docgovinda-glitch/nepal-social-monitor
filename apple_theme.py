@@ -4773,8 +4773,8 @@ div[data-testid="stElementContainer"]:has(> .st-key-sync_pill), div[data-testid=
 @keyframes nm-pill-out { to { opacity: 0; transform: translateY(8px); visibility: hidden; } }
 
 div[data-testid="stElementContainer"]:has(> [class*="st-key-busy_pill"]), div[data-testid="stLayoutWrapper"]:has(> [class*="st-key-busy_pill"]) { position: sticky !important; top: 0; z-index: 50; margin: 0 !important; }
-div[data-testid="stElementContainer"]:has(> [class*="st-key-busy_pill"]):not(:has([data-testid="stStatusWidget"])),
-div[data-testid="stLayoutWrapper"]:has(> [class*="st-key-busy_pill"]):not(:has([data-testid="stStatusWidget"])) { display: none !important; }
+div[data-testid="stElementContainer"]:has(> [class*="st-key-busy_pill"]):not(:has([data-testid="stExpander"], [data-testid="stSpinner"], [role="progressbar"])),
+div[data-testid="stLayoutWrapper"]:has(> [class*="st-key-busy_pill"]):not(:has([data-testid="stExpander"], [data-testid="stSpinner"], [role="progressbar"])) { display: none !important; }
 [class*="st-key-busy_pill"]:not(#a):not(#b) { position: static !important; width: 100% !important; }
 [class*="st-key-busy_pill"] [data-testid="stExpander"], [class*="st-key-busy_pill"] details { border-radius: 14px !important; background: var(--surface-muted, #F5F5F7) !important; border: 0 !important; box-shadow: 0 2px 10px rgba(0,0,0,.08) !important; overflow: hidden; }
 [class*="st-key-busy_pill"] summary { padding: 8px 12px !important; font-size: .82rem !important; }
