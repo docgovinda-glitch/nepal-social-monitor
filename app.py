@@ -2345,6 +2345,7 @@ def _show_read_in_app_dialog() -> None:
                 f"Headline ({lang_lbl if not is_english_mode else 'English'})",
                 value=read_draft.get("draft_headline") or "",
                 key=hl_key,
+                label_visibility="collapsed",
             )
             read_draft["draft_headline"] = edited_hl or ""
             current_draft_headline = read_draft["draft_headline"].strip()
@@ -2354,6 +2355,7 @@ def _show_read_in_app_dialog() -> None:
                 value=read_draft.get("draft_body") or "",
                 height=260,
                 key=ta_key,
+                label_visibility="collapsed",
             )
             read_draft["draft_body"] = edited_body or ""
             current_draft_body = read_draft["draft_body"].strip()
@@ -3118,6 +3120,7 @@ def _show_share_dialog() -> None:
                 "Headline (English)",
                 value=draft.get("draft_headline") or "",
                 key=hl_key,
+                label_visibility="collapsed",
             )
             draft["draft_headline"] = edited_hl or ""
             current_draft_headline = draft["draft_headline"].strip()
@@ -3126,7 +3129,7 @@ def _show_share_dialog() -> None:
             value=draft["draft_content"],
             height=160,
             key=ta_key,
-            label_visibility="visible" if not is_x else "collapsed",
+            label_visibility="collapsed",
         )
         draft["draft_content"] = edited_val or ""
         current_draft_text = draft["draft_content"].strip()
