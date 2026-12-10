@@ -4672,7 +4672,10 @@ FEED_CARD_CSS = _append_css(FEED_CARD_CSS, """
     justify-content: space-between !important;
     gap: 14px !important;
     padding: 12px 16px !important;
-    border-radius: 14px !important;
+    border-radius: 0 !important;
+    background: linear-gradient(165deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 250, 255, 0.90) 100%) !important;
+    backdrop-filter: blur(20px) saturate(160%) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(160%) !important;
     border: 1px solid rgba(15, 23, 42, 0.08) !important;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03) !important;
 }
