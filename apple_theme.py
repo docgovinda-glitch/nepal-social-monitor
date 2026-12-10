@@ -3752,6 +3752,16 @@ _DARK_CSS_BODY = """
         color: #9CA3AF !important;
         opacity: 1 !important;
     }
+    [class*="st-key-busy_pill"] summary [data-testid="stSpinner"] i,
+    div[data-testid="stSpinner"] i,
+    div[data-testid="stSpinner"] > div > div,
+    [class*="st-key-busy_pill"] summary svg,
+    div[data-testid="stStatusWidget"] svg {
+        border-color: rgba(255, 255, 255, 0.22) !important;
+        border-top-color: #64B5FF !important;
+        color: #64B5FF !important;
+        stroke: #64B5FF !important;
+    }
 """
 
 
