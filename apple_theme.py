@@ -3913,7 +3913,7 @@ div[data-testid="stLayoutWrapper"]:has(> [class*="st-key-hdr_shell_"]),
 div[data-testid="stElementContainer"]:has(> [class*="st-key-hdr_shell_"]) {
   position: sticky !important; top: 0 !important; z-index: 40 !important;
   margin: 0 -10px 8px -10px !important; padding: 10px 10px 12px 10px !important;
-  background: var(--hdr-glass) !important;
+  background: rgba(252, 254, 255, 0.94) !important;
   backdrop-filter: blur(20px) saturate(1.8) !important;
   -webkit-backdrop-filter: blur(20px) saturate(1.8) !important;
   border-bottom: 1px solid var(--separator) !important;
