@@ -3668,6 +3668,10 @@ _DARK_CSS_BODY = """
     .frosted-brief-body, .reader-para, .frosted-model-pill, .frosted-source-label {
         color: #D1D5DB !important;
     }
+    .frosted-model-pill {
+        background: #2C2C2E !important;
+        border-color: rgba(255, 255, 255, 0.14) !important;
+    }
     a.frosted-source-pill {
         background: #2C2C2E !important;
         color: #F5F5F7 !important;
