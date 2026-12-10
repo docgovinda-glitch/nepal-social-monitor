@@ -1222,23 +1222,28 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         color: #64748B;
         display: inline-flex;
         align-items: center;
-        gap: 8px;
+        gap: 6px;
         flex-wrap: wrap;
-        min-height: 32px;
+        min-height: 28px;
+        margin: 0 !important;
     }
-    .frosted-source-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 4px 11px;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.65);
-        border: 1px solid rgba(15, 23, 42, 0.10);
+    a.frosted-source-pill {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+        padding: 2px 9px !important;
+        margin: 0 !important;
+        border-radius: 999px !important;
+        background: rgba(255, 255, 255, 0.75) !important;
+        border: 1px solid rgba(15, 23, 42, 0.12) !important;
+        box-shadow: none !important;
+        outline: none !important;
         color: #0F172A !important;
-        font-size: 0.78rem;
-        font-weight: 600;
+        font-size: 0.77rem !important;
+        font-weight: 600 !important;
+        line-height: 1.4 !important;
         text-decoration: none !important;
-        transition: background 0.15s ease;
+        transition: background 0.15s ease !important;
     }
     .frosted-source-pill:hover {
         background: rgba(255, 255, 255, 0.95);
