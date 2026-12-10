@@ -4713,6 +4713,14 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
     margin: 0 !important;
     padding: 0 !important;
 }
+[class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) button:not(#a):not(#b) {
+    background: #FFFFFF !important;
+    background-color: #FFFFFF !important;
+}
+[class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) button:not(#a):not(#b):hover {
+    background: #F8FAFC !important;
+    background-color: #F8FAFC !important;
+}
 [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child:not(#a):not(#b) button:not(#a):not(#b) {
     border-radius: 12px 0 0 12px !important;
     border-right: none !important;
