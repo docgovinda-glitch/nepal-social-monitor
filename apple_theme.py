@@ -1177,13 +1177,22 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         font-weight: 650;
     }
     .frosted-brief-headline {
-        font-size: 1.28rem;
+        font-size: 1.34rem;
         font-weight: 800;
         line-height: 1.34;
         letter-spacing: -0.025em;
         color: #0F172A;
-        margin: 6px 0 10px 0;
+        margin: 8px 0 10px 0;
         word-break: break-word;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row,
+    div[data-testid="stDialog"]:has(.share-modal-anchor) [class*="st-key-wa_actions_"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) [class*="st-key-wa_actions_"] {
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        padding: 0 !important;
     }
     .frosted-brief-body {
         font-size: 15.5px;

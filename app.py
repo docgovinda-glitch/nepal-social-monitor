@@ -2425,10 +2425,20 @@ def _show_read_in_app_dialog() -> None:
             whatsapp_bold=False,
         )
 
-        _meta_l, _meta_r = st.columns([2.2, 2.8], vertical_alignment="center", gap="small")
+        _rd_status_html = (
+            '<span class="share-draft-pill share-draft-pill--unsaved">● Unsaved</span>'
+            if has_unsaved
+            else (
+                '<span class="share-draft-pill share-draft-pill--sent">✓ Sent</span>'
+                if persisted_sent
+                else '<span class="frosted-ready-pill">● Ready</span>'
+            )
+        )
+        _meta_l, _meta_r = st.columns([2.9, 2.1] if not (has_tr_btn or _show_ai_tr_btn) else [2.2, 2.8], vertical_alignment="center", gap="small")
         with _meta_l:
-            if _rd_pill_html:
-                st.markdown(_rd_pill_html, unsafe_allow_html=True)
+            _rd_left = f"{_rd_status_html} {_rd_pill_html}".strip()
+            if _rd_left:
+                st.markdown(f'<div class="frosted-brief-header">{_rd_left}</div>', unsafe_allow_html=True)
         with _meta_r:
             with st.container(key="frosted_hdr_actions"):
                 _ut_spec = ([1] if has_tr_btn else []) + ([1] if _show_ai_tr_btn else []) + [0.9, 0.9, 0.9] + ([0.9] if _can_undo else [])
