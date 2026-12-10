@@ -1183,15 +1183,13 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         letter-spacing: -0.015em;
     }
     .frosted-model-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 5px 12px;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.78);
-        border: 1px solid rgba(15, 23, 42, 0.09);
-        font-size: 0.76rem;
+        display: inline;
+        padding: 0;
+        border: none;
+        background: transparent;
+        font-size: 0.78rem;
         font-weight: 500;
+        line-height: 1.42;
         color: #64748B;
     }
     .frosted-model-pill strong {
@@ -3685,8 +3683,9 @@ _DARK_CSS_BODY = """
         color: #D1D5DB !important;
     }
     .frosted-model-pill {
-        background: rgba(255, 255, 255, 0.07) !important;
-        border-color: rgba(255, 255, 255, 0.12) !important;
+        background: transparent !important;
+        border: none !important;
+        color: #A1A1AA !important;
     }
     a.frosted-source-pill {
         background: rgba(255, 255, 255, 0.08) !important;
