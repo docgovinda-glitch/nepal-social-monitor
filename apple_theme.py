@@ -4158,6 +4158,7 @@ _TB2_CSS = """
   [class*="st-key-hdr_time_"]:not(#a):not(#b) {
     order: 0 !important; flex: 0 0 auto !important; width: auto !important; height: 32px !important;
     padding: 0 !important; background: transparent !important;
+    border: 0 !important; box-shadow: none !important; border-radius: 0 !important;
   }
   [class*="st-key-hdr_time_"] > div:has(div[data-testid="stButtonGroup"]),
   [class*="st-key-hdr_time_"] div[data-testid="stButtonGroup"]:not(#a):not(#b) { display: none !important; }
