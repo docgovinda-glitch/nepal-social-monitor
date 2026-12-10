@@ -1817,19 +1817,17 @@ def _render_related_links_html(related_links: List[Dict[str, str]]) -> str:
         r_title = (rel.get("title") or r_url).strip()
         esc_url = html.escape(r_url, quote=True)
         esc_lbl = html.escape(r_src or r_url)
+        esc_dom = html.escape(_extract_source_domain(r_url) or r_src or r_url)
         esc_ttl = html.escape(r_title, quote=True)
         chips.append(
-            f'<a href="{esc_url}" target="_blank" rel="noopener noreferrer" class="source-link-chip" title="{esc_ttl}">'
-            f'<span>{esc_lbl}</span>'
-            f'<span class="source-link-arrow">↗</span>'
-            f'</a>'
+            f'<a href="{esc_url}" target="_blank" rel="noopener noreferrer" class="frosted-source-pill" title="{esc_ttl}">'
+            f'🌐 {esc_dom} ↗</a>'
         )
     if not chips:
         return ""
     return (
-        f'<div class="unified-brief-box__related">'
-        f'<span class="source-lbl">Related:</span>'
-        f'<div class="related-links-list">{"".join(chips)}</div>'
+        f'<div class="frosted-source-label unified-brief-box__related" style="border-top:none;padding-top:4px;">'
+        f'<span>Related:</span>{"".join(chips)}'
         f'</div>'
     )
 
