@@ -1099,6 +1099,168 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         gap: 8px;
         flex-wrap: wrap;
     }
+
+    /* =========================================================================
+       FROSTED DAYLIGHT BRIEF MODAL (Single Unified Glass Container)
+       ========================================================================= */
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[role="dialog"] {
+        max-width: 720px !important;
+        width: min(720px, 95vw) !important;
+        border-radius: 26px !important;
+        background: rgba(255, 255, 255, 0.72) !important;
+        backdrop-filter: blur(36px) saturate(200%) !important;
+        -webkit-backdrop-filter: blur(36px) saturate(200%) !important;
+        border: 1px solid rgba(255, 255, 255, 0.85) !important;
+        box-shadow: 0 24px 64px -12px rgba(15, 23, 42, 0.14),
+                    0 4px 16px -2px rgba(15, 23, 42, 0.05),
+                    inset 0 1px 0 0 rgba(255, 255, 255, 0.95) !important;
+        padding: 20px 26px 22px 26px !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[role="dialog"] > div:first-child {
+        display: none !important;
+    }
+    .frosted-brief-header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        min-height: 36px;
+    }
+    .frosted-brief-icon {
+        width: 32px;
+        height: 32px;
+        border-radius: 10px;
+        background: rgba(15, 23, 42, 0.05);
+        color: #0F172A;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.95rem;
+        flex-shrink: 0;
+    }
+    .frosted-brief-title {
+        font-size: 1.05rem;
+        font-weight: 750;
+        color: #0F172A;
+        letter-spacing: -0.015em;
+    }
+    .frosted-model-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.05);
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        font-size: 0.74rem;
+        font-weight: 600;
+        color: #475569;
+    }
+    .frosted-brief-headline {
+        font-size: 1.32rem;
+        font-weight: 800;
+        line-height: 1.34;
+        letter-spacing: -0.025em;
+        color: #0F172A;
+        margin: 12px 0 12px 0;
+        word-break: break-word;
+    }
+    .frosted-brief-body {
+        font-size: 15.5px;
+        line-height: 1.7;
+        color: #334155;
+        white-space: pre-wrap;
+        word-break: break-word;
+        margin: 0 0 16px 0;
+        user-select: all;
+    }
+    .frosted-brief-hairline {
+        border-top: 1px solid rgba(15, 23, 42, 0.08);
+        margin: 10px 0 12px 0;
+    }
+    .frosted-source-label {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #64748B;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        min-height: 32px;
+    }
+    .frosted-source-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 11px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.65);
+        border: 1px solid rgba(15, 23, 42, 0.10);
+        color: #0F172A !important;
+        font-size: 0.78rem;
+        font-weight: 600;
+        text-decoration: none !important;
+        transition: background 0.15s ease;
+    }
+    .frosted-source-pill:hover {
+        background: rgba(255, 255, 255, 0.95);
+    }
+    .frosted-send-label {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #64748B;
+        white-space: nowrap;
+        line-height: 36px;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions button,
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_save_row button {
+        background: transparent !important;
+        border: 1px solid transparent !important;
+        box-shadow: none !important;
+        color: #475569 !important;
+        font-size: 0.80rem !important;
+        font-weight: 600 !important;
+        min-height: 32px !important;
+        padding: 4px 10px !important;
+        border-radius: 10px !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions button:hover,
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_save_row button:hover {
+        background: rgba(15, 23, 42, 0.05) !important;
+        color: #0F172A !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_close_wrap button {
+        width: 32px !important;
+        height: 32px !important;
+        min-height: 32px !important;
+        padding: 0 !important;
+        border-radius: 999px !important;
+        background: rgba(15, 23, 42, 0.05) !important;
+        border: 1px solid rgba(15, 23, 42, 0.08) !important;
+        color: #475569 !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row button[kind="primary"] {
+        background: rgba(220, 252, 231, 0.85) !important;
+        color: #15803D !important;
+        border: 1px solid rgba(22, 163, 74, 0.25) !important;
+        border-radius: 999px !important;
+        box-shadow: none !important;
+        font-weight: 600 !important;
+        font-size: 0.82rem !important;
+        min-height: 36px !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row button[kind="primary"]:hover {
+        background: rgba(187, 247, 208, 0.95) !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_share_wrap button,
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_share_wrap a {
+        background: #0066FF !important;
+        color: #FFFFFF !important;
+        border: none !important;
+        border-radius: 12px !important;
+        font-weight: 650 !important;
+        min-height: 36px !important;
+        box-shadow: 0 4px 14px rgba(0, 102, 255, 0.28) !important;
+    }
     .related-links-list {
         display: flex;
         align-items: center;

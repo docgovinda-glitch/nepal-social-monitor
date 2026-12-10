@@ -1294,6 +1294,16 @@ def _tier_icon_prefix(tier_badge: str) -> str:
     return "ℹ️"
 
 
+def _clean_brief_model_label(tier_badge: str) -> str:
+    """Strips sparkle/tier emojis and 'Tier N · ' prefix for clean Frosted Daylight metadata."""
+    s = str(tier_badge or "").strip()
+    for pfx in ("✨", "☁️", "🌐", "⚡", "ℹ️"):
+        if s.startswith(pfx):
+            s = s[len(pfx):].strip()
+    s = re.sub(r"^Tier\s*\d+(?:\+\d+)?\s*[·•\-:]\s*", "", s, flags=re.IGNORECASE).strip()
+    return s
+
+
 def _translation_engine_badge_html(item: Dict[str, Any]) -> str:
     """Renders an honest tier & engine badge when an item was processed by AI or translated via MT."""
     eng = str((item or {}).get("translation_engine") or "").strip()
@@ -2673,30 +2683,38 @@ def _render_share_send_fragment(
     from whatsapp_greenapi import is_sending_active
     _user_wa_cfg = _get_current_user_greenapi_config()
     if not is_sending_active(session_approved=True, config=_user_wa_cfg):
-        _render_native_share_button(saved_formatted, title="Share News Brief", uid=f"sh_{item_uid}")
+        _nc1, _nc2 = st.columns([3.2, 1.0], vertical_alignment="center")
+        with _nc2:
+            with st.container(key="frosted_share_wrap"):
+                _render_native_share_button(saved_formatted, title="Share News Brief", uid=f"sh_{item_uid}")
         return
 
     _tg = targets if (targets and len(targets) > 1) else [{"name": dest_name, "id": selected_gid}]
     _multi = len(_tg) > 1
-    _bcols = st.columns([1] * len(_tg) + [0.85], gap="small")
     _clicked = None
-    for _i, _t in enumerate(_tg):
-        _short = " ".join(_t["name"].split()[:2]) if _multi else btn_label
-        with _bcols[_i]:
-            if st.button(
-                "Sent" if is_sent else _short,
-                icon=btn_icon,
-                type="secondary" if is_sent else "primary",
-                key=f"dlg_conf_{item_uid}" + (f"_{_i}" if _multi else ""),
-                disabled=is_sent,
-                help=("Already sent" if is_sent else f"Send to {_t['name']}"),
-                on_click=_set_pending_dest,
-                args=("share", cache_id, _i),
-                width="stretch",
-            ):
-                _clicked = _i
-    with _bcols[-1]:
-        _render_native_share_button(saved_formatted, title="Share News Brief", uid=f"sh_{item_uid}")
+    with st.container(key="frosted_wa_row"):
+        _row_spec = [0.75] + [1.2] * len(_tg) + [1.45, 1.05]
+        _bcols = st.columns(_row_spec, vertical_alignment="center", gap="small")
+        with _bcols[0]:
+            st.markdown('<span class="frosted-send-label">Send to:</span>', unsafe_allow_html=True)
+        for _i, _t in enumerate(_tg):
+            _short = " ".join(_t["name"].split()[:2]) if _multi else btn_label
+            with _bcols[1 + _i]:
+                if st.button(
+                    "Sent" if is_sent else _short,
+                    icon=":material/check:" if is_sent else ":material/chat:",
+                    type="secondary" if is_sent else "primary",
+                    key=f"dlg_conf_{item_uid}" + (f"_{_i}" if _multi else ""),
+                    disabled=is_sent,
+                    help=("Already sent" if is_sent else f"Send to {_t['name']}"),
+                    on_click=_set_pending_dest,
+                    args=("share", cache_id, _i),
+                    width="stretch",
+                ):
+                    _clicked = _i
+        with _bcols[-1]:
+            with st.container(key="frosted_share_wrap"):
+                _render_native_share_button(saved_formatted, title="Share News Brief", uid=f"sh_{item_uid}")
     if _clicked is None and st.session_state.get("pending_share_send") == cache_id:
         _clicked = st.session_state.pop("pending_share_dest", 0)
     st.session_state.pop("pending_share_send", None)
@@ -2973,25 +2991,54 @@ def _show_share_dialog() -> None:
         generated.get("tier_badge")
         or _honest_tier_label(_sh_eng, default_tier3_label=("" if is_x else "LexRank Extractive"))
     ).strip()
-    _sh_badge_txt = f"{_tier_icon_prefix(_sh_tier_lbl)} {_sh_tier_lbl}" if _sh_tier_lbl else ""
-    _sh_rel_tier = str(generated.get("related_tier_badge") or "").strip() if (not is_x and eff_related) else ""
-    _min_chips = (
-        ('<span class="share-draft-pill share-draft-pill--unsaved" title="Unsaved changes">●</span>' if has_unsaved else "")
-        + (
-            f'<span class="share-draft-pill share-draft-pill--sent" title="Sent to {html.escape(str(persisted_sent.get("group_name") or "WhatsApp"), quote=True)} {html.escape(_format_wa_sent_time(persisted_sent.get("sent_at")) or "", quote=True)}">✓ Sent</span>'
-            if persisted_sent else ""
-        )
-        + (
-            f'<span class="lang-label" title="{html.escape(_sh_badge_txt, quote=True)}">{html.escape(_sh_badge_txt)}</span>'
-            if _sh_badge_txt else ""
-        )
-        + (
-            f'<span class="lang-label" title="Related news matched by {html.escape(_sh_rel_tier, quote=True)}">Related: {html.escape(_sh_rel_tier)}</span>'
-            if _sh_rel_tier else ""
-        )
+    _sh_clean_model = _clean_brief_model_label(_sh_tier_lbl)
+    _sh_rel_tier = _clean_brief_model_label(str(generated.get("related_tier_badge") or "").strip()) if (not is_x and eff_related) else ""
+    _model_pill_html = (
+        f'<span class="frosted-model-pill">{html.escape(_sh_clean_model)}</span>'
+        if _sh_clean_model else ""
     )
-    if _min_chips:
-        st.markdown(f'<div class="share-modal-head"><span class="share-modal-pills">{_min_chips}</span></div>', unsafe_allow_html=True)
+    _sent_pill_hdr = (
+        f'<span class="share-draft-pill share-draft-pill--sent" title="Sent to {html.escape(str(persisted_sent.get("group_name") or "WhatsApp"), quote=True)}">✓ Sent</span>'
+        if persisted_sent else ""
+    )
+    _unsaved_pill_hdr = '<span class="share-draft-pill share-draft-pill--unsaved" title="Unsaved changes">● Unsaved</span>' if has_unsaved else ""
+
+    _h_left, _h_right = st.columns([3.2, 1.8], vertical_alignment="center", gap="small")
+    with _h_left:
+        st.markdown(
+            f'<div class="frosted-brief-header">'
+            f'<span class="frosted-brief-icon">📰</span>'
+            f'<span class="frosted-brief-title">Brief</span>'
+            f'{_model_pill_html}{_unsaved_pill_hdr}{_sent_pill_hdr}'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+    with _h_right:
+        with st.container(key="frosted_hdr_actions"):
+            _ha1, _ha2, _ha3 = st.columns([1, 1, 0.55], vertical_alignment="center", gap="small")
+            with _ha1:
+                st.button(
+                    "Edit",
+                    icon=":material/edit:",
+                    key=f"dlg_edit_{item_uid}",
+                    help="Edit draft",
+                    on_click=_on_share_enter_edit,
+                    args=(cache_id,),
+                    width="stretch",
+                )
+            with _ha2:
+                _render_copy_button(current_formatted, uid=f"dlg_{item_uid}", icon_only=False)
+            with _ha3:
+                with st.container(key="frosted_close_wrap"):
+                    st.button(
+                        "",
+                        icon=":material/close:",
+                        key=f"dlg_sh_cls_{item_uid}",
+                        help="Close",
+                        on_click=_on_share_close_or_guard,
+                        args=(cache_id,),
+                    )
+    st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
 
     if draft.get("is_editing"):
         if not is_x:
@@ -3040,23 +3087,43 @@ def _show_share_dialog() -> None:
         return
 
     headline_html = (
-        f'<div class="unified-brief-box__headline">{html.escape(active_headline)}</div>'
+        f'<div class="frosted-brief-headline">{html.escape(active_headline)}</div>'
         if (not is_x and active_headline)
         else ""
     )
     profile_html = f'<div class="unified-brief-box__profile">{html.escape(eff_profile)}</div>' if eff_profile else ""
-    src_html = _render_source_link_html(src_url)
     related_html = _render_related_links_html(eff_related) if not is_x else ""
     st.markdown(
-        f'<div class="unified-brief-box">'
         f'{headline_html}'
-        f'<div class="unified-brief-box__body">{html.escape(active_text)}</div>'
+        f'<div class="frosted-brief-body">{html.escape(active_text)}</div>'
         f'{profile_html}'
-        f'{src_html}'
-        f'{related_html}'
-        f'</div>',
+        f'{related_html}',
         unsafe_allow_html=True,
     )
+    st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
+    _dom_lbl = _extract_source_domain(src_url) or "Source"
+    _src_col, _save_col = st.columns([4.2, 1.0], vertical_alignment="center", gap="small")
+    with _src_col:
+        if src_url:
+            st.markdown(
+                f'<div class="frosted-source-label">Source:'
+                f'<a class="frosted-source-pill" href="{html.escape(src_url, quote=True)}" target="_blank" rel="noopener noreferrer">'
+                f'{html.escape(_dom_lbl)} ↗</a></div>',
+                unsafe_allow_html=True,
+            )
+    with _save_col:
+        with st.container(key="frosted_save_row"):
+            st.button(
+                "Save",
+                icon=":material/bookmark:" if not has_unsaved else ":material/bookmark_add:",
+                key=f"dlg_save_bar_{item_uid}",
+                disabled=not has_unsaved,
+                help="Save current draft without sending" if has_unsaved else "All changes saved",
+                on_click=_on_share_save,
+                args=(cache_id, ""),
+                width="stretch",
+            )
+    st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
 
     if draft.get("close_guard") and has_unsaved:
         st.warning("Save changes before closing?")
@@ -3111,44 +3178,6 @@ def _show_share_dialog() -> None:
         selected_gid = _target_by_name[dest_name]
 
     with st.container(key=f"wa_actions_{item_uid}"):
-        _spec = [1, 1, 1] + ([1] if has_unsaved else [])
-        _cols = st.columns(_spec, vertical_alignment="center", gap="small")
-        with _cols[0]:
-            _render_copy_button(current_formatted, uid=f"dlg_{item_uid}", icon_only=False)
-        with _cols[1]:
-            st.button(
-                "Edit",
-                icon=":material/edit:",
-                key=f"dlg_edit_{item_uid}",
-                help="Edit draft",
-                on_click=_on_share_enter_edit,
-                args=(cache_id,),
-                width="stretch",
-            )
-        with _cols[2]:
-            st.button(
-                "Save",
-                icon=":material/save:",
-                key=f"dlg_save_bar_{item_uid}",
-                disabled=not has_unsaved,
-                help="Save current draft without sending" if has_unsaved else "All changes saved",
-                on_click=_on_share_save,
-                args=(cache_id, ""),
-                width="stretch",
-            )
-        _ci = 3
-        if has_unsaved:
-            with _cols[_ci]:
-                st.button(
-                    "Close",
-                    icon=":material/close:",
-                    key=f"dlg_sh_cls_{item_uid}",
-                    help="Close",
-                    on_click=_on_share_req_close_guard,
-                    args=(cache_id,),
-                    width="stretch",
-                )
-            _ci += 1
         _render_share_send_fragment(
             cache_id=cache_id,
             item_uid=item_uid,
