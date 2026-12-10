@@ -4661,6 +4661,54 @@ div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"]:not(
 [class*="st-key-tf_"]:not(#a):not(#b) button:not(#a):not(#b) {
     border-radius: 6px !important;
 }
+[data-testid="stSidebarCollapseButton"] button:not(#a):not(#b),
+[data-testid="stExpandSidebarButton"] button:not(#a):not(#b),
+[data-testid="collapsedControl"] button:not(#a):not(#b) {
+    width: 32px !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 !important;
+    border-radius: 8px !important;
+    background: rgba(255, 255, 255, 0.85) !important;
+    border: 1px solid rgba(15, 23, 42, 0.10) !important;
+    color: #475569 !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease !important;
+}
+[data-testid="stSidebarCollapseButton"] button:hover,
+[data-testid="stExpandSidebarButton"] button:hover,
+[data-testid="collapsedControl"] button:hover {
+    background: #FFFFFF !important;
+    border-color: rgba(15, 23, 42, 0.22) !important;
+    color: #0F172A !important;
+}
+[data-testid="stSidebarCollapseButton"] button svg,
+[data-testid="stSidebarCollapseButton"] button [data-testid="stIconMaterial"],
+[data-testid="stExpandSidebarButton"] button svg,
+[data-testid="stExpandSidebarButton"] button [data-testid="stIconMaterial"],
+[data-testid="collapsedControl"] button svg,
+[data-testid="collapsedControl"] button [data-testid="stIconMaterial"] {
+    display: none !important;
+}
+[data-testid="stSidebarCollapseButton"] button::after {
+    content: "" !important;
+    width: 15px !important;
+    height: 15px !important;
+    display: block !important;
+    background: currentColor !important;
+    -webkit-mask: url("data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222.2%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m11 17-5-5 5-5%22/%3E%3Cpath d=%22m18 17-5-5 5-5%22/%3E%3C/svg%3E") center / contain no-repeat !important;
+    mask: url("data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222.2%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m11 17-5-5 5-5%22/%3E%3Cpath d=%22m18 17-5-5 5-5%22/%3E%3C/svg%3E") center / contain no-repeat !important;
+}
+[data-testid="stExpandSidebarButton"] button::after,
+[data-testid="collapsedControl"] button::after {
+    content: "" !important;
+    width: 15px !important;
+    height: 15px !important;
+    display: block !important;
+    background: currentColor !important;
+    -webkit-mask: url("data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222.2%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m13 17 5-5-5-5%22/%3E%3Cpath d=%22m6 17 5-5-5-5%22/%3E%3C/svg%3E") center / contain no-repeat !important;
+    mask: url("data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222.2%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22m13 17 5-5-5-5%22/%3E%3Cpath d=%22m6 17 5-5-5-5%22/%3E%3C/svg%3E") center / contain no-repeat !important;
+}
 """
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _POPOVER_POLISH_CSS)
 FEED_CARD_CSS = _append_css(FEED_CARD_CSS, """
