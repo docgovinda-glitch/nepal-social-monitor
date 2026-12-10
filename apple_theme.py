@@ -4687,9 +4687,8 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
     [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) {
-        flex-wrap: wrap !important;
-        row-gap: 8px !important;
-        gap: 6px !important;
+        flex-wrap: nowrap !important;
+        gap: 4px !important;
         align-items: center !important;
     }
     [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child:not(#a):not(#b),
@@ -4700,22 +4699,22 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .frosted-send-label,
     div[data-testid="stDialog"]:has(.read-modal-anchor) .frosted-send-label {
-        font-size: 0.68rem !important;
-        letter-spacing: 0.04em !important;
+        font-size: 0.62rem !important;
+        letter-spacing: 0.02em !important;
         line-height: 36px !important;
     }
     [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child:not(#a):not(#b) {
-        flex: 0 0 88px !important;
-        width: 88px !important;
-        min-width: 88px !important;
-        max-width: 88px !important;
+        flex: 0 0 82px !important;
+        width: 82px !important;
+        min-width: 82px !important;
+        max-width: 82px !important;
         margin-left: auto !important;
     }
     [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) button:not(#a):not(#b) {
-        padding: 0 10px !important;
-        font-size: 0.76rem !important;
+        padding: 0 8px !important;
+        font-size: 0.75rem !important;
     }
 }
 """
