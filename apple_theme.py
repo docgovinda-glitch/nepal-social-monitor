@@ -1687,18 +1687,33 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         padding: 2px 0 6px 0;
         margin: 0 0 6px 0;
     }
+    @property --edit-angle {
+        syntax: "<angle>";
+        initial-value: 0deg;
+        inherits: false;
+    }
+    @keyframes nm-edit-border-run {
+        to { --edit-angle: 360deg; }
+    }
     .editorial-edit-banner__tag {
         display: inline-flex;
         align-items: center;
         gap: 5px;
         padding: 4px 10px;
         border-radius: 999px;
-        background: rgba(239, 246, 255, 0.9);
-        border: 1px solid rgba(37, 99, 235, 0.18);
+        border: 1.5px solid transparent;
+        background-image: linear-gradient(#EFF6FF, #EFF6FF),
+                          conic-gradient(from var(--edit-angle), rgba(59, 130, 246, 0.18) 0deg, #0066FF 65deg, #38BDF8 115deg, rgba(59, 130, 246, 0.18) 180deg, rgba(59, 130, 246, 0.18) 360deg);
+        background-origin: border-box;
+        background-clip: padding-box, border-box;
+        animation: nm-edit-border-run 2.8s linear infinite;
         font-size: 0.74rem;
         font-weight: 700;
         letter-spacing: 0.02em;
         color: #1D4ED8;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .editorial-edit-banner__tag { animation: none; }
     }
     .editorial-edit-banner__hint {
         font-size: 0.75rem;
@@ -3714,9 +3729,14 @@ _DARK_CSS_BODY = """
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .editorial-edit-banner__tag,
     div[data-testid="stDialog"]:has(.read-modal-anchor) .editorial-edit-banner__tag {
-        background: rgba(10, 132, 255, 0.20) !important;
+        border: 1.5px solid transparent !important;
+        background-color: transparent !important;
+        background-image: linear-gradient(rgba(22, 34, 56, 0.96), rgba(22, 34, 56, 0.96)),
+                          conic-gradient(from var(--edit-angle), rgba(100, 181, 255, 0.18) 0deg, #64B5FF 65deg, #38BDF8 115deg, rgba(100, 181, 255, 0.18) 180deg, rgba(100, 181, 255, 0.18) 360deg) !important;
+        background-origin: border-box !important;
+        background-clip: padding-box, border-box !important;
+        animation: nm-edit-border-run 2.8s linear infinite !important;
         color: #7DBBFF !important;
-        border-color: rgba(100, 181, 255, 0.30) !important;
     }
     .st-key-frosted_hl_edit_wrap div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"]:not(#a):not(#b),
     .st-key-frosted_hl_edit_wrap div[data-testid="stTextArea"]:not(#a):not(#b) [data-testid="stTextAreaRootElement"]:not(#a):not(#b) {
