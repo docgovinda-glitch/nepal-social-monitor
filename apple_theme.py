@@ -4565,6 +4565,19 @@ div[data-testid="stDialog"]:has(.share-modal-anchor) .frosted-brief-header,
 div[data-testid="stDialog"]:has(.read-modal-anchor) .frosted-brief-header {
     margin-bottom: 6px !important;
 }
+div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
+    line-height: 1.76 !important;
+    margin: 0 0 13px 0 !important;
+}
+[class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:not(#a):not(#b) {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+}
+[class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child:not(#a):not(#b) {
+    margin-left: auto !important;
+    min-width: 112px !important;
+}
 """
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _INLINE_EDIT_CSS)
 FEED_CARD_CSS = _append_css(FEED_CARD_CSS, ".x-post-header__meta { flex-grow: 1; } .x-post-header__meta .hl-chip--ok { margin-left: auto; }")
