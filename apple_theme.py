@@ -4797,6 +4797,20 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child button:not(#a):not(#b) {
         border-radius: 0 11px 11px 0 !important;
     }
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_edit_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_edit_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        width: 100% !important;
+        gap: 8px !important;
+    }
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_edit_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_edit_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:not(#a):not(#b) {
+        flex: 1 1 0 !important;
+        width: 0 !important;
+        min-width: 0 !important;
+        max-width: none !important;
+    }
     [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) {
