@@ -3127,7 +3127,7 @@ def _show_share_dialog() -> None:
         edited_val = st.text_area(
             "Brief (English)" if not is_x else f"Edit {content_type_lbl}",
             value=draft["draft_content"],
-            height=160,
+            height=105,
             key=ta_key,
             label_visibility="collapsed",
         )

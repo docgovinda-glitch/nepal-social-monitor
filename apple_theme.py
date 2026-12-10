@@ -4514,6 +4514,53 @@ div[data-testid="stLayoutWrapper"]:has(> .st-key-new_stories_pill) { position: f
 :root[data-theme="dark"] .st-key-new_stories_pill .stButton button { color: #7db8ff !important; background: rgba(10,132,255,.22) !important; }
 """
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _NEW_PILL_CSS)
+_INLINE_EDIT_CSS = """
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"],
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"],
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"] > div,
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"] > div,
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="base-input"],
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="base-input"],
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) input,
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) input {
+    background: transparent !important;
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+}
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"],
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"] {
+    border-bottom: 1px solid rgba(15, 23, 42, 0.10) !important;
+    border-radius: 0 !important;
+}
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"]:focus-within,
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"]:focus-within {
+    border-bottom-color: #0066FF !important;
+}
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"],
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"],
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"] > div,
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"] > div,
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="base-input"],
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="base-input"],
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) textarea,
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) textarea {
+    background: transparent !important;
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    resize: none !important;
+}
+div[data-testid="stDialog"]:has(.share-modal-anchor) .frosted-brief-header,
+div[data-testid="stDialog"]:has(.read-modal-anchor) .frosted-brief-header {
+    margin-bottom: 6px !important;
+}
+"""
+APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _INLINE_EDIT_CSS)
 FEED_CARD_CSS = _append_css(FEED_CARD_CSS, ".x-post-header__meta { flex-grow: 1; } .x-post-header__meta .hl-chip--ok { margin-left: auto; }")
 
 
