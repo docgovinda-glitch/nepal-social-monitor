@@ -1679,16 +1679,7 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         color: #64748B;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_edit_actions:not(#a):not(#b) button[kind="primary"]:not(#a):not(#b),
-    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_edit_actions:not(#a):not(#b) button[kind="primary"]:not(#a):not(#b) {
-        background: linear-gradient(180deg, #0A74FF 0%, #005CE6 100%) !important;
-        color: #FFFFFF !important;
-        border: none !important;
-        border-radius: 12px !important;
-        font-weight: 650 !important;
-        height: 36px !important;
-        min-height: 36px !important;
-        box-shadow: 0 3px 10px rgba(0, 102, 255, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
-    }
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_edit_actions:not(#a):not(#b) button[kind="primary"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_edit_actions:not(#a):not(#b) button[kind="secondary"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_edit_actions:not(#a):not(#b) button[kind="secondary"]:not(#a):not(#b) {
         background: rgba(255, 255, 255, 0.90) !important;
