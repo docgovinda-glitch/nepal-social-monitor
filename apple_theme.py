@@ -1218,12 +1218,15 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         font-size: 0.78rem;
         font-weight: 600;
         color: #64748B;
-        display: inline-flex;
+        display: flex;
+        width: 100%;
         align-items: center;
         gap: 6px;
         flex-wrap: wrap;
         min-height: 28px;
-        margin: 0 !important;
+        padding-bottom: 12px;
+        margin: 4px 0 4px 0 !important;
+        border-bottom: 1px solid rgba(15, 23, 42, 0.08);
     }
     a.frosted-source-pill {
         display: inline-flex !important;

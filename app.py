@@ -2515,7 +2515,8 @@ def _show_read_in_app_dialog() -> None:
                 f'🌐 {html.escape(_dom_lbl)} ↗</a></div>',
                 unsafe_allow_html=True,
             )
-        st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
+        else:
+            st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
         if fulltext_data.get("error"):
             st.warning(fulltext_data["error"])
 
@@ -3178,7 +3179,8 @@ def _show_share_dialog() -> None:
             f'🌐 {html.escape(_dom_lbl)} ↗</a></div>',
             unsafe_allow_html=True,
         )
-    st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
+    else:
+        st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
 
     if draft.get("close_guard") and has_unsaved:
         st.warning("Save changes before closing?")
