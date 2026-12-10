@@ -2325,22 +2325,27 @@ def _show_read_in_app_dialog() -> None:
         _rd_tier_lbl = _clean_brief_model_label(str(_rd_ft_obj.get("tier_badge") or _honest_tier_label(_rd_eng)).strip())
 
         if read_draft and read_draft.get("is_editing"):
-            st.markdown(
-                f'<div class="share-modal-head">'
-                f'<span class="share-modal-pills">{"<span class=share-draft-pill>●</span>" if has_unsaved else ""}</span>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-            st.markdown(
-                '<div class="editorial-edit-banner">'
-                '<div class="editorial-edit-banner__tag">'
-                '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:5px;"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>'
-                'EDITORIAL STUDIO'
-                '</div>'
-                '<div class="editorial-edit-banner__hint">Tap any field to refine before sending. Changes save to session draft.</div>'
-                '</div>',
-                unsafe_allow_html=True,
-            )
+            _rd_ed_can_undo = bool(has_unsaved or read_draft.get("history"))
+            _rd_top_l, _rd_top_r = st.columns([3.3, 1.5], vertical_alignment="center", gap="small")
+            with _rd_top_l:
+                _rd_ed_left = '<span class="editorial-edit-banner__tag">● Editing</span>' + (
+                    f' <span class="frosted-model-pill"><strong>{html.escape(_rd_tier_lbl)}</strong></span>' if _rd_tier_lbl else ""
+                )
+                st.markdown(f'<div class="frosted-brief-header">{_rd_ed_left}</div>', unsafe_allow_html=True)
+            with _rd_top_r:
+                with st.container(key="frosted_edit_actions"):
+                    _re1, _re2, _re3 = st.columns(3, vertical_alignment="center", gap="small")
+                    with _re1:
+                        st.button("", icon=":material/close:", key=f"dlg_rd_cancel_{item_uid}",
+                                  help="Discard unsaved edits", on_click=_on_read_cancel_edit, args=(dkey,), width="stretch")
+                    with _re2:
+                        st.button("", icon=":material/undo:", key=f"dlg_rd_edit_undo_{item_uid}",
+                                  disabled=not _rd_ed_can_undo,
+                                  help="Undo last edit" if _rd_ed_can_undo else "No edits to undo",
+                                  on_click=_on_read_undo, args=(dkey, ta_key, hl_key, True), width="stretch")
+                    with _re3:
+                        st.button("", icon=":material/save:", type="primary", key=f"dlg_rd_save_{item_uid}",
+                                  help="Save draft", on_click=_on_read_save, args=(dkey, ta_key, hl_key), width="stretch")
             edited_hl = st.text_input(
                 f"Headline ({lang_lbl if not is_english_mode else 'English'})",
                 value=read_draft.get("draft_headline") or "",
@@ -2353,7 +2358,7 @@ def _show_read_in_app_dialog() -> None:
             edited_body = st.text_area(
                 f"Article Body ({lang_lbl if not is_english_mode else 'English'})",
                 value=read_draft.get("draft_body") or "",
-                height=260,
+                height=220,
                 key=ta_key,
                 label_visibility="collapsed",
             )
@@ -2369,42 +2374,6 @@ def _show_read_in_app_dialog() -> None:
                     f'🌐 {html.escape(_ed_dom)} ↗</a></div>',
                     unsafe_allow_html=True,
                 )
-            st.markdown('<div class="editorial-edit-actions-anchor"></div>', unsafe_allow_html=True)
-            _ed_can_undo = bool(has_unsaved or read_draft.get("history"))
-            with st.container(key="frosted_edit_actions"):
-                ec1, ec2, _ec_sp, ec3 = st.columns([0.95, 0.85, 1.35, 1.15], vertical_alignment="center", gap="small")
-                with ec1:
-                    st.button(
-                        "Discard",
-                        icon=":material/close:",
-                        key=f"dlg_rd_cancel_{item_uid}",
-                        help="Discard unsaved edits",
-                        on_click=_on_read_cancel_edit,
-                        args=(dkey,),
-                        width="stretch",
-                    )
-                with ec2:
-                    st.button(
-                        "Undo",
-                        icon=":material/undo:",
-                        key=f"dlg_rd_edit_undo_{item_uid}",
-                        disabled=not _ed_can_undo,
-                        help="Undo last edit" if _ed_can_undo else "No edits to undo",
-                        on_click=_on_read_undo,
-                        args=(dkey, ta_key, hl_key, True),
-                        width="stretch",
-                    )
-                with ec3:
-                    st.button(
-                        "Save Draft",
-                        icon=":material/save:",
-                        type="primary",
-                        key=f"dlg_rd_save_{item_uid}",
-                        help="Save draft without sending",
-                        on_click=_on_read_save,
-                        args=(dkey, ta_key, hl_key),
-                        width="stretch",
-                    )
             return
 
         reader_title = html.escape(shown_title)
@@ -3068,8 +3037,25 @@ def _show_share_dialog() -> None:
     _sh_can_undo = bool(draft.get("history"))
     _is_sh_editing = bool(draft.get("is_editing"))
     if _is_sh_editing:
-        _left_pills = '<span class="editorial-edit-banner__tag">● Editing</span>' + (f" {_model_pill_html}" if _model_pill_html else "")
-        st.markdown(f'<div class="frosted-brief-header">{_left_pills}</div>', unsafe_allow_html=True)
+        _sh_ed_undo = bool(has_unsaved or draft.get("history"))
+        _sh_top_l, _sh_top_r = st.columns([3.3, 1.5], vertical_alignment="center", gap="small")
+        with _sh_top_l:
+            _left_pills = '<span class="editorial-edit-banner__tag">● Editing</span>' + (f" {_model_pill_html}" if _model_pill_html else "")
+            st.markdown(f'<div class="frosted-brief-header">{_left_pills}</div>', unsafe_allow_html=True)
+        with _sh_top_r:
+            with st.container(key="frosted_edit_actions"):
+                ec1, ec2, ec3 = st.columns(3, vertical_alignment="center", gap="small")
+                with ec1:
+                    st.button("", icon=":material/close:", key=f"dlg_cancel_edit_{item_uid}",
+                              help="Discard unsaved edits", on_click=_on_share_cancel_edit, args=(cache_id,), width="stretch")
+                with ec2:
+                    st.button("", icon=":material/undo:", key=f"dlg_sh_edit_undo_{item_uid}",
+                              disabled=not _sh_ed_undo,
+                              help="Undo last edit" if _sh_ed_undo else "No edits to undo",
+                              on_click=_on_share_undo, args=(cache_id, ta_key, "" if is_x else hl_key, True), width="stretch")
+                with ec3:
+                    st.button("", icon=":material/save:", type="primary", key=f"dlg_save_edit_{item_uid}",
+                              help="Save draft", on_click=_on_share_save, args=(cache_id, ta_key, "" if is_x else hl_key), width="stretch")
     else:
         _meta_l, _meta_r = st.columns([2.3, 2.5], vertical_alignment="center", gap="small")
         with _meta_l:
@@ -3142,42 +3128,6 @@ def _show_share_dialog() -> None:
                 f'🌐 {html.escape(_sh_ed_dom)} ↗</a></div>',
                 unsafe_allow_html=True,
             )
-        st.markdown('<div class="editorial-edit-actions-anchor"></div>', unsafe_allow_html=True)
-        _sh_ed_undo = bool(has_unsaved or draft.get("history"))
-        with st.container(key="frosted_edit_actions"):
-            ec1, ec2, _ec_sp, ec3 = st.columns([0.95, 0.85, 1.35, 1.15], vertical_alignment="center", gap="small")
-            with ec1:
-                st.button(
-                    "Discard",
-                    icon=":material/close:",
-                    key=f"dlg_cancel_edit_{item_uid}",
-                    help="Discard unsaved edits",
-                    on_click=_on_share_cancel_edit,
-                    args=(cache_id,),
-                    width="stretch",
-                )
-            with ec2:
-                st.button(
-                    "Undo",
-                    icon=":material/undo:",
-                    key=f"dlg_sh_edit_undo_{item_uid}",
-                    disabled=not _sh_ed_undo,
-                    help="Undo last edit" if _sh_ed_undo else "No edits to undo",
-                    on_click=_on_share_undo,
-                    args=(cache_id, ta_key, "" if is_x else hl_key, True),
-                    width="stretch",
-                )
-            with ec3:
-                st.button(
-                    "Save Draft",
-                    icon=":material/save:",
-                    type="primary",
-                    key=f"dlg_save_edit_{item_uid}",
-                    help="Save draft without sending",
-                    on_click=_on_share_save,
-                    args=(cache_id, ta_key, "" if is_x else hl_key),
-                    width="stretch",
-                )
         return
 
     headline_html = (
