@@ -4585,6 +4585,47 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
 }
 """
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _INLINE_EDIT_CSS)
+_POPOVER_POLISH_CSS = """
+div[data-testid="stPopoverBody"]:not(#a):not(#b) {
+    background: linear-gradient(165deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 255, 0.93) 100%) !important;
+    backdrop-filter: blur(28px) saturate(180%) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+    border: 1px solid rgba(15, 23, 42, 0.08) !important;
+    border-radius: 18px !important;
+    padding: 14px 16px !important;
+    box-shadow: 0 18px 44px -10px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.04) !important;
+}
+div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-testid="stVerticalBlock"] {
+    gap: 10px !important;
+    row-gap: 10px !important;
+}
+div[data-testid="stPopoverBody"]:not(#a):not(#b) label p {
+    font-size: 0.74rem !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.04em !important;
+    text-transform: uppercase !important;
+    color: #64748B !important;
+    margin-bottom: 2px !important;
+}
+div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"] > div:first-child {
+    background: #F8FAFC !important;
+    border: 1px solid rgba(15, 23, 42, 0.11) !important;
+    border-radius: 10px !important;
+    min-height: 36px !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
+    transition: background 0.15s ease, border-color 0.15s ease !important;
+}
+div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"] > div:first-child:hover {
+    background: #FFFFFF !important;
+    border-color: rgba(15, 23, 42, 0.22) !important;
+}
+div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"] > div:first-child:focus-within {
+    background: #FFFFFF !important;
+    border-color: #0066FF !important;
+    box-shadow: 0 0 0 3px rgba(0, 102, 255, 0.12) !important;
+}
+"""
+APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _POPOVER_POLISH_CSS)
 FEED_CARD_CSS = _append_css(FEED_CARD_CSS, """
 .x-post-header__meta { flex-grow: 1; }
 .x-post-header__meta .hl-chip--ok { margin-left: auto; }
@@ -4602,6 +4643,7 @@ FEED_CARD_CSS = _append_css(FEED_CARD_CSS, """
     border-color: rgba(15, 23, 42, 0.16) !important;
     box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.08) !important;
 }
+.feed-card-wrap:not(:has(.x-post-card)) .apple-news-card {
 .feed-card-wrap:not(:has(.x-post-card)) .apple-news-card,
 .feed-card-wrap:not(:has(.x-post-card)) .hl-card {
     flex: 1 1 auto !important;
