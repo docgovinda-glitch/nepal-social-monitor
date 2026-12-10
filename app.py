@@ -1579,10 +1579,10 @@ def _render_copy_button(text_to_copy: str, uid: str, icon_only: bool = False, fr
         _cp_dark_css = ""
     default_html = svg_icon if icon_only else f'{svg_icon}<span>Copy</span>'
     copied_html = "✓" if icon_only else "<span>✓ Copied</span>"
-    btn_height = 32 if frosted else 36
-    _bg = "rgba(255, 255, 255, 0.82)" if frosted else "rgba(0, 0, 0, 0.05)"
-    _bg_hover = "#FFFFFF" if frosted else "rgba(0, 0, 0, 0.08)"
-    _bd = "1px solid rgba(15, 23, 42, 0.12)" if frosted else "none"
+    btn_height = 36 if frosted else 36
+    _bg = "#FFFFFF" if frosted else "rgba(0, 0, 0, 0.05)"
+    _bg_hover = "#F8FAFC" if frosted else "rgba(0, 0, 0, 0.08)"
+    _bd = "1px solid rgba(15, 23, 42, 0.10)" if frosted else "none"
     _rad = "10px" if frosted else "8px"
     _sh = "0 1px 2px rgba(15, 23, 42, 0.04)" if frosted else "none"
     components.html(
@@ -1609,13 +1609,6 @@ def _render_copy_button(text_to_copy: str, uid: str, icon_only: bool = False, fr
                 box-shadow: {_sh};
                 transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
                 box-sizing: border-box;
-            }}
-            @media (max-width: 640px) {{
-                .cp-btn {{
-                    {"height: 34px; border-radius: 0; border-right: none; background: #FFFFFF; box-shadow: none;" if frosted else ""}
-                    {"height: 34px; border-radius: 0; border-right: none; border-color: rgba(15, 23, 42, 0.09); background: #FFFFFF; box-shadow: none;" if frosted else ""}
-                }}
-            }}
             }}
             .cp-btn:hover {{ background: {_bg_hover}; border-color: rgba(15, 23, 42, 0.22); color: #0F172A; }}
             {_cp_dark_css}
