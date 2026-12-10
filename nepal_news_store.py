@@ -1291,8 +1291,13 @@ def _build_x_where(
     snapshot_ingested_at: Optional[datetime.datetime] = None,
     exclude_media_houses: bool = False,
     platform: Optional[str] = None,
+    source: Optional[str] = None,
 ) -> List[str]:
     clauses = ["1=1"]
+    if source and str(source).strip():
+        _src = str(source).strip()
+        _hdl = _src.lstrip("@")
+        clauses.append(f"(author_name = {esc_sql(_src)} OR author_handle = {esc_sql(_hdl)})")
     if platform and platform.lower() not in ("all", "all platforms"):
         plat_val = platform.lower()
         if plat_val == "x":
@@ -3433,6 +3438,7 @@ def _build_live_union_sql(
     snapshot_ingested_at: Optional[datetime.datetime] = None,
     stream_filter: str = "All Sources",
     category_filter: Optional[str] = None,
+    source: Optional[str] = None,
     search_query: Optional[str] = None,
     sort_asc: bool = False,
     cursor_dt: Optional[datetime.datetime] = None,
@@ -3450,6 +3456,7 @@ def _build_live_union_sql(
         np_where = _build_articles_where(
             start_dt=start_dt,
             end_dt=end_dt,
+            source=source,
             primary_section=category_filter,
             search_query=search_query,
             snapshot_ingested_at=snapshot_ingested_at,
@@ -3471,6 +3478,7 @@ def _build_live_union_sql(
             eff_status="substantive",
             start_dt=start_dt,
             end_dt=end_dt,
+            source=source,
             category_filter=category_filter,
             search_query=search_query,
             snapshot_ingested_at=snapshot_ingested_at,
@@ -3495,6 +3503,7 @@ def _build_live_union_sql(
             search_query=search_query,
             snapshot_ingested_at=snapshot_ingested_at,
             exclude_media_houses=True,
+            source=source,
         )
         c_x = _branch_cursor_clause(1, eff_rank, cursor_dt, cursor_id, "id", sort_asc, as_utc=True)
         if c_x:
@@ -3541,6 +3550,7 @@ def get_stored_live_feed_page(
     snapshot_ingested_at: Optional[datetime.datetime] = None,
     stream_filter: str = "All Sources",
     category_filter: Optional[str] = None,
+    source: Optional[str] = None,
     search_query: Optional[str] = None,
     sort_asc: bool = False,
     cursor_dt: Optional[datetime.datetime] = None,
@@ -3554,7 +3564,7 @@ def get_stored_live_feed_page(
     """
     if stream_filter == "Nepali Media Only":
         rows = get_stored_articles(
-            start_dt=start_dt, end_dt=end_dt, primary_section=category_filter,
+            start_dt=start_dt, end_dt=end_dt, source=source, primary_section=category_filter,
             search_query=search_query, snapshot_ingested_at=snapshot_ingested_at,
             cursor_dt=cursor_dt, cursor_id=cursor_id, sort_asc=sort_asc, limit=limit,
         )
@@ -3565,7 +3575,7 @@ def get_stored_live_feed_page(
         return rows
     if stream_filter == "Indian Press Only":
         rows = get_stored_indian_articles(
-            status_filter="substantive", start_dt=start_dt, end_dt=end_dt,
+            status_filter="substantive", start_dt=start_dt, end_dt=end_dt, source=source,
             category_filter=category_filter, search_query=search_query,
             snapshot_ingested_at=snapshot_ingested_at,
             cursor_dt=cursor_dt, cursor_id=cursor_id, sort_asc=sort_asc, limit=limit,
@@ -3594,6 +3604,7 @@ def get_stored_live_feed_page(
         snapshot_ingested_at=snapshot_ingested_at,
         stream_filter=stream_filter,
         category_filter=category_filter,
+        source=source,
         search_query=search_query,
         sort_asc=sort_asc,
         cursor_dt=cursor_dt,
@@ -3637,20 +3648,20 @@ def _build_filtered_count_sql_parts(
         w = _build_indian_where(eff_status="substantive", start_dt=start_dt, end_dt=end_dt, source=source, language=language, category_filter=category_filter, search_query=search_query)
         return _pair_sql("indian_media_articles", w)
     if workspace == "x":
-        w = _build_x_where(category=category_filter, author_type=author_type, start_dt=start_dt, end_dt=end_dt, search_query=search_query, exclude_media_houses=True, platform=platform)
+        w = _build_x_where(category=category_filter, author_type=author_type, start_dt=start_dt, end_dt=end_dt, search_query=search_query, exclude_media_houses=True, platform=platform, source=source)
         return _pair_sql("x_posts", w)
 
     tots, news = [], []
     if stream_filter in ("All Sources", "Nepali Media Only"):
-        t, n = _pair_sql("articles", _build_articles_where(start_dt=start_dt, end_dt=end_dt, primary_section=category_filter, search_query=search_query))
+        t, n = _pair_sql("articles", _build_articles_where(start_dt=start_dt, end_dt=end_dt, source=source, primary_section=category_filter, search_query=search_query))
         tots.append(t)
         news.append(n)
     if stream_filter in ("All Sources", "Indian Press Only"):
-        t, n = _pair_sql("indian_media_articles", _build_indian_where(eff_status="substantive", start_dt=start_dt, end_dt=end_dt, category_filter=category_filter, search_query=search_query))
+        t, n = _pair_sql("indian_media_articles", _build_indian_where(eff_status="substantive", start_dt=start_dt, end_dt=end_dt, source=source, category_filter=category_filter, search_query=search_query))
         tots.append(t)
         news.append(n)
     if stream_filter in ("All Sources", "X (Twitter) Only", "Verified X Voices Only"):
-        t, n = _pair_sql("x_posts", _build_x_where(category=category_filter, start_dt=start_dt, end_dt=end_dt, search_query=search_query, exclude_media_houses=True))
+        t, n = _pair_sql("x_posts", _build_x_where(category=category_filter, start_dt=start_dt, end_dt=end_dt, search_query=search_query, exclude_media_houses=True, source=source))
         tots.append(t)
         news.append(n)
     tot_expr = f"({' + '.join(tots or ['0'])})"
@@ -3747,7 +3758,7 @@ def _build_workspace_page_sql(
         w = _build_x_where(
             category=category_filter, author_type=author_type, start_dt=start_dt, end_dt=end_dt,
             search_query=search_query, snapshot_ingested_at=snapshot_ingested_at,
-            exclude_media_houses=True, platform=platform,
+            exclude_media_houses=True, platform=platform, source=source,
         )
         metric_col_map = {
             "Most engagement": "CASE WHEN COALESCE(is_real_api, FALSE) THEN COALESCE(engagement_score, 0) ELSE -1 END",
@@ -3766,7 +3777,7 @@ def _build_workspace_page_sql(
 
     return _build_live_union_sql(
         start_dt=start_dt, end_dt=end_dt, snapshot_ingested_at=snapshot_ingested_at,
-        stream_filter=stream_filter, category_filter=category_filter, search_query=search_query,
+        stream_filter=stream_filter, category_filter=category_filter, source=source, search_query=search_query,
         sort_asc=sort_asc, cursor_dt=cursor_dt, cursor_rank=cursor_rank,
         cursor_id=cursor_id, limit=lim,
     )
@@ -3838,7 +3849,7 @@ def get_feed_page_with_count(
         else:
             rows = get_stored_live_feed_page(
                 start_dt=start_dt, end_dt=end_dt, snapshot_ingested_at=snapshot_ingested_at,
-                stream_filter=stream_filter, category_filter=category_filter, search_query=search_query,
+                stream_filter=stream_filter, category_filter=category_filter, source=source, search_query=search_query,
                 sort_asc=sort_asc, cursor_dt=cursor_dt, cursor_rank=cursor_rank,
                 cursor_id=cursor_id, limit=limit,
             )

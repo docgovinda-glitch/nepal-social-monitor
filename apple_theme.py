@@ -3653,6 +3653,9 @@ _DARK_CSS_BODY = """
         color: #E5E5EA !important;
         border-color: rgba(255, 255, 255, 0.10) !important;
     }
+    .feed-card-wrap .hl-src-btn:hover {
+        background: rgba(255, 255, 255, 0.08) !important;
+    }
     .feed-card-wrap .hl-chip--filter:hover {
         background: rgba(255, 255, 255, 0.15) !important;
         color: #FFFFFF !important;
@@ -5581,6 +5584,34 @@ html, body { background: #FCFEFF !important; }
     font-weight: 600 !important;
     font-family: inherit !important;
 }
+.feed-card-wrap .hl-src-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 2px 6px 2px 2px !important;
+    margin: -2px 0 -2px -2px !important;
+    border: 0 !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    color: inherit !important;
+    font: inherit !important;
+    cursor: pointer !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    text-align: left !important;
+    transition: background-color 0.14s ease, transform 0.08s ease !important;
+}
+.feed-card-wrap .hl-src-btn:hover {
+    background: rgba(15, 23, 42, 0.06) !important;
+}
+.feed-card-wrap .hl-src-btn:active {
+    transform: scale(0.98) !important;
+}
+.feed-card-wrap .x-author-filter-btn {
+    border-radius: 10px !important;
+    padding: 3px 6px 3px 3px !important;
+    margin: -3px 0 -3px -3px !important;
+}
 .feed-card-wrap .hl-chip--filter,
 .feed-card-wrap .cat-badge--filter {
     cursor: pointer !important;
@@ -5689,7 +5720,35 @@ html, body { background: #FCFEFF !important; }
     .feed-card-wrap .hl-time {
         white-space: nowrap !important;
     }
-    .feed-card-wrap .hl-chip--filter,
+    .feed-card-wrap .hl-src-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 2px 6px 2px 2px !important;
+    margin: -2px 0 -2px -2px !important;
+    border: 0 !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    color: inherit !important;
+    font: inherit !important;
+    cursor: pointer !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    text-align: left !important;
+    transition: background-color 0.14s ease, transform 0.08s ease !important;
+}
+.feed-card-wrap .hl-src-btn:hover {
+    background: rgba(15, 23, 42, 0.06) !important;
+}
+.feed-card-wrap .hl-src-btn:active {
+    transform: scale(0.98) !important;
+}
+.feed-card-wrap .x-author-filter-btn {
+    border-radius: 10px !important;
+    padding: 3px 6px 3px 3px !important;
+    margin: -3px 0 -3px -3px !important;
+}
+.feed-card-wrap .hl-chip--filter,
     .feed-card-wrap .cat-badge--filter {
         padding: 3px 9px !important;
     }

@@ -890,6 +890,18 @@ if isinstance(_pending_cat, (tuple, list)) and len(_pending_cat) == 2:
     if _p_key in _WS_CAT_FILTER_KEY.values() and _p_val in CATEGORY_FILTER_OPTIONS:
         st.session_state[_p_key] = _p_val
 
+_WS_SRC_FILTER_KEY = {
+    "live": "comb_source_filter",
+    "nepali": "np_portal_filter",
+    "indian": "in_outlet_filter",
+    "x": "x_source_filter",
+}
+_pending_src = st.session_state.pop("_pending_src_filter", None)
+if isinstance(_pending_src, (tuple, list)) and len(_pending_src) == 2:
+    _ps_key, _ps_val = _pending_src
+    if _ps_key in _WS_SRC_FILTER_KEY.values():
+        st.session_state[_ps_key] = _ps_val
+
 
 def _clear_workspace_filters(defaults: Dict[str, Any], workspace_key: str) -> None:
     """Clears only the active workspace's contextual filters without touching timeframe or search."""
@@ -1293,10 +1305,13 @@ def render_headline_card(item: Dict[str, Any], is_indian: bool = False, sent_tit
     else:
         snippet_html = ""
 
+    _src_attr = html.escape(source_name, quote=True)
     return (
         f'<article class="hl-card" title="{html.escape(str(cat), quote=True)}">'
-        f'<header class="hl-meta">{logo_html}'
-        f'<b class="hl-src">{html.escape(source_name)}</b><span class="hl-dot">·</span>'
+        f'<header class="hl-meta">'
+        f'<button type="button" class="hl-src-btn" data-action="filter_src" data-src="{_src_attr}" title="Filter by {_src_attr}">'
+        f'{logo_html}<b class="hl-src">{html.escape(source_name)}</b></button>'
+        f'<span class="hl-dot">·</span>'
         f'<time class="hl-time" title="{exact}">{rel}</time>{chips}</header>'
         f'<h3 class="hl-title"><a href="{link}" target="_blank" rel="noopener noreferrer">{html.escape(display_title)}</a></h3>'
         f'{snippet_html}'
@@ -1509,9 +1524,10 @@ def render_apple_x_post_card(p: Dict[str, Any], show_footer: bool = True, sent_t
         f'<div class="feed-card-stripe {stripe_cls}"></div>'
         f'<article class="x-post-card">'
         f'<header class="x-post-header">'
+        f'<button type="button" class="hl-src-btn x-author-filter-btn" data-action="filter_src" data-src="{author_name}" title="Filter by {author_name}">'
         f'<div class="x-author-box">{avatar_html}'
         f'<div class="x-author-meta"><span class="x-author-name">{author_name}{verified_mark}</span>'
-        f'<span class="x-author-handle">{plat_badge}{handle} · <span class="x-type-badge">{author_type}</span></span></div></div>'
+        f'<span class="x-author-handle">{plat_badge}{handle} · <span class="x-type-badge">{author_type}</span></span></div></div></button>'
         f'<div class="x-post-header__meta">{get_badge_html(p.get("structured_category", "Uncategorized"))}'
         f'{time_badge_html(p.get("relative_time", "Recent"), p.get("exact_time", ""))}'
         f'{_translation_engine_badge_html(p)}'
@@ -4044,6 +4060,27 @@ def render_infinite_workspace_feed(
                 elif cat_opt and workspace == "indian":
                     st.toast("Topic filter is available in Stream, Portals, and Social tabs.", icon="ℹ️")
                 return
+            if ev_action == "filter_src":
+                raw_src = str(ev_obj.get("source") or "").strip()
+                src_key = _WS_SRC_FILTER_KEY.get(workspace)
+                if raw_src and src_key:
+                    if workspace == "nepali":
+                        def_val, valid_vals = ALL_PORTALS_DEFAULT, NEPALI_PORTAL_NAMES
+                    elif workspace == "indian":
+                        def_val, valid_vals = ALL_INDIAN_DEFAULT, INDIAN_OUTLET_NAMES
+                    else:
+                        def_val, valid_vals = "", None
+                    target_val = raw_src
+                    if valid_vals is not None and target_val not in valid_vals:
+                        low_s = target_val.lower()
+                        matched = next((v for v in valid_vals if v.lower() == low_s or low_s in v.lower()), None)
+                        target_val = matched or def_val
+                    cur_val = st.session_state.get(src_key, def_val)
+                    next_val = def_val if cur_val == target_val else target_val
+                    st.session_state["_pending_src_filter"] = (src_key, next_val)
+                    st.session_state["_scroll_top_once"] = True
+                    st.rerun()
+                return
             uid = str(ev_obj.get("item_uid") or "")
             target_item = sess["items_by_uid"].get(uid)
             if target_item:
@@ -5076,9 +5113,11 @@ def _toolbar_columns(ws_suffix: str, defaults: Dict[str, Any], only_theme: bool 
 def render_live_feed_section() -> None:
     st.session_state.setdefault("comb_cat_filter", CAT_FILTER_ALL_UNFILTERED)
     st.session_state.setdefault("comb_sort_mode", "Newest First")
+    st.session_state.setdefault("comb_source_filter", "")
     sel_comb_stream = "All Sources"
+    sel_comb_src = str(st.session_state.get("comb_source_filter") or "").strip()
 
-    _lf_pop = _toolbar_columns("lf", {"comb_cat_filter": CAT_FILTER_ALL_UNFILTERED, "comb_sort_mode": "Newest First"})
+    _lf_pop = _toolbar_columns("lf", {"comb_cat_filter": CAT_FILTER_ALL_UNFILTERED, "comb_sort_mode": "Newest First", "comb_source_filter": ""})
     with _lf_pop:
         sel_comb_cat = st.selectbox("Topic", CATEGORY_FILTER_OPTIONS, key="comb_cat_filter")
         comb_sort_mode = st.selectbox(
@@ -5090,17 +5129,19 @@ def render_live_feed_section() -> None:
     _cluster_on = True
 
     _live_active = []
+    if sel_comb_src:
+        _live_active.append(sel_comb_src)
     if sel_comb_cat != CAT_FILTER_ALL_UNFILTERED:
         _live_active.append(sel_comb_cat)
     if comb_sort_mode != "Newest First":
         _live_active.append(comb_sort_mode)
     _render_active_filters_bar(
         _live_active,
-        {"comb_cat_filter": CAT_FILTER_ALL_UNFILTERED, "comb_sort_mode": "Newest First"},
+        {"comb_cat_filter": CAT_FILTER_ALL_UNFILTERED, "comb_sort_mode": "Newest First", "comb_source_filter": ""},
         "live",
     )
 
-    _sig = f"live|{active_preset}|tf{_tf_epoch}|v{_v_live}|{sel_comb_stream}|{sel_comb_cat}|{comb_sort_mode}|cl{int(bool(_cluster_on))}|{search_query or ''}"
+    _sig = f"live|{active_preset}|tf{_tf_epoch}|v{_v_live}|{sel_comb_stream}|{sel_comb_cat}|{sel_comb_src}|{comb_sort_mode}|cl{int(bool(_cluster_on))}|{search_query or ''}"
 
     def _fetch_all_now():
         with st.spinner(_busy("feed", "all streams")):
@@ -5114,6 +5155,7 @@ def render_live_feed_section() -> None:
         filter_sig=_sig,
         stream_filter=sel_comb_stream,
         category_filter=sel_comb_cat,
+        source_filter=sel_comb_src,
         search_query=search_query or "",
         sort_mode=comb_sort_mode,
         empty_icon="🌐",
@@ -5121,7 +5163,7 @@ def render_live_feed_section() -> None:
         empty_body="Try widening the timeframe preset or clearing active filters.",
         on_fetch_now=_fetch_all_now,
         wa_sent_map=_shared_wa_sent_map,
-        prefetched_init=(_prefetched_live_init if _sig == _prefetched_live_sig else None),
+        prefetched_init=(_prefetched_live_init if (_sig == _prefetched_live_sig and not sel_comb_src) else None),
         cluster_stories=bool(_cluster_on),
     )
 
@@ -5413,7 +5455,10 @@ def render_x_section() -> None:
             selected_acc_type = st.selectbox("Account type", x_acc_types, key="x_acc_type_select")
             sort_mode = st.selectbox("Sort", ["Newest", "Most engagement", "Most liked", "Most reposted"], key="x_sort_mode_select")
 
+        x_src_filter = str(st.session_state.get("x_source_filter") or "").strip()
         _x_active = []
+        if x_src_filter:
+            _x_active.append(x_src_filter)
         if x_plat_filter != "All Platforms":
             _x_active.append(x_plat_filter)
         if x_cat_filter != CAT_FILTER_ALL_UNFILTERED:
@@ -5424,12 +5469,12 @@ def render_x_section() -> None:
             _x_active.append(sort_mode)
         _render_active_filters_bar(
             _x_active,
-            {"x_plat_filter_select": "All Platforms", "x_cat_filter_select": CAT_FILTER_ALL_UNFILTERED, "x_acc_type_select": ALL_ACC_TYPES, "x_sort_mode_select": "Newest"},
+            {"x_plat_filter_select": "All Platforms", "x_cat_filter_select": CAT_FILTER_ALL_UNFILTERED, "x_acc_type_select": ALL_ACC_TYPES, "x_sort_mode_select": "Newest", "x_source_filter": ""},
             "x",
         )
 
-        _sig = f"x|{active_preset}|tf{_tf_epoch}|v{_v_x}|{x_plat_filter}|{x_cat_filter}|{selected_acc_type}|{sort_mode}|{search_query or ''}"
-        if _sig != _x_sig:
+        _sig = f"x|{active_preset}|tf{_tf_epoch}|v{_v_x}|{x_plat_filter}|{x_cat_filter}|{x_src_filter}|{selected_acc_type}|{sort_mode}|{search_query or ''}"
+        if _sig != _x_sig and not x_src_filter:
             _x_boot = _get_cached_x_workspace_bootstrap(
                 start_iso=filter_start_dt.isoformat(),
                 end_iso=filter_end_dt.isoformat(),
@@ -5441,6 +5486,8 @@ def render_x_section() -> None:
                 platform=x_plat_filter,
                 data_version=_v_x,
             )
+        elif x_src_filter:
+            _x_boot = None
 
         def _fetch_x_now():
             with st.spinner(_busy("feed", "Social Media accounts")):
@@ -5456,6 +5503,7 @@ def render_x_section() -> None:
             noun="posts",
             filter_sig=_sig,
             category_filter=x_cat_filter,
+            source_filter=x_src_filter,
             author_type=selected_acc_type,
             search_query=search_query or "",
             sort_mode=sort_mode,

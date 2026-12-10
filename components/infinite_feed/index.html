@@ -435,6 +435,13 @@
           }
           return;
         }
+        if (action === "filter_src") {
+          const src = btn.getAttribute("data-src");
+          if (src) {
+            emitValue({ event: "action", action: "filter_src", source: src, ts: Date.now() });
+          }
+          return;
+        }
         const uid = btn.getAttribute("data-uid");
         if (action && uid) {
           emitValue({ event: "action", action: action, item_uid: uid, ts: Date.now() });
