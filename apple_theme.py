@@ -3596,6 +3596,13 @@ _DARK_CSS_BODY = """
         background-color: #0B0D12 !important;
         color: #F5F5F7 !important;
     }
+    div[data-testid="stVerticalBlock"]:has(iframe[title*="infinite_feed"]) div[data-testid="stLayoutWrapper"]:has(> [class*="st-key-hdr_shell_"]),
+    div[data-testid="stVerticalBlock"]:has(iframe[title*="infinite_feed"]) div[data-testid="stElementContainer"]:has(> [class*="st-key-hdr_shell_"]) {
+        background: linear-gradient(165deg, rgba(26, 30, 39, 0.88) 0%, rgba(17, 20, 27, 0.84) 100%) !important;
+        border: 1px solid rgba(255, 255, 255, 0.10) !important;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+        border-radius: 14px 14px 0 0 !important;
+    }
     div[data-testid="stLayoutWrapper"]:has(> [class*="st-key-hdr_shell_"]),
     div[data-testid="stElementContainer"]:has(> [class*="st-key-hdr_shell_"]) {
         background: rgba(16, 19, 26, 0.72) !important;
@@ -4213,6 +4220,19 @@ div[data-testid="stMainBlockContainer"].block-container:not(#a):not(#b) { paddin
 header[data-testid="stHeader"] { pointer-events: none !important; height: 0.6rem !important; min-height: 0 !important; }
 header[data-testid="stHeader"] button, header[data-testid="stHeader"] a { pointer-events: auto !important; }
 
+div[data-testid="stVerticalBlock"]:has(iframe[title*="infinite_feed"]) {
+  gap: 0 !important;
+  row-gap: 0 !important;
+}
+div[data-testid="stVerticalBlock"]:has(iframe[title*="infinite_feed"]) div[data-testid="stLayoutWrapper"]:has(> [class*="st-key-hdr_shell_"]),
+div[data-testid="stVerticalBlock"]:has(iframe[title*="infinite_feed"]) div[data-testid="stElementContainer"]:has(> [class*="st-key-hdr_shell_"]) {
+  margin: 0 !important;
+  padding: 12px 18px !important;
+  background: rgba(255, 255, 255, 0.94) !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07) !important;
+  border-radius: 14px 14px 0 0 !important;
+}
 div[data-testid="stLayoutWrapper"]:has(> [class*="st-key-hdr_shell_"]),
 div[data-testid="stElementContainer"]:has(> [class*="st-key-hdr_shell_"]) {
   position: sticky !important; top: 0 !important; z-index: 40 !important;
@@ -5408,7 +5428,8 @@ html, body { background: #FCFEFF !important; }
     backdrop-filter: blur(20px) saturate(160%) !important;
     -webkit-backdrop-filter: blur(20px) saturate(160%) !important;
     border: 1px solid rgba(15, 23, 42, 0.08) !important;
-    border-radius: 14px !important;
+    border-top: none !important;
+    border-radius: 0 0 14px 14px !important;
     box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04) !important;
     overflow: hidden !important;
 }
@@ -5565,7 +5586,7 @@ html, body { background: #FCFEFF !important; }
         gap: 0 !important;
     }
     #feed-root {
-        border-radius: 14px !important;
+        border-radius: 0 0 14px 14px !important;
     }
     .feed-card-wrap {
         padding: 12px 14px !important;
