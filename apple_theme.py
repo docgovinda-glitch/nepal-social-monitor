@@ -4515,25 +4515,30 @@ div[data-testid="stLayoutWrapper"]:has(> .st-key-new_stories_pill) { position: f
 """
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _NEW_PILL_CSS)
 _INLINE_EDIT_CSS = """
-div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"],
-div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"],
-div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"] > div,
-div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"] > div,
-div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="base-input"],
-div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="base-input"],
-div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) input,
-div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) input {
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) *,
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) *,
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) *,
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) * {
     background: transparent !important;
     background-color: transparent !important;
-    border: none !important;
     box-shadow: none !important;
-    padding-left: 0 !important;
-    padding-right: 0 !important;
 }
 div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"],
-div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"] {
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"],
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-testid="stTextInputRootElement"],
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-testid="stTextInputRootElement"] {
+    border: none !important;
     border-bottom: 1px solid rgba(15, 23, 42, 0.10) !important;
     border-radius: 0 !important;
+    padding: 2px 0 6px 0 !important;
+    margin: 0 !important;
+}
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) input,
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) input {
+    padding: 0 !important;
+    font-size: 1.18rem !important;
+    font-weight: 800 !important;
+    color: #0F172A !important;
 }
 div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"]:focus-within,
 div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"]:focus-within {
@@ -4541,18 +4546,19 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput
 }
 div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"],
 div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"],
-div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"] > div,
-div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"] > div,
-div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="base-input"],
-div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="base-input"],
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-testid="stTextAreaRootElement"],
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-testid="stTextAreaRootElement"] {
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 4px 0 0 0 !important;
+    margin: 0 !important;
+}
 div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) textarea,
 div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) textarea {
-    background: transparent !important;
-    background-color: transparent !important;
-    border: none !important;
-    box-shadow: none !important;
-    padding-left: 0 !important;
-    padding-right: 0 !important;
+    padding: 0 !important;
+    font-size: 15px !important;
+    line-height: 1.65 !important;
+    color: #1E293B !important;
     resize: none !important;
 }
 div[data-testid="stDialog"]:has(.share-modal-anchor) .frosted-brief-header,

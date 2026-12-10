@@ -2326,7 +2326,7 @@ def _show_read_in_app_dialog() -> None:
 
         if read_draft and read_draft.get("is_editing"):
             _rd_ed_can_undo = bool(has_unsaved or read_draft.get("history"))
-            _rd_top_l, _rd_top_r = st.columns([3.3, 1.5], vertical_alignment="center", gap="small")
+            _rd_top_l, _rd_top_r = st.columns([3.9, 1.1], vertical_alignment="center", gap="small")
             with _rd_top_l:
                 _rd_ed_left = '<span class="editorial-edit-banner__tag">● Editing</span>' + (
                     f' <span class="frosted-model-pill"><strong>{html.escape(_rd_tier_lbl)}</strong></span>' if _rd_tier_lbl else ""
@@ -2358,7 +2358,7 @@ def _show_read_in_app_dialog() -> None:
             edited_body = st.text_area(
                 f"Article Body ({lang_lbl if not is_english_mode else 'English'})",
                 value=read_draft.get("draft_body") or "",
-                height=220,
+                height=130,
                 key=ta_key,
                 label_visibility="collapsed",
             )
@@ -3038,7 +3038,7 @@ def _show_share_dialog() -> None:
     _is_sh_editing = bool(draft.get("is_editing"))
     if _is_sh_editing:
         _sh_ed_undo = bool(has_unsaved or draft.get("history"))
-        _sh_top_l, _sh_top_r = st.columns([3.3, 1.5], vertical_alignment="center", gap="small")
+        _sh_top_l, _sh_top_r = st.columns([3.9, 1.1], vertical_alignment="center", gap="small")
         with _sh_top_l:
             _left_pills = '<span class="editorial-edit-banner__tag">● Editing</span>' + (f" {_model_pill_html}" if _model_pill_html else "")
             st.markdown(f'<div class="frosted-brief-header">{_left_pills}</div>', unsafe_allow_html=True)
