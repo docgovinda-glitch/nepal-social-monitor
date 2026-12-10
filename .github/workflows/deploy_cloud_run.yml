@@ -45,3 +45,12 @@ jobs:
             --cpu=1 \
             --timeout=300 \
             --quiet
+
+      - name: Prune old Artifact Registry images to stay in free tier
+        if: always()
+        run: |
+          REPO="us-central1-docker.pkg.dev/my-new-501916/cloud-run-source-deploy/nepal-social-monitor"
+          DIGESTS=$(gcloud artifacts docker images list "$REPO" --sort-by="~UPDATE_TIME" --format="value(version)" | tail -n +3)
+          for d in $DIGESTS; do
+            gcloud artifacts docker images delete "${REPO}@${d}" --delete-tags --quiet || true
+          done

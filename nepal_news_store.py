@@ -1683,21 +1683,24 @@ def persist_enriched_full_content(articles: List[Dict[str, Any]]):
         table = "indian_media_articles" if "indian" in stream else "articles"
 
         updates = []
+        change_checks = []
         if len(fc) >= 200:
             updates.append(
                 f"full_content = CASE WHEN LENGTH(COALESCE(full_content, '')) < {len(fc)} THEN {esc_sql(fc)} ELSE full_content END"
             )
+            change_checks.append(f"LENGTH(COALESCE(full_content, '')) < {len(fc)}")
         if en_head and not any(0x0900 <= ord(ch) <= 0x097F for ch in en_head):
             updates.append(f"headline_english = {esc_sql(en_head)}")
+            change_checks.append(f"COALESCE(headline_english, '') IS DISTINCT FROM {esc_sql(en_head)}")
         if summ and not summ.endswith("...") and not any(0x0900 <= ord(ch) <= 0x097F for ch in summ):
             updates.append(f"summary = {esc_sql(summ)}")
+            change_checks.append(f"COALESCE(summary, '') IS DISTINCT FROM {esc_sql(summ)}")
 
         if updates:
             cid = (a.get("canonical_id") or "").strip()
-            if cid:
-                stmts.append(f"UPDATE {table} SET {', '.join(updates)} WHERE canonical_id = {esc_sql(cid)} OR link = {esc_sql(link)};")
-            else:
-                stmts.append(f"UPDATE {table} SET {', '.join(updates)} WHERE link = {esc_sql(link)};")
+            key_where = f"canonical_id = {esc_sql(cid)}" if cid else f"link = {esc_sql(link)}"
+            diff_where = f"({' OR '.join(change_checks)})"
+            stmts.append(f"UPDATE {table} SET {', '.join(updates)} WHERE {key_where} AND {diff_where};")
 
     chunk_size = 25
     for i in range(0, len(stmts), chunk_size):
