@@ -1224,35 +1224,37 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         }
     }
     .fulltext-reader-box {
-        background: #F8FAFC;
-        border: 1px solid rgba(15, 23, 42, 0.09);
-        border-radius: 14px;
-        padding: 20px 22px;
-        margin: 8px 0 12px 0;
-        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+        background: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        border-top: 3px solid #2563EB;
+        border-radius: 18px;
+        padding: 24px 26px;
+        margin: 8px 0 14px 0;
+        box-shadow: 0 10px 28px -8px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.03);
     }
     .fulltext-reader-box__header {
         display: flex;
         align-items: center;
-        justify-content: space-between;
+        justify-content: flex-start;
         flex-wrap: wrap;
         gap: 8px;
-        margin-bottom: 8px;
+        margin-bottom: 10px;
     }
     .fulltext-reader-box__title {
-        font-size: 1.18rem;
-        font-weight: 750;
+        font-size: 1.28rem;
+        font-weight: 800;
         color: #0F172A;
-        line-height: 1.40;
-        letter-spacing: -0.015em;
-        margin: 0 0 6px 0;
+        line-height: 1.36;
+        letter-spacing: -0.02em;
+        margin: 0 0 8px 0;
     }
     .fulltext-reader-box__meta {
-        font-size: 0.76rem;
+        font-size: 0.78rem;
+        font-weight: 500;
         color: #64748B;
-        margin-bottom: 12px;
-        padding-bottom: 10px;
-        border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+        margin-bottom: 16px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid rgba(15, 23, 42, 0.08);
     }
     .extraction-badge {
         display: inline-flex;
@@ -1645,14 +1647,14 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
     }
 
     .fulltext-reader-box__body {
-        font-size: 0.95rem;
-        line-height: 1.74;
-        color: var(--label);
+        font-size: 0.97rem;
+        line-height: 1.78;
+        color: #1E293B;
         word-break: break-word;
         max-height: 54vh;
         overflow-y: auto;
-        padding-right: 6px;
-        margin-bottom: 12px;
+        padding-right: 8px;
+        margin-bottom: 14px;
     }
     .reader-para {
         margin: 0 0 12px 0;

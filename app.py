@@ -1775,6 +1775,15 @@ def _commit_read_draft(draft: Dict[str, Any], new_body: str, new_headline: Optio
     clean_hl = (new_headline if new_headline is not None else old_hl).strip()
     changed = (clean and clean != old_body) or (new_headline is not None and clean_hl != old_hl)
     if changed:
+        hist = draft.setdefault("history", [])
+        hist.append({
+            "headline": old_hl,
+            "body": old_body,
+            "version": int(draft.get("version") or 1),
+            "saved_at": str(draft.get("saved_at") or ""),
+        })
+        if len(hist) > 20:
+            del hist[:-20]
         if clean:
             draft["saved_body"] = clean
         if new_headline is not None:
@@ -1804,6 +1813,26 @@ def _on_read_cancel_edit(cache_id: str) -> None:
         d["draft_headline"] = d.get("saved_headline") or ""
         d["is_editing"] = False
         d["unsaved_send_warn"] = False
+
+
+def _on_read_undo(cache_id: str) -> None:
+    d = st.session_state.get("read_translation_drafts", {}).get(cache_id)
+    if not d:
+        return
+    hist = d.get("history") or []
+    if not hist:
+        return
+    prev = hist.pop()
+    d["saved_headline"] = prev.get("headline") or ""
+    d["saved_body"] = prev.get("body") or ""
+    d["draft_headline"] = d["saved_headline"]
+    d["draft_body"] = d["saved_body"]
+    d["version"] = int(prev.get("version") or 1)
+    d["saved_at"] = str(prev.get("saved_at") or "")
+    d["is_editing"] = False
+    d["unsaved_send_warn"] = False
+    d["close_guard"] = False
+    d["_just_saved"] = f"Undid edit (reverted to v{d['version']})"
 
 
 def _on_read_save(cache_id: str, ta_key: str = "", hl_key: str = "") -> None:
@@ -2386,7 +2415,8 @@ def _show_read_in_app_dialog() -> None:
         if True:
             _multi_wa = len(_wa_targets) > 1
             _show_ai_tr_btn = bool(has_tr_btn and needs_tr and _is_user_ai_allowed("brief"))
-            _spec = ([1.25] if has_tr_btn else []) + ([1.05] if _show_ai_tr_btn else []) + [0.8, 0.95, 1.1] + ([1.1] if has_unsaved else [])
+            _can_undo = bool(read_draft and read_draft.get("history"))
+            _spec = ([1.25] if has_tr_btn else []) + ([1.05] if _show_ai_tr_btn else []) + [0.8, 0.95, 1.1] + ([0.95] if _can_undo else []) + ([1.1] if has_unsaved else [])
             with st.container(key=f"wa_actions_{item_uid}"):
                 cols = st.columns(_spec, vertical_alignment="center", gap="small")
                 ci = 0
@@ -2437,6 +2467,18 @@ def _show_read_in_app_dialog() -> None:
                         width="stretch",
                     )
                 ci += 3
+                if _can_undo:
+                    with cols[ci]:
+                        st.button(
+                            "Undo",
+                            icon=":material/undo:",
+                            key=f"dlg_rd_undo_{item_uid}",
+                            help="Undo last saved edit",
+                            on_click=_on_read_undo,
+                            args=(dkey,),
+                            width="stretch",
+                        )
+                    ci += 1
                 if has_unsaved:
                     with cols[ci]:
                         st.button(
