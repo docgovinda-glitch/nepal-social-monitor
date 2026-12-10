@@ -1700,13 +1700,41 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         min-height: 36px !important;
         box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
     }
-    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-baseweb="input"],
-    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-baseweb="input"],
-    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-baseweb="textarea"],
-    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-baseweb="textarea"] {
-        background: #F8FAFC !important;
-        border: 1px solid rgba(15, 23, 42, 0.12) !important;
-        border-radius: 12px !important;
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"] div[data-baseweb="input"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"] div[data-baseweb="input"],
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"] div[data-baseweb="base-input"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"] div[data-baseweb="base-input"],
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"] input,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"] input {
+        background: transparent !important;
+        border: none !important;
+        border-bottom: 1px solid rgba(15, 23, 42, 0.12) !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+        font-size: 1.18rem !important;
+        font-weight: 800 !important;
+        color: #0F172A !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"] div[data-baseweb="input"]:focus-within,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"] div[data-baseweb="input"]:focus-within {
+        border-bottom-color: #0066FF !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"] div[data-baseweb="textarea"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"] div[data-baseweb="textarea"],
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"] div[data-baseweb="base-input"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"] div[data-baseweb="base-input"],
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"] textarea,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"] textarea {
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+        font-size: 15px !important;
+        line-height: 1.65 !important;
+        color: #1E293B !important;
     }
     .reader-source-pill {
         display: inline-flex;
