@@ -2408,12 +2408,16 @@ def _show_read_in_app_dialog() -> None:
                     with _re3:
                         st.button("", icon=":material/save:", type="primary", key=f"dlg_rd_save_{item_uid}",
                                   help="Save draft", on_click=_on_read_save, args=(dkey, ta_key, hl_key), width="stretch")
-            edited_hl = st.text_input(
-                f"Headline ({lang_lbl if not is_english_mode else 'English'})",
-                value=read_draft.get("draft_headline") or "",
-                key=hl_key,
-                label_visibility="collapsed",
-            )
+            _rd_hl_val = str(read_draft.get("draft_headline") or "")
+            _rd_hl_h = max(68, min(140, 34 + (len(_rd_hl_val) // 28) * 28))
+            with st.container(key="frosted_hl_edit_wrap"):
+                edited_hl = st.text_area(
+                    f"Headline ({lang_lbl if not is_english_mode else 'English'})",
+                    value=_rd_hl_val,
+                    height=_rd_hl_h,
+                    key=hl_key,
+                    label_visibility="collapsed",
+                )
             read_draft["draft_headline"] = edited_hl or ""
             current_draft_headline = read_draft["draft_headline"].strip()
 
@@ -3160,12 +3164,16 @@ def _show_share_dialog() -> None:
 
     if draft.get("is_editing"):
         if not is_x:
-            edited_hl = st.text_input(
-                "Headline (English)",
-                value=draft.get("draft_headline") or "",
-                key=hl_key,
-                label_visibility="collapsed",
-            )
+            _br_hl_val = str(draft.get("draft_headline") or "")
+            _br_hl_h = max(68, min(140, 34 + (len(_br_hl_val) // 28) * 28))
+            with st.container(key="frosted_hl_edit_wrap"):
+                edited_hl = st.text_area(
+                    "Headline (English)",
+                    value=_br_hl_val,
+                    height=_br_hl_h,
+                    key=hl_key,
+                    label_visibility="collapsed",
+                )
             draft["draft_headline"] = edited_hl or ""
             current_draft_headline = draft["draft_headline"].strip()
         edited_val = st.text_area(

@@ -4587,6 +4587,28 @@ div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInpu
 div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"]:focus-within {
     border-bottom-color: #0066FF !important;
 }
+.st-key-frosted_hl_edit_wrap div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"],
+.st-key-frosted_hl_edit_wrap div[data-testid="stTextArea"]:not(#a):not(#b) [data-testid="stTextAreaRootElement"] {
+    border: none !important;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.10) !important;
+    border-radius: 0 !important;
+    padding: 2px 0 6px 0 !important;
+    margin: 0 !important;
+}
+.st-key-frosted_hl_edit_wrap div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"]:focus-within {
+    border-bottom-color: #0066FF !important;
+}
+.st-key-frosted_hl_edit_wrap div[data-testid="stTextArea"]:not(#a):not(#b) textarea {
+    padding: 0 !important;
+    font-size: 1.18rem !important;
+    font-weight: 800 !important;
+    line-height: 1.32 !important;
+    color: #0F172A !important;
+    resize: none !important;
+}
+.st-key-frosted_hl_edit_wrap [data-testid="InputInstructions"] {
+    display: none !important;
+}
 div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"],
 div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"],
 div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-testid="stTextAreaRootElement"],
