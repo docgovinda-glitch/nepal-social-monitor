@@ -3990,15 +3990,20 @@ _TB2_CSS = """
 /* Common capsule reset inside hdr_tools (descendant selectors reach Streamlit 1.67 popover depth) */
 [class*="st-key-hdr_tools_"] .stButton button:not(#a):not(#b),
 [class*="st-key-hdr_tools_"] [data-testid="stPopover"] button:not(#a):not(#b) {
-  height: 36px !important; min-height: 36px !important; border-radius: 999px !important;
-  border: 0 !important; box-shadow: none !important;
-  background: var(--hdr-ctrl-bg) !important; color: var(--label) !important;
-  transition: background-color 0.14s ease, transform 0.08s ease, color 0.14s ease !important;
+  height: 36px !important; min-height: 36px !important; border-radius: 8px !important;
+  border: 1px solid rgba(15, 23, 42, 0.10) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  color: var(--label) !important;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.08s ease, color 0.14s ease !important;
 }
 [class*="st-key-hdr_tools_"] [data-testid="stPopover"] > div:not(#a):not(#b) { border: 0 !important; background: transparent !important; }
 [class*="st-key-hdr_tools_"] .stButton button:not(#a):not(#b):hover,
 [class*="st-key-hdr_tools_"] [data-testid="stPopover"] button:not(#a):not(#b):hover {
-  background: var(--hdr-ctrl-hover) !important;
+  background: #FFFFFF !important;
+  border-color: rgba(15, 23, 42, 0.20) !important;
 }
 
 /* 1. Apple Search Capsule */
@@ -4019,7 +4024,12 @@ _TB2_CSS = """
 /* 2. Apple Segmented Time Capsule */
 [class*="st-key-hdr_time_"]:not(#a):not(#b) {
   display: inline-flex !important; align-items: center !important; width: auto !important;
-  background: var(--hdr-ctrl-bg) !important; border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  border: 1px solid rgba(15, 23, 42, 0.10) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  border-radius: 8px !important;
   padding: 3px !important; height: 36px !important; gap: 1px !important;
 }
 [class*="st-key-hdr_time_"] div[data-testid="stButtonGroup"]:not(#a):not(#b),
@@ -4027,7 +4037,7 @@ _TB2_CSS = """
   background: transparent !important; border: 0 !important; padding: 0 !important; gap: 1px !important; min-height: 30px !important;
 }
 [class*="st-key-hdr_time_"] div[data-testid="stButtonGroup"] button:not(#a):not(#b) {
-  height: 30px !important; min-height: 30px !important; padding: 0 8px !important; border-radius: 999px !important;
+  height: 30px !important; min-height: 30px !important; padding: 0 8px !important; border-radius: 6px !important;
   background: transparent !important; color: var(--label-3) !important; font-size: 0.75rem !important; font-weight: 550 !important;
   border: 0 !important; box-shadow: none !important;
 }
@@ -4037,11 +4047,12 @@ _TB2_CSS = """
 }
 [class*="st-key-hdr_time_"] div[data-testid="stButtonGroup"] button[aria-checked="true"]:not(#a):not(#b),
 [class*="st-key-hdr_time_"] div[data-testid="stButtonGroup"] button[data-selected]:not(#a):not(#b) {
-  background: var(--hdr-seg-active-bg) !important; color: var(--hdr-seg-active-fg) !important;
-  font-weight: 650 !important; box-shadow: var(--hdr-seg-active-shadow) !important;
+  background: #EFF6FF !important; color: #0066FF !important;
+  font-weight: 650 !important; box-shadow: none !important; border-radius: 6px !important;
 }
 [class*="st-key-hdr_time_"] [data-testid="stPopover"] button:not(#a):not(#b) {
-  height: 30px !important; min-height: 30px !important; padding: 0 7px !important; border-radius: 999px !important;
+  height: 30px !important; min-height: 30px !important; padding: 0 7px !important; border-radius: 6px !important;
+  border: 0 !important; box-shadow: none !important;
   background: transparent !important; color: var(--label-3) !important; font-size: 0.75rem !important; font-weight: 600 !important;
 }
 [class*="st-key-hdr_time_"] [data-testid="stPopover"] button:not(#a):not(#b):hover { color: var(--label) !important; }
