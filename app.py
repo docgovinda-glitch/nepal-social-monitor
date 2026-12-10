@@ -916,20 +916,20 @@ def _render_active_search_chip() -> None:
     """Renders the active search query pill below the header with a one-click clear button."""
     if not _active_sq:
         return
-    _sq_c1, _sq_c2 = st.columns([5.0, 1.0], gap="small")
+    _sq_c1, _sq_c2 = st.columns([5.2, 1.0], gap="small", vertical_alignment="center")
     with _sq_c1:
         st.markdown(
             f'<div style="padding:2px 0;"><span class="pill pill--tint">{_ico("search", 12)} {html.escape(_active_sq)}</span></div>',
             unsafe_allow_html=True,
         )
     with _sq_c2:
-        if st.button("Clear search", icon=":material/close:", key="btn_clr_top_search", width="stretch"):
+        if st.button("Clear", icon=":material/close:", key="btn_clr_top_search", width="content", help="Clear search"):
             st.session_state["committed_search_query"] = ""
             st.rerun()
 
 
 def _render_active_filters_bar(active_labels: List[str], defaults: Dict[str, Any], workspace_key: str) -> None:
-    """Shows active contextual filter pills and a one-click Clear button when non-default filters are applied."""
+    """Shows active contextual filter pills and a compact Clear pill when non-default filters are applied."""
     _render_active_search_chip()
     if not active_labels:
         return
@@ -937,15 +937,16 @@ def _render_active_filters_bar(active_labels: List[str], defaults: Dict[str, Any
         f'<span class="pill pill--tint" style="margin-right:6px;">{html.escape(lbl)}</span>'
         for lbl in active_labels
     )
-    c1, c2 = st.columns([4.0, 1.5], gap="small")
+    c1, c2 = st.columns([5.2, 1.0], gap="small", vertical_alignment="center")
     with c1:
-        st.markdown(f'<div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 0;">{pills_html}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 0;">{pills_html}</div>', unsafe_allow_html=True)
     with c2:
         st.button(
             "Clear",
             icon=":material/close:",
             key=f"btn_clr_ws_{workspace_key}",
-            width="stretch",
+            width="content",
+            help="Reset active filters",
             on_click=_clear_workspace_filters,
             args=(defaults, workspace_key),
         )

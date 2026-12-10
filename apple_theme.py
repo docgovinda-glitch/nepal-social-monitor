@@ -3851,6 +3851,15 @@ _DARK_CSS_BODY = """
         -webkit-text-fill-color: #F8FAFC !important;
     }
     .gem-hero__foot { color: #94A3B8 !important; }
+    [class*="st-key-btn_clr_"] button:not(#a):not(#b) {
+        background: rgba(255, 255, 255, 0.06) !important;
+        border-color: rgba(255, 255, 255, 0.14) !important;
+        color: #E2E8F0 !important;
+    }
+    [class*="st-key-btn_clr_"] button:not(#a):not(#b):hover {
+        background: rgba(255, 255, 255, 0.12) !important;
+        color: #FFFFFF !important;
+    }
     .st-key-btn_ana_what_can_do button:not(#a):not(#b) {
         background: rgba(255, 255, 255, 0.06) !important;
         border-color: rgba(255, 255, 255, 0.14) !important;
@@ -5062,6 +5071,31 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"
     margin-top: 14px;
     font-size: 0.74rem;
     color: #94A3B8;
+}
+[class*="st-key-btn_clr_"] {
+    display: flex !important;
+    justify-content: flex-end !important;
+}
+[class*="st-key-btn_clr_"] button:not(#a):not(#b) {
+    border-radius: 999px !important;
+    background: #FFFFFF !important;
+    border: 1px solid rgba(15, 23, 42, 0.12) !important;
+    color: #475569 !important;
+    font-size: 0.78rem !important;
+    font-weight: 500 !important;
+    padding: 3px 12px !important;
+    min-height: 28px !important;
+    height: 28px !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.08s ease !important;
+}
+[class*="st-key-btn_clr_"] button:not(#a):not(#b):hover {
+    background: #F8FAFC !important;
+    border-color: rgba(15, 23, 42, 0.22) !important;
+    color: #0F172A !important;
+}
+[class*="st-key-btn_clr_"] button:not(#a):not(#b):active {
+    transform: scale(0.97) !important;
 }
 .st-key-btn_ana_what_can_do button:not(#a):not(#b) {
     border-radius: 999px !important;
