@@ -1609,6 +1609,12 @@ def _render_copy_button(text_to_copy: str, uid: str, icon_only: bool = False, fr
                 transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
                 box-sizing: border-box;
             }}
+            @media (max-width: 640px) {{
+                .cp-btn {{
+                    {"height: 34px; border-radius: 0; border-right: none; background: #FFFFFF; box-shadow: none;" if frosted else ""}
+                }}
+            }}
+            }}
             .cp-btn:hover {{ background: {_bg_hover}; border-color: rgba(15, 23, 42, 0.22); color: #0F172A; }}
             {_cp_dark_css}
             @media (max-width: 72px) {{ .cp-btn span {{ display: none; }} }}
