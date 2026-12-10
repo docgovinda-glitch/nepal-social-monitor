@@ -2307,10 +2307,11 @@ def translate_article_chunked_ai(
     ai_engines_used: List[str] = []
     used_mt_chunk_fallback = False
 
-    def _prog(msg: str) -> None:
+    def _prog(msg: str, frac_override: Optional[float] = None) -> None:
         if on_progress and total_steps > 0:
             try:
-                on_progress(msg, min(0.95, max(0.1, done_steps / total_steps)))
+                val = frac_override if frac_override is not None else (0.12 + 0.84 * (done_steps / total_steps))
+                on_progress(msg, min(0.96, max(0.01, val)))
             except Exception:
                 pass
 

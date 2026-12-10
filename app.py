@@ -2194,63 +2194,59 @@ def _show_read_in_app_dialog() -> None:
         _use_ai_tr = bool(st.session_state.pop("pending_read_translate_ai", False))
         with st.container(key="busy_pill_read_tr"):
             _tr_ph = st.empty()
-        _tr_failed = False
-        with _tr_ph.status(_busy("translate"), expanded=True) as tr_status:
-            def _tr_prog(msg: str, pct: float) -> None:
-                lbl = f"{msg} ({int(pct * 100)}%)" if _use_ai_tr and msg else f"{_busy('translate')} {int(pct * 100)}%"
-                tr_status.update(label=lbl)
-            ft_tr = extract_on_demand_full_article(
-                item,
-                translate_to_english=True,
-                on_progress=_tr_prog,
-                user=_get_current_user(),
-                use_ai_translation=_use_ai_tr,
-            )
-            st.session_state.pop("_user_ai_cfg_cache", None)
-            st.session_state["ondemand_fulltext"][cache_id] = ft_tr
-            if ft_tr.get("translated_text") or ft_tr.get("translated_title"):
-                st.session_state["ondemand_fulltext_view"][cache_id] = "en"
-                _ft_eng_lbl = str(ft_tr.get("translation_engine") or "").strip()
-                _ft_tier_lbl = str(ft_tr.get("tier_badge") or _honest_tier_label(_ft_eng_lbl)).strip()
-                if _ft_tier_lbl:
-                    tr_status.update(label=f"Translated via {_ft_tier_lbl}", state="complete", expanded=False)
-                    st.toast(f"Translated via {_ft_tier_lbl}", icon=":material/auto_awesome:" if ft_tr.get("ai_powered") else ":material/translate:")
-                else:
-                    tr_status.update(label="English translation ready", state="complete", expanded=False)
-                    st.toast("Headline & full article translated to English", icon=":material/translate:")
-                tr_t = (ft_tr.get("translated_title") or "").strip()
-                tr_b = (ft_tr.get("translated_text") or "").strip()
-                rd = st.session_state["read_translation_drafts"].get(cache_id)
-                if rd:
-                    if rd.get("version", 1) == 1 and not rd.get("is_editing"):
-                        if tr_t:
-                            rd["original_headline"] = tr_t
-                            rd["saved_headline"] = tr_t
-                            rd["draft_headline"] = tr_t
-                        if tr_b:
-                            rd["original_body"] = tr_b
-                            rd["saved_body"] = tr_b
-                            rd["draft_body"] = tr_b
-                else:
-                    st.session_state["read_translation_drafts"][cache_id] = {
-                        "original_headline": tr_t,
-                        "saved_headline": tr_t,
-                        "draft_headline": tr_t,
-                        "original_body": tr_b,
-                        "saved_body": tr_b,
-                        "draft_body": tr_b,
-                        "source_url": ft_tr.get("source_url") or item_link,
-                        "version": 1,
-                        "saved_at": "",
-                        "is_editing": False,
-                        "close_guard": False,
-                        "unsaved_send_warn": False,
-                    }
+        _tr_ph.progress(0.01, text="Preparing translation… (1%)")
+        def _tr_prog(msg: str, pct: float) -> None:
+            _p = max(0.01, min(1.0, float(pct)))
+            lbl = f"{msg} ({int(round(_p * 100))}%)" if msg else f"Translating… ({int(round(_p * 100))}%)"
+            _tr_ph.progress(_p, text=lbl)
+        ft_tr = extract_on_demand_full_article(
+            item,
+            translate_to_english=True,
+            on_progress=_tr_prog,
+            user=_get_current_user(),
+            use_ai_translation=_use_ai_tr,
+        )
+        st.session_state.pop("_user_ai_cfg_cache", None)
+        st.session_state["ondemand_fulltext"][cache_id] = ft_tr
+        if ft_tr.get("translated_text") or ft_tr.get("translated_title"):
+            st.session_state["ondemand_fulltext_view"][cache_id] = "en"
+            _ft_eng_lbl = str(ft_tr.get("translation_engine") or "").strip()
+            _ft_tier_lbl = str(ft_tr.get("tier_badge") or _honest_tier_label(_ft_eng_lbl)).strip()
+            if _ft_tier_lbl:
+                st.toast(f"Translated via {_ft_tier_lbl}", icon=":material/auto_awesome:" if ft_tr.get("ai_powered") else ":material/translate:")
             else:
-                tr_status.update(label="Translation unavailable", state="error", expanded=False)
-                _tr_failed = True
-        if not _tr_failed:
-            _tr_ph.empty()
+                st.toast("Headline & full article translated to English", icon=":material/translate:")
+            tr_t = (ft_tr.get("translated_title") or "").strip()
+            tr_b = (ft_tr.get("translated_text") or "").strip()
+            rd = st.session_state["read_translation_drafts"].get(cache_id)
+            if rd:
+                if rd.get("version", 1) == 1 and not rd.get("is_editing"):
+                    if tr_t:
+                        rd["original_headline"] = tr_t
+                        rd["saved_headline"] = tr_t
+                        rd["draft_headline"] = tr_t
+                    if tr_b:
+                        rd["original_body"] = tr_b
+                        rd["saved_body"] = tr_b
+                        rd["draft_body"] = tr_b
+            else:
+                st.session_state["read_translation_drafts"][cache_id] = {
+                    "original_headline": tr_t,
+                    "saved_headline": tr_t,
+                    "draft_headline": tr_t,
+                    "original_body": tr_b,
+                    "saved_body": tr_b,
+                    "draft_body": tr_b,
+                    "source_url": ft_tr.get("source_url") or item_link,
+                    "version": 1,
+                    "saved_at": "",
+                    "is_editing": False,
+                    "close_guard": False,
+                    "unsaved_send_warn": False,
+                }
+        else:
+            st.toast("Translation unavailable right now.", icon=":material/error:")
+        _tr_ph.empty()
 
     fulltext_data = st.session_state["ondemand_fulltext"].get(cache_id)
     if not fulltext_data:

@@ -3451,7 +3451,7 @@ def extract_on_demand_full_article(
 
     raw_title = (work.get("title") or "").strip()
 
-    _emit_progress(on_progress, "Checking stored article content…", 0.15)
+    _emit_progress(on_progress, "Preparing translation…" if translate_to_english else "Checking stored article content…", 0.01 if translate_to_english else 0.15)
     try:
         from nepal_news_store import hydrate_article_full_content
         hydrate_article_full_content(work)
@@ -3460,7 +3460,7 @@ def extract_on_demand_full_article(
 
     scraped_ok = False
     if _needs_body_scrape(work) and source_url.startswith("http"):
-        _emit_progress(on_progress, "Fetching full article from publisher…", 0.4)
+        _emit_progress(on_progress, "Fetching full article from publisher…", 0.05 if translate_to_english else 0.4)
         try:
             from nepal_fetcher import extract_article_full_text
             fetched = extract_article_full_text(source_url, timeout=7)
@@ -3472,7 +3472,7 @@ def extract_on_demand_full_article(
         except Exception:
             pass
 
-    _emit_progress(on_progress, "Formatting paragraphs & detecting language…", 0.6)
+    _emit_progress(on_progress, "Preparing sections…" if translate_to_english else "Formatting paragraphs & detecting language…", 0.09 if translate_to_english else 0.6)
     full_body = (work.get("full_content") or "").strip()
     excerpt_body = (work.get("summary") or "").strip()
     raw_body = (full_body or excerpt_body or raw_title or "").strip()
