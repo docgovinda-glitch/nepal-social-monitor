@@ -7175,15 +7175,21 @@ def _render_custom_queries_view(
     from nepal_ai import LOCAL_AI_MODEL_LABEL, is_ai_circuit_open
     cb_open = is_ai_circuit_open()
     if is_online and not cb_open:
-        eng_badge_txt = f"✦ {gpu_health.get('model', LOCAL_AI_MODEL_LABEL)}"
+        eng_badge_txt = f"{gpu_health.get('model', LOCAL_AI_MODEL_LABEL)}"
+        eng_dot_cls = "gem-dot gem-dot--live"
     elif cf_ready:
-        eng_badge_txt = "✦ Gemma 4 26B · Cloud"
+        eng_badge_txt = "Gemma 4 26B · Cloud"
+        eng_dot_cls = "gem-dot gem-dot--live"
     else:
         eng_badge_txt = "Offline"
+        eng_dot_cls = "gem-dot gem-dot--off"
 
     hc1, hc3 = st.columns([4.2, 0.9], vertical_alignment="center")
     with hc1:
-        st.markdown(f'<span class="gem-model-pill">{html.escape(eng_badge_txt)}</span>', unsafe_allow_html=True)
+        st.markdown(
+            f'<span class="gem-model-pill"><span class="{eng_dot_cls}"></span>{html.escape(eng_badge_txt)}</span>',
+            unsafe_allow_html=True,
+        )
     with hc3:
         if st.session_state["ai_qa_messages"]:
             if st.button("New chat", icon=":material/edit_square:", key="btn_clear_ai_qa", width="stretch"):
@@ -7208,8 +7214,7 @@ def _render_custom_queries_view(
             """
             <div class="gem-hero">
                 <div class="gem-hero__title">
-                    <span class="gem-sparkle">✦</span>
-                    <span class="gem-grad">Where should we start?</span>
+                    <span class="gem-grad">What would you like to analyze?</span>
                 </div>
                 <div class="gem-hero__sub">
                     Grounded in {cnt:,} monitored items · {tf_lbl}
@@ -7235,7 +7240,7 @@ def _render_custom_queries_view(
                             st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}* (`{r_tn}`)")
 
     prompt = st.chat_input(
-        "Ask Gemini-style Intelligence…",
+        "Ask anything about monitored news & social feeds…",
         submit_mode="stop",
         disabled=not ai_usable,
         key="ana_qa_chat_input",

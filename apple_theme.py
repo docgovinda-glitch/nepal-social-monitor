@@ -3816,10 +3816,18 @@ _DARK_CSS_BODY = """
     div[data-testid="stMetricDelta"]:not(#a):not(#b) > div {
         color: #F5F5F7 !important;
     }
-    div[data-testid="stChatInput"]:not(#a):not(#b),
-    div[data-testid="stChatInput"]:not(#a):not(#b) > div {
-        background: rgba(255, 255, 255, 0.08) !important;
-        border-color: rgba(255, 255, 255, 0.14) !important;
+    div[data-testid="stChatInput"]:not(#a):not(#b) {
+        background: rgba(255, 255, 255, 0.06) !important;
+        border: 1px solid rgba(255, 255, 255, 0.14) !important;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35) !important;
+        color: #F5F5F7 !important;
+    }
+    div[data-testid="stChatInput"]:not(#a):not(#b) > div,
+    div[data-testid="stChatInput"]:not(#a):not(#b) [data-baseweb="base-input"],
+    div[data-testid="stChatInput"]:not(#a):not(#b) [data-baseweb="textarea"] {
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
         color: #F5F5F7 !important;
     }
     div[data-testid="stChatInput"]:not(#a):not(#b) textarea {
@@ -3831,11 +3839,15 @@ _DARK_CSS_BODY = """
         color: #F5F5F7 !important;
     }
     .gem-model-pill {
-        background: rgba(255, 255, 255, 0.07) !important;
+        background: rgba(255, 255, 255, 0.06) !important;
         color: #E5E5EA !important;
         border-color: rgba(255, 255, 255, 0.12) !important;
     }
-    .gem-hero__sub { color: #A1A1AA !important; }
+    .gem-grad {
+        color: #F8FAFC !important;
+        -webkit-text-fill-color: #F8FAFC !important;
+    }
+    .gem-hero__sub { color: #94A3B8 !important; }
     input::placeholder, textarea::placeholder {
         color: #9CA3AF !important;
         opacity: 1 !important;
@@ -4986,57 +4998,74 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"
 .gem-model-pill {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     padding: 5px 12px;
     border-radius: 999px;
-    background: #F1F5F9;
-    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: #FFFFFF;
+    border: 1px solid rgba(15, 23, 42, 0.10);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
     font-size: 0.78rem;
     font-weight: 600;
-    color: #334155;
+    color: #0F172A;
+}
+.gem-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    flex-shrink: 0;
+}
+.gem-dot--live {
+    background: #10B981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+.gem-dot--off {
+    background: #94A3B8;
 }
 .gem-hero {
     text-align: center;
-    padding: 64px 12px 34px 12px;
+    padding: 44px 12px 26px 12px;
 }
 .gem-hero__title {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
     font-family: "Plus Jakarta Sans", "Inter", sans-serif;
-    font-size: clamp(1.75rem, 3.2vw, 2.35rem);
+    font-size: clamp(1.5rem, 2.8vw, 2.05rem);
     font-weight: 700;
-    letter-spacing: -0.03em;
-}
-.gem-sparkle {
-    background: linear-gradient(135deg, #4285F4 0%, #9B72CB 50%, #D96570 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
 }
 .gem-grad {
-    background: linear-gradient(90deg, #4285F4 0%, #7C6FF6 48%, #38BDF8 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    color: #0F172A;
 }
 .gem-hero__sub {
-    font-size: 0.88rem;
+    font-size: 0.84rem;
     color: #64748B;
     margin-top: 8px;
+    line-height: 1.45;
 }
 .st-key-ana_view_qa div[data-testid="stChatInput"]:not(#a):not(#b) {
     max-width: 780px !important;
     margin: 0 auto !important;
-    border-radius: 26px !important;
+    border-radius: 24px !important;
     border: 1px solid rgba(15, 23, 42, 0.12) !important;
-    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06) !important;
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05) !important;
     padding: 4px 10px !important;
     background: #FFFFFF !important;
 }
+.st-key-ana_view_qa div[data-testid="stChatInput"]:not(#a):not(#b) > div,
+.st-key-ana_view_qa div[data-testid="stChatInput"]:not(#a):not(#b) [data-baseweb="base-input"],
+.st-key-ana_view_qa div[data-testid="stChatInput"]:not(#a):not(#b) [data-baseweb="textarea"] {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
 .st-key-ana_view_qa div[data-testid="stChatInput"] button {
     border-radius: 999px !important;
+    background: #0F172A !important;
+    color: #FFFFFF !important;
+}
+.st-key-ana_view_qa div[data-testid="stChatInput"] button:disabled {
+    background: #F1F5F9 !important;
+    color: #94A3B8 !important;
 }
 .st-key-ana_view_qa div[data-testid="stChatMessage"] {
     border-radius: 18px !important;
