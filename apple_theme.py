@@ -4587,11 +4587,11 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _INLINE_EDIT_CSS)
 _POPOVER_POLISH_CSS = """
 div[data-testid="stPopoverBody"]:not(#a):not(#b) {
-    background: linear-gradient(165deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 255, 0.93) 100%) !important;
+    background: linear-gradient(165deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 255, 0.94) 100%) !important;
     backdrop-filter: blur(28px) saturate(180%) !important;
     -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
     border: 1px solid rgba(15, 23, 42, 0.08) !important;
-    border-radius: 18px !important;
+    border-radius: 12px !important;
     padding: 14px 16px !important;
     box-shadow: 0 18px 44px -10px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.04) !important;
 }
@@ -4607,11 +4607,15 @@ div[data-testid="stPopoverBody"]:not(#a):not(#b) label p {
     color: #64748B !important;
     margin-bottom: 2px !important;
 }
+div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"]:not(#a):not(#b),
+div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"]:not(#a):not(#b) > div {
+    background: rgba(255, 255, 255, 0.96) !important;
+    background-color: rgba(255, 255, 255, 0.96) !important;
+    border-radius: 8px !important;
+}
 div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"]:not(#a):not(#b) > div:first-child {
-    background: #FFFFFF !important;
-    background-color: #FFFFFF !important;
     border: 1px solid rgba(15, 23, 42, 0.12) !important;
-    border-radius: 10px !important;
+    border-radius: 8px !important;
     min-height: 36px !important;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
     transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
@@ -4628,6 +4632,23 @@ div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"]:not(
     background: #FFFFFF !important;
     border-color: #0066FF !important;
     box-shadow: 0 0 0 3px rgba(0, 102, 255, 0.12) !important;
+}
+[data-testid="stPopover"]:not(#a):not(#b) > button:not(#a):not(#b),
+[data-testid="stPopover"]:not(#a):not(#b) > div > button:not(#a):not(#b),
+[class*="st-key-btn_sync_run_"]:not(#a):not(#b) button:not(#a):not(#b),
+[class*="st-key-tb_"]:not(#a):not(#b) button:not(#a):not(#b),
+[class*="st-key-top_search"]:not(#a):not(#b) button:not(#a):not(#b),
+[class*="st-key-tf_"]:not(#a):not(#b) [data-baseweb="button-group"]:not(#a):not(#b),
+[class*="st-key-tf_"]:not(#a):not(#b) div[role="radiogroup"]:not(#a):not(#b) {
+    background: rgba(255, 255, 255, 0.92) !important;
+    backdrop-filter: blur(18px) saturate(160%) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+    border: 1px solid rgba(15, 23, 42, 0.10) !important;
+    border-radius: 8px !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+}
+[class*="st-key-tf_"]:not(#a):not(#b) button:not(#a):not(#b) {
+    border-radius: 6px !important;
 }
 """
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _POPOVER_POLISH_CSS)
@@ -4683,8 +4704,11 @@ FEED_CARD_CSS = _append_css(FEED_CARD_CSS, """
     gap: 0 !important;
     height: 32px !important;
     border: 1px solid rgba(15, 23, 42, 0.12) !important;
-    border-radius: 10px !important;
-    background: #F8FAFC !important;
+    border-radius: 7px !important;
+    background: rgba(255, 255, 255, 0.94) !important;
+    backdrop-filter: blur(16px) !important;
+    -webkit-backdrop-filter: blur(16px) !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
     overflow: hidden !important;
 }
 .feed-card-wrap .feed-card-actions .feed-btn {
