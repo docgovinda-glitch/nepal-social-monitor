@@ -1187,12 +1187,17 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row,
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row,
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row > div,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row > div,
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_share_wrap,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_share_wrap,
     div[data-testid="stDialog"]:has(.share-modal-anchor) [class*="st-key-wa_actions_"],
     div[data-testid="stDialog"]:has(.read-modal-anchor) [class*="st-key-wa_actions_"] {
         background: transparent !important;
         border: none !important;
         box-shadow: none !important;
         padding: 0 !important;
+        margin-bottom: 0 !important;
     }
     .frosted-brief-body {
         font-size: 15.5px;
