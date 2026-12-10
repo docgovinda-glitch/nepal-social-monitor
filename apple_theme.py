@@ -1287,6 +1287,11 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         border: 1px solid rgba(15, 23, 42, 0.08) !important;
         color: #475569 !important;
     }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row {
+        margin-top: 8px !important;
+        padding-top: 2px !important;
+    }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row button[kind="primary"],
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row button[kind="primary"] {
         background: rgba(220, 252, 231, 0.85) !important;

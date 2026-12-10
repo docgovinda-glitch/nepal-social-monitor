@@ -1996,7 +1996,7 @@ def _render_read_send_fragment(
     _multi = len(_tg) > 1
     _clicked = None
     with st.container(key="frosted_wa_row"):
-        _row_spec = [0.55] + [0.92] * len(_tg) + [1.85, 0.78]
+        _row_spec = [0.42] + [0.85] * len(_tg) + [2.05, 0.75]
         _bcols = st.columns(_row_spec, vertical_alignment="center", gap="small")
         with _bcols[0]:
             st.markdown('<span class="frosted-send-label">QUICK SEND</span>', unsafe_allow_html=True)
@@ -2746,7 +2746,7 @@ def _render_share_send_fragment(
     _multi = len(_tg) > 1
     _clicked = None
     with st.container(key="frosted_wa_row"):
-        _row_spec = [0.55] + [0.92] * len(_tg) + [1.85, 0.78]
+        _row_spec = [0.42] + [0.85] * len(_tg) + [2.05, 0.75]
         _bcols = st.columns(_row_spec, vertical_alignment="center", gap="small")
         with _bcols[0]:
             st.markdown('<span class="frosted-send-label">QUICK SEND</span>', unsafe_allow_html=True)
