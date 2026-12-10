@@ -2009,6 +2009,13 @@ def _on_toggle_read_view(cache_id: str) -> None:
     st.session_state.setdefault("ondemand_fulltext_view", {})[cache_id] = "orig" if cur == "en" else "en"
 
 
+def _on_ft_lang_btn(cache_id: str, should_translate: bool) -> None:
+    if should_translate:
+        _on_req_read_translate(cache_id)
+    else:
+        _on_toggle_read_view(cache_id)
+
+
 def _render_read_send_fragment(
     cache_id: str,
     item_uid: str,
@@ -2482,13 +2489,16 @@ def _show_read_in_app_dialog() -> None:
                 _ui = 0
                 if has_tr_btn:
                     with _ut_cols[_ui]:
-                        if needs_tr and not has_tr:
-                            st.button("", help="Translate to English", icon=":material/translate:",
-                                      key=f"dlg_ft_tr_{item_uid}", on_click=_on_req_read_translate, args=(cache_id,), width="stretch")
-                        else:
-                            st.button("", help="Switch between original and English",
-                                      icon=":material/swap_horiz:", key=f"dlg_ft_tog_{item_uid}",
-                                      on_click=_on_toggle_read_view, args=(cache_id,), width="stretch")
+                        _do_tr = bool(needs_tr and not has_tr)
+                        st.button(
+                            "",
+                            help="Translate to English" if _do_tr else "Switch between original and English",
+                            icon=":material/translate:" if _do_tr else ":material/swap_horiz:",
+                            key=f"dlg_ft_lang_{item_uid}",
+                            on_click=_on_ft_lang_btn,
+                            args=(cache_id, _do_tr),
+                            width="stretch",
+                        )
                     _ui += 1
                 with _ut_cols[_ui]:
                     st.button("", icon=":material/edit:", key=f"dlg_rd_edit_{item_uid}", help="Edit",
