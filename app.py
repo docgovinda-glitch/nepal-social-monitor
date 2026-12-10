@@ -1612,7 +1612,7 @@ def _render_copy_button(text_to_copy: str, uid: str, icon_only: bool = False, fr
             }}
             @media (max-width: 640px) {{
                 .cp-btn {{
-                    {"height: 34px; border-radius: 0; border-right: none; background: #FFFFFF; box-shadow: none;" if frosted else ""}
+                    {"height: 34px; border-radius: 0; border-right: none; border-color: rgba(15, 23, 42, 0.09); background: #FFFFFF; box-shadow: none;" if frosted else ""}
                 }}
             }}
             }}

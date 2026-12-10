@@ -4637,7 +4637,7 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
     div[data-testid="stDialog"]:has(.share-modal-anchor) .frosted-brief-header,
     div[data-testid="stDialog"]:has(.read-modal-anchor) .frosted-brief-header {
         gap: 6px !important;
-        margin-bottom: 2px !important;
+        margin-bottom: 8px !important;
         min-height: 0 !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .frosted-ready-pill,
@@ -4683,6 +4683,13 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
         width: 0 !important;
         min-width: 0 !important;
         max-width: none !important;
+        display: flex !important;
+        align-items: center !important;
+    }
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions iframe,
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions iframe {
+        height: 34px !important;
+        display: block !important;
     }
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions button:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions button:not(#a):not(#b) {
@@ -4693,6 +4700,7 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
         min-height: 34px !important;
         padding: 0 !important;
         border-radius: 0 !important;
+        border-color: rgba(15, 23, 42, 0.09) !important;
         background: #FFFFFF !important;
         box-shadow: none !important;
     }
