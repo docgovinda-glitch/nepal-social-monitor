@@ -1815,7 +1815,7 @@ def _on_read_cancel_edit(cache_id: str) -> None:
         d["unsaved_send_warn"] = False
 
 
-def _on_read_undo(cache_id: str) -> None:
+def _on_read_undo(cache_id: str, ta_key: str = "", hl_key: str = "", keep_editing: bool = False) -> None:
     d = st.session_state.get("read_translation_drafts", {}).get(cache_id)
     if not d:
         return
@@ -1829,7 +1829,11 @@ def _on_read_undo(cache_id: str) -> None:
     d["draft_body"] = d["saved_body"]
     d["version"] = int(prev.get("version") or 1)
     d["saved_at"] = str(prev.get("saved_at") or "")
-    d["is_editing"] = False
+    if hl_key and hl_key in st.session_state:
+        st.session_state[hl_key] = d["saved_headline"]
+    if ta_key and ta_key in st.session_state:
+        st.session_state[ta_key] = d["saved_body"]
+    d["is_editing"] = bool(keep_editing)
     d["unsaved_send_warn"] = False
     d["close_guard"] = False
     d["_just_saved"] = f"Undid edit (reverted to v{d['version']})"
@@ -2292,7 +2296,8 @@ def _show_read_in_app_dialog() -> None:
             if ft_src:
                 st.markdown(_render_source_link_html(ft_src, inline=True), unsafe_allow_html=True)
             st.markdown('<div class="editorial-edit-actions-anchor"></div>', unsafe_allow_html=True)
-            ec1, ec2 = st.columns([1.2, 1], gap="small")
+            _ed_has_hist = bool(read_draft.get("history"))
+            ec1, ec2, ec3 = st.columns([1.15, 0.95, 0.9], gap="small")
             with ec1:
                 st.button(
                     "Save Draft",
@@ -2312,6 +2317,17 @@ def _show_read_in_app_dialog() -> None:
                     help="Discard unsaved edits",
                     on_click=_on_read_cancel_edit,
                     args=(dkey,),
+                    width="stretch",
+                )
+            with ec3:
+                st.button(
+                    "Undo",
+                    icon=":material/undo:",
+                    key=f"dlg_rd_edit_undo_{item_uid}",
+                    disabled=not _ed_has_hist,
+                    help="Revert to previous saved version" if _ed_has_hist else "Save an edit first to enable Undo",
+                    on_click=_on_read_undo,
+                    args=(dkey, ta_key, hl_key, True),
                     width="stretch",
                 )
             return
