@@ -3064,48 +3064,53 @@ def _show_share_dialog() -> None:
     )
 
     _sh_can_undo = bool(draft.get("history"))
-    _meta_l, _meta_r = st.columns([2.3, 2.5], vertical_alignment="center", gap="small")
-    with _meta_l:
-        _left_pills = f"{_status_badge_html} {_model_pill_html}".strip()
-        if _left_pills:
-            st.markdown(f'<div class="frosted-brief-header">{_left_pills}</div>', unsafe_allow_html=True)
-    with _meta_r:
-        with st.container(key="frosted_hdr_actions"):
-            _ha_cols = st.columns([1, 1, 1] + ([0.95] if _sh_can_undo else []), vertical_alignment="center", gap="small")
-            with _ha_cols[0]:
-                st.button(
-                    "Edit",
-                    icon=":material/edit:",
-                    key=f"dlg_edit_{item_uid}",
-                    help="Edit draft",
-                    on_click=_on_share_enter_edit,
-                    args=(cache_id,),
-                    width="stretch",
-                )
-            with _ha_cols[1]:
-                _render_copy_button(current_formatted, uid=f"dlg_{item_uid}", icon_only=False, frosted=True)
-            with _ha_cols[2]:
-                st.button(
-                    "Save",
-                    icon=":material/bookmark_border:" if has_unsaved else ":material/bookmark:",
-                    key=f"dlg_save_bar_{item_uid}",
-                    disabled=not has_unsaved,
-                    help="Save current draft without sending" if has_unsaved else "All changes saved",
-                    on_click=_on_share_save,
-                    args=(cache_id, ""),
-                    width="stretch",
-                )
-            if _sh_can_undo:
-                with _ha_cols[3]:
+    _is_sh_editing = bool(draft.get("is_editing"))
+    if _is_sh_editing:
+        _left_pills = '<span class="editorial-edit-banner__tag">● Editing</span>' + (f" {_model_pill_html}" if _model_pill_html else "")
+        st.markdown(f'<div class="frosted-brief-header">{_left_pills}</div>', unsafe_allow_html=True)
+    else:
+        _meta_l, _meta_r = st.columns([2.3, 2.5], vertical_alignment="center", gap="small")
+        with _meta_l:
+            _left_pills = f"{_status_badge_html} {_model_pill_html}".strip()
+            if _left_pills:
+                st.markdown(f'<div class="frosted-brief-header">{_left_pills}</div>', unsafe_allow_html=True)
+        with _meta_r:
+            with st.container(key="frosted_hdr_actions"):
+                _ha_cols = st.columns([1, 1, 1] + ([0.95] if _sh_can_undo else []), vertical_alignment="center", gap="small")
+                with _ha_cols[0]:
                     st.button(
-                        "Undo",
-                        icon=":material/undo:",
-                        key=f"dlg_sh_undo_{item_uid}",
-                        help="Undo last saved edit",
-                        on_click=_on_share_undo,
+                        "Edit",
+                        icon=":material/edit:",
+                        key=f"dlg_edit_{item_uid}",
+                        help="Edit draft",
+                        on_click=_on_share_enter_edit,
                         args=(cache_id,),
                         width="stretch",
                     )
+                with _ha_cols[1]:
+                    _render_copy_button(current_formatted, uid=f"dlg_{item_uid}", icon_only=False, frosted=True)
+                with _ha_cols[2]:
+                    st.button(
+                        "Save",
+                        icon=":material/bookmark_border:" if has_unsaved else ":material/bookmark:",
+                        key=f"dlg_save_bar_{item_uid}",
+                        disabled=not has_unsaved,
+                        help="Save current draft without sending" if has_unsaved else "All changes saved",
+                        on_click=_on_share_save,
+                        args=(cache_id, ""),
+                        width="stretch",
+                    )
+                if _sh_can_undo:
+                    with _ha_cols[3]:
+                        st.button(
+                            "Undo",
+                            icon=":material/undo:",
+                            key=f"dlg_sh_undo_{item_uid}",
+                            help="Undo last saved edit",
+                            on_click=_on_share_undo,
+                            args=(cache_id,),
+                            width="stretch",
+                        )
 
     if draft.get("is_editing"):
         if not is_x:
