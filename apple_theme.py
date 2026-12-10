@@ -3619,6 +3619,7 @@ _DARK_CSS_BODY = """
     }
     .hl-title, .hl-title a, .hl-src { color: #F5F5F7 !important; }
     .hl-time, .hl-snippet { color: #A1A1AA !important; }
+    .feed-card-wrap .hl-chip,
     .feed-card-wrap .hl-chip--cat {
         background: #2C2C2E !important;
         color: #E5E5EA !important;
