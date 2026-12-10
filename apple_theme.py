@@ -3755,6 +3755,40 @@ _DARK_CSS_BODY = """
         color: #F5F5F7 !important;
         border-color: rgba(255, 255, 255, 0.14) !important;
     }
+    code:not(#a):not(#b), pre:not(#a):not(#b) {
+        background: rgba(255, 255, 255, 0.10) !important;
+        color: #E5E5EA !important;
+        border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    }
+    div[data-testid="stMultiSelect"]:not(#a):not(#b) [data-baseweb="select"],
+    div[data-testid="stMultiSelect"]:not(#a):not(#b) [data-baseweb="select"] > div {
+        background: rgba(255, 255, 255, 0.08) !important;
+        background-color: rgba(255, 255, 255, 0.08) !important;
+        color: #F5F5F7 !important;
+        border-color: rgba(255, 255, 255, 0.14) !important;
+    }
+    div[data-testid="stMultiSelect"]:not(#a):not(#b) input,
+    div[data-testid="stMultiSelect"]:not(#a):not(#b) [data-baseweb="select"] span {
+        color: #E5E5EA !important;
+    }
+    div[data-testid="stMultiSelect"]:not(#a):not(#b) span[data-baseweb="tag"] {
+        background: rgba(10, 132, 255, 0.22) !important;
+        color: #7DBBFF !important;
+    }
+    div[data-testid="stNumberInput"]:not(#a):not(#b) input,
+    div[data-testid="stNumberInput"]:not(#a):not(#b) button,
+    div[data-testid="stNumberInput"]:not(#a):not(#b) svg {
+        color: #F5F5F7 !important;
+        fill: #F5F5F7 !important;
+    }
+    div[data-testid="stMetricDelta"]:not(#a):not(#b) {
+        background: rgba(255, 255, 255, 0.10) !important;
+        border: 1px solid rgba(255, 255, 255, 0.14) !important;
+        color: #F5F5F7 !important;
+    }
+    div[data-testid="stMetricDelta"]:not(#a):not(#b) > div {
+        color: #F5F5F7 !important;
+    }
     input::placeholder, textarea::placeholder {
         color: #9CA3AF !important;
         opacity: 1 !important;
