@@ -1304,6 +1304,19 @@ def _clean_brief_model_label(tier_badge: str) -> str:
     return s
 
 
+def _extract_source_domain(url: str) -> str:
+    """Extracts clean domain label (e.g. 'ratopati.com') from a URL."""
+    u = str(url or "").strip()
+    if not u:
+        return ""
+    try:
+        from urllib.parse import urlparse
+        host = (urlparse(u).netloc or "").strip().lower()
+        return host[4:] if host.startswith("www.") else host
+    except Exception:
+        return ""
+
+
 def _translation_engine_badge_html(item: Dict[str, Any]) -> str:
     """Renders an honest tier & engine badge when an item was processed by AI or translated via MT."""
     eng = str((item or {}).get("translation_engine") or "").strip()
@@ -2294,36 +2307,6 @@ def _show_read_in_app_dialog() -> None:
         _rd_eng = str(fulltext_data.get("translation_engine") or "").strip()
         _rd_ft_obj = st.session_state.get("ondemand_fulltext", {}).get(cache_id) or {}
         _rd_tier_lbl = _clean_brief_model_label(str(_rd_ft_obj.get("tier_badge") or _honest_tier_label(_rd_eng)).strip())
-        _rd_status_html = (
-            '<span class="share-draft-pill share-draft-pill--unsaved">● Unsaved</span>'
-            if has_unsaved
-            else (
-                f'<span class="share-draft-pill share-draft-pill--sent">✓ Sent</span>'
-                if persisted_sent
-                else '<span class="frosted-ready-pill">● Ready</span>'
-            )
-        )
-        _top_l, _top_r = st.columns([4.4, 0.55], vertical_alignment="center", gap="small")
-        with _top_l:
-            st.markdown(
-                f'<div class="frosted-brief-header">'
-                f'<span class="frosted-brief-icon">📖</span>'
-                f'<span class="frosted-brief-title">Read in App</span>'
-                f'{_rd_status_html}'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-        with _top_r:
-            with st.container(key="frosted_close_wrap"):
-                st.button(
-                    "",
-                    icon=":material/close:",
-                    key=f"dlg_ft_cls_{item_uid}",
-                    help="Close",
-                    on_click=_on_read_req_close_guard,
-                    args=(dkey,),
-                )
-        st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
 
         if read_draft and read_draft.get("is_editing"):
             st.markdown(
@@ -2468,7 +2451,7 @@ def _show_read_in_app_dialog() -> None:
                                   help="Undo last saved edit", on_click=_on_read_undo, args=(dkey,), width="stretch")
 
         summary_callout_html = ""
-        if body_paras and body_paras[0].lower().startswith("news summary"):
+        if body_paras and (body_paras[0].lower().startswith("news summary") or body_paras[0].strip().startswith("सारांश")):
             _sum_items = []
             _sum_sub = ""
             _idx = 1
@@ -3003,32 +2986,11 @@ def _show_share_dialog() -> None:
         )
     )
 
-    _top_l, _top_r = st.columns([4.4, 0.55], vertical_alignment="center", gap="small")
-    with _top_l:
-        st.markdown(
-            f'<div class="frosted-brief-header">'
-            f'<span class="frosted-brief-icon">📄</span>'
-            f'<span class="frosted-brief-title">Brief</span>'
-            f'{_status_badge_html}'
-            f'</div>',
-            unsafe_allow_html=True,
-        )
-    with _top_r:
-        with st.container(key="frosted_close_wrap"):
-            st.button(
-                "",
-                icon=":material/close:",
-                key=f"dlg_sh_cls_{item_uid}",
-                help="Close",
-                on_click=_on_share_close_or_guard,
-                args=(cache_id,),
-            )
-    st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
-
     _meta_l, _meta_r = st.columns([2.6, 2.2], vertical_alignment="center", gap="small")
     with _meta_l:
-        if _model_pill_html:
-            st.markdown(_model_pill_html, unsafe_allow_html=True)
+        _left_pills = f"{_status_badge_html} {_model_pill_html}".strip()
+        if _left_pills:
+            st.markdown(f'<div class="frosted-brief-header">{_left_pills}</div>', unsafe_allow_html=True)
     with _meta_r:
         with st.container(key="frosted_hdr_actions"):
             _ha1, _ha2, _ha3 = st.columns(3, vertical_alignment="center", gap="small")

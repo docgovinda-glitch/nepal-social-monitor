@@ -1107,19 +1107,15 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
     div[data-testid="stDialog"]:has(.read-modal-anchor) div[role="dialog"] {
         max-width: 780px !important;
         width: min(780px, 95vw) !important;
-        border-radius: 26px !important;
-        background: rgba(255, 255, 255, 0.72) !important;
+        border-radius: 24px !important;
+        background: rgba(255, 255, 255, 0.78) !important;
         backdrop-filter: blur(36px) saturate(200%) !important;
         -webkit-backdrop-filter: blur(36px) saturate(200%) !important;
-        border: 1px solid rgba(255, 255, 255, 0.85) !important;
+        border: 1px solid rgba(255, 255, 255, 0.88) !important;
         box-shadow: 0 24px 64px -12px rgba(15, 23, 42, 0.14),
                     0 4px 16px -2px rgba(15, 23, 42, 0.05),
                     inset 0 1px 0 0 rgba(255, 255, 255, 0.95) !important;
-        padding: 20px 26px 22px 26px !important;
-    }
-    div[data-testid="stDialog"]:has(.share-modal-anchor) div[role="dialog"] > div:first-child,
-    div[data-testid="stDialog"]:has(.read-modal-anchor) div[role="dialog"] > div:first-child {
-        display: none !important;
+        padding: 14px 22px 18px 22px !important;
     }
     .frosted-brief-header {
         display: flex;
@@ -1175,26 +1171,30 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         font-weight: 650;
     }
     .frosted-brief-headline {
-        font-size: 1.32rem;
+        font-size: 1.28rem;
         font-weight: 800;
         line-height: 1.34;
         letter-spacing: -0.025em;
         color: #0F172A;
-        margin: 12px 0 12px 0;
+        margin: 6px 0 10px 0;
         word-break: break-word;
     }
     .frosted-brief-body {
         font-size: 15.5px;
-        line-height: 1.7;
+        line-height: 1.68;
         color: #334155;
         white-space: pre-wrap;
         word-break: break-word;
-        margin: 0 0 16px 0;
+        margin: 0 0 10px 0;
         user-select: all;
     }
     .frosted-brief-hairline {
         border-top: 1px solid rgba(15, 23, 42, 0.08);
-        margin: 10px 0 12px 0;
+        margin: 6px 0 8px 0;
+    }
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
+        max-width: 100% !important;
+        margin: 0 0 10px 0 !important;
     }
     .frosted-source-label {
         font-size: 0.78rem;
