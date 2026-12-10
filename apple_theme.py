@@ -3731,8 +3731,10 @@ _DARK_CSS_BODY = """
         color: #E5E5EA !important;
         caret-color: #64B5FF !important;
     }
-    div[data-testid="stPopover"] > div button:not(#a):not(#b),
-    div[data-testid="stPopover"] button:not(#a):not(#b) {
+    div[data-testid="stPopover"]:not(#a):not(#b) > div button:not(#a):not(#b),
+    div[data-testid="stPopover"]:not(#a):not(#b) button:not(#a):not(#b),
+    div[data-testid="stPopover"]:not(#a):not(#b) button[kind="secondary"]:not(#a):not(#b),
+    div[data-testid="stPopover"]:not(#a):not(#b) [data-testid="stBaseButton-secondary"]:not(#a):not(#b) {
         background: rgba(255, 255, 255, 0.08) !important;
         background-color: rgba(255, 255, 255, 0.08) !important;
         backdrop-filter: blur(14px) !important;
@@ -3740,12 +3742,18 @@ _DARK_CSS_BODY = """
         color: #F5F5F7 !important;
         border-color: rgba(255, 255, 255, 0.14) !important;
     }
-    div[data-testid="stPopover"] button:not(#a):not(#b):hover {
+    div[data-testid="stPopover"]:not(#a):not(#b) button:not(#a):not(#b):hover {
         background: rgba(255, 255, 255, 0.14) !important;
         color: #FFFFFF !important;
     }
-    div[data-testid="stPopover"] button:not(#a):not(#b) * {
+    div[data-testid="stPopover"]:not(#a):not(#b) button:not(#a):not(#b) * {
         color: #F5F5F7 !important;
+    }
+    div[data-testid="stButtonGroup"] > div > button:not([data-variant="segmented_control"]):not(#a):not(#b),
+    button[aria-label*="Scroll"]:not(#a):not(#b) {
+        background: rgba(24, 27, 34, 0.92) !important;
+        color: #F5F5F7 !important;
+        border-color: rgba(255, 255, 255, 0.14) !important;
     }
     input::placeholder, textarea::placeholder {
         color: #9CA3AF !important;
