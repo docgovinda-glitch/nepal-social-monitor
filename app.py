@@ -2358,42 +2358,49 @@ def _show_read_in_app_dialog() -> None:
             has_unsaved = (current_draft_body != saved_body) or (current_draft_headline != saved_headline)
 
             if ft_src:
-                st.markdown(_render_source_link_html(ft_src, inline=True), unsafe_allow_html=True)
+                _ed_dom = _extract_source_domain(ft_src) or "Source"
+                st.markdown(
+                    f'<div class="frosted-source-label">Source:'
+                    f'<a class="frosted-source-pill" href="{html.escape(ft_src, quote=True)}" target="_blank" rel="noopener noreferrer">'
+                    f'🌐 {html.escape(_ed_dom)} ↗</a></div>',
+                    unsafe_allow_html=True,
+                )
             st.markdown('<div class="editorial-edit-actions-anchor"></div>', unsafe_allow_html=True)
             _ed_can_undo = bool(has_unsaved or read_draft.get("history"))
-            ec1, ec2, ec3 = st.columns([1.15, 0.95, 0.9], gap="small")
-            with ec1:
-                st.button(
-                    "Save Draft",
-                    icon=":material/save:",
-                    type="primary",
-                    key=f"dlg_rd_save_{item_uid}",
-                    help="Save draft without sending",
-                    on_click=_on_read_save,
-                    args=(dkey, ta_key, hl_key),
-                    width="stretch",
-                )
-            with ec2:
-                st.button(
-                    "Discard Edits",
-                    icon=":material/close:",
-                    key=f"dlg_rd_cancel_{item_uid}",
-                    help="Discard unsaved edits",
-                    on_click=_on_read_cancel_edit,
-                    args=(dkey,),
-                    width="stretch",
-                )
-            with ec3:
-                st.button(
-                    "Undo",
-                    icon=":material/undo:",
-                    key=f"dlg_rd_edit_undo_{item_uid}",
-                    disabled=not _ed_can_undo,
-                    help="Undo last edit" if _ed_can_undo else "No edits to undo",
-                    on_click=_on_read_undo,
-                    args=(dkey, ta_key, hl_key, True),
-                    width="stretch",
-                )
+            with st.container(key="frosted_edit_actions"):
+                ec1, ec2, _ec_sp, ec3 = st.columns([0.95, 0.85, 1.35, 1.15], vertical_alignment="center", gap="small")
+                with ec1:
+                    st.button(
+                        "Discard",
+                        icon=":material/close:",
+                        key=f"dlg_rd_cancel_{item_uid}",
+                        help="Discard unsaved edits",
+                        on_click=_on_read_cancel_edit,
+                        args=(dkey,),
+                        width="stretch",
+                    )
+                with ec2:
+                    st.button(
+                        "Undo",
+                        icon=":material/undo:",
+                        key=f"dlg_rd_edit_undo_{item_uid}",
+                        disabled=not _ed_can_undo,
+                        help="Undo last edit" if _ed_can_undo else "No edits to undo",
+                        on_click=_on_read_undo,
+                        args=(dkey, ta_key, hl_key, True),
+                        width="stretch",
+                    )
+                with ec3:
+                    st.button(
+                        "Save Draft",
+                        icon=":material/save:",
+                        type="primary",
+                        key=f"dlg_rd_save_{item_uid}",
+                        help="Save draft without sending",
+                        on_click=_on_read_save,
+                        args=(dkey, ta_key, hl_key),
+                        width="stretch",
+                    )
             return
 
         reader_title = html.escape(shown_title)
@@ -3118,42 +3125,49 @@ def _show_share_dialog() -> None:
         current_draft_text = draft["draft_content"].strip()
         has_unsaved = (current_draft_text != saved_text) or (not is_x and current_draft_headline != saved_headline)
         if src_url:
-            st.markdown(_render_source_link_html(src_url, inline=True), unsafe_allow_html=True)
+            _sh_ed_dom = _extract_source_domain(src_url) or "Source"
+            st.markdown(
+                f'<div class="frosted-source-label">Source:'
+                f'<a class="frosted-source-pill" href="{html.escape(src_url, quote=True)}" target="_blank" rel="noopener noreferrer">'
+                f'🌐 {html.escape(_sh_ed_dom)} ↗</a></div>',
+                unsafe_allow_html=True,
+            )
         st.markdown('<div class="editorial-edit-actions-anchor"></div>', unsafe_allow_html=True)
         _sh_ed_undo = bool(has_unsaved or draft.get("history"))
-        ec1, ec2, ec3 = st.columns([1.15, 0.95, 0.9], gap="small")
-        with ec1:
-            st.button(
-                "Save Draft",
-                icon=":material/save:",
-                type="primary",
-                key=f"dlg_save_edit_{item_uid}",
-                help="Save draft without sending",
-                on_click=_on_share_save,
-                args=(cache_id, ta_key, "" if is_x else hl_key),
-                width="stretch",
-            )
-        with ec2:
-            st.button(
-                "Discard Edits",
-                icon=":material/close:",
-                key=f"dlg_cancel_edit_{item_uid}",
-                help="Discard unsaved edits",
-                on_click=_on_share_cancel_edit,
-                args=(cache_id,),
-                width="stretch",
-            )
-        with ec3:
-            st.button(
-                "Undo",
-                icon=":material/undo:",
-                key=f"dlg_sh_edit_undo_{item_uid}",
-                disabled=not _sh_ed_undo,
-                help="Undo last edit" if _sh_ed_undo else "No edits to undo",
-                on_click=_on_share_undo,
-                args=(cache_id, ta_key, "" if is_x else hl_key, True),
-                width="stretch",
-            )
+        with st.container(key="frosted_edit_actions"):
+            ec1, ec2, _ec_sp, ec3 = st.columns([0.95, 0.85, 1.35, 1.15], vertical_alignment="center", gap="small")
+            with ec1:
+                st.button(
+                    "Discard",
+                    icon=":material/close:",
+                    key=f"dlg_cancel_edit_{item_uid}",
+                    help="Discard unsaved edits",
+                    on_click=_on_share_cancel_edit,
+                    args=(cache_id,),
+                    width="stretch",
+                )
+            with ec2:
+                st.button(
+                    "Undo",
+                    icon=":material/undo:",
+                    key=f"dlg_sh_edit_undo_{item_uid}",
+                    disabled=not _sh_ed_undo,
+                    help="Undo last edit" if _sh_ed_undo else "No edits to undo",
+                    on_click=_on_share_undo,
+                    args=(cache_id, ta_key, "" if is_x else hl_key, True),
+                    width="stretch",
+                )
+            with ec3:
+                st.button(
+                    "Save Draft",
+                    icon=":material/save:",
+                    type="primary",
+                    key=f"dlg_save_edit_{item_uid}",
+                    help="Save draft without sending",
+                    on_click=_on_share_save,
+                    args=(cache_id, ta_key, "" if is_x else hl_key),
+                    width="stretch",
+                )
         return
 
     headline_html = (

@@ -1621,27 +1621,47 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         justify-content: space-between;
         flex-wrap: wrap;
         gap: 8px;
-        background: linear-gradient(135deg, #EFF6FF 0%, #FFFFFF 100%);
-        border: 1px solid rgba(37, 99, 235, 0.18);
-        border-left: 4px solid #2563EB;
-        border-radius: 14px;
-        padding: 11px 15px;
-        margin: 6px 0 14px 0;
-        box-shadow: 0 4px 14px -4px rgba(37, 99, 235, 0.10);
+        background: transparent;
+        border: none;
+        padding: 2px 0 6px 0;
+        margin: 0 0 6px 0;
     }
     .editorial-edit-banner__tag {
         display: inline-flex;
         align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(239, 246, 255, 0.9);
+        border: 1px solid rgba(37, 99, 235, 0.18);
         font-size: 0.74rem;
-        font-weight: 800;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
+        font-weight: 700;
+        letter-spacing: 0.02em;
         color: #1D4ED8;
     }
     .editorial-edit-banner__hint {
         font-size: 0.75rem;
         font-weight: 500;
         color: #64748B;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_edit_actions button[kind="primary"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_edit_actions button[kind="primary"] {
+        background: #0066FF !important;
+        color: #FFFFFF !important;
+        border: none !important;
+        border-radius: 12px !important;
+        font-weight: 650 !important;
+        min-height: 36px !important;
+        box-shadow: 0 4px 14px rgba(0, 102, 255, 0.25) !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_edit_actions button[kind="secondary"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_edit_actions button[kind="secondary"] {
+        background: rgba(255, 255, 255, 0.86) !important;
+        border: 1px solid rgba(15, 23, 42, 0.12) !important;
+        color: #1E293B !important;
+        border-radius: 10px !important;
+        font-weight: 600 !important;
+        min-height: 36px !important;
     }
     .reader-source-pill {
         display: inline-flex;
