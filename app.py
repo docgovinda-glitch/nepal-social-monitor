@@ -188,11 +188,12 @@ def _render_native_share_button(text: str, title: str = "", uid: str = "share", 
     radius_css = "0 12px 12px 0" if segmented_right else "11px"
     components.html(
         f"""
+        <style>html,body{{margin:0;padding:0;overflow:hidden;background:transparent;}}</style>
         <div style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;">
           <button id="{btn_id}" type="button" style="
             width:100%;height:36px;border:1px solid rgba(15,23,42,0.12);border-radius:{radius_css};
             background:#FFFFFF;color:#0F172A;font-size:13px;font-weight:600;letter-spacing:-0.01em;
-            box-shadow:0 1px 2px rgba(15,23,42,0.04);
+            box-shadow:0 1px 2px rgba(15,23,42,0.04);box-sizing:border-box;
             cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;
             transition:background .15s ease,border-color .15s ease;
           " onmouseover="this.style.background='#F8FAFC';this.style.borderColor='rgba(15,23,42,0.22)'" onmouseout="this.style.background='#FFFFFF';this.style.borderColor='rgba(15,23,42,0.12)'">
