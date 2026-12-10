@@ -3660,6 +3660,15 @@ def _cluster_live_feed_batch(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]
             r_copy["_cluster_sources"] = []
             leaders.append((r_copy, tf, af))
             out_rows.append(r_copy)
+    # Float multi-outlet clustered stories to the top so they are visible immediately without scrolling
+    clustered_top = sorted(
+        [x for x in out_rows if int(x.get("_cluster_count") or 0) > 0],
+        key=lambda x: int(x.get("_cluster_count") or 0),
+        reverse=True,
+    )
+    if clustered_top:
+        rest = [x for x in out_rows if int(x.get("_cluster_count") or 0) <= 0]
+        return clustered_top + rest
     return out_rows
 
 
