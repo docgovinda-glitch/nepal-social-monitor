@@ -3024,7 +3024,7 @@ def _show_share_dialog() -> None:
         else (
             f'<span class="share-draft-pill share-draft-pill--sent" title="Sent to {html.escape(str(persisted_sent.get("group_name") or "WhatsApp"), quote=True)}">✓ Sent</span>'
             if persisted_sent
-            else '<span class="frosted-ready-pill">● Ready</span>'
+            else ""
         )
     )
 
@@ -3051,17 +3051,17 @@ def _show_share_dialog() -> None:
                     st.button("", icon=":material/save:", type="primary", key=f"dlg_save_edit_{item_uid}",
                               help="Save draft", on_click=_on_share_save, args=(cache_id, ta_key, "" if is_x else hl_key), width="stretch")
     else:
-        _meta_l, _meta_r = st.columns([2.3, 2.5], vertical_alignment="center", gap="small")
+        _meta_l, _meta_r = st.columns([3.6, 1.4] if not _sh_can_undo else [3.3, 1.7], vertical_alignment="center", gap="small")
         with _meta_l:
             _left_pills = f"{_status_badge_html} {_model_pill_html}".strip()
             if _left_pills:
                 st.markdown(f'<div class="frosted-brief-header">{_left_pills}</div>', unsafe_allow_html=True)
         with _meta_r:
             with st.container(key="frosted_hdr_actions"):
-                _ha_cols = st.columns([1, 1, 1] + ([0.95] if _sh_can_undo else []), vertical_alignment="center", gap="small")
+                _ha_cols = st.columns([1, 1, 1] + ([1] if _sh_can_undo else []), vertical_alignment="center", gap="small")
                 with _ha_cols[0]:
                     st.button(
-                        "Edit",
+                        "",
                         icon=":material/edit:",
                         key=f"dlg_edit_{item_uid}",
                         help="Edit draft",
@@ -3070,14 +3070,14 @@ def _show_share_dialog() -> None:
                         width="stretch",
                     )
                 with _ha_cols[1]:
-                    _render_copy_button(current_formatted, uid=f"dlg_{item_uid}", icon_only=False, frosted=True)
+                    _render_copy_button(current_formatted, uid=f"dlg_{item_uid}", icon_only=True, frosted=True)
                 with _ha_cols[2]:
                     st.button(
-                        "Save",
+                        "",
                         icon=":material/bookmark_border:" if has_unsaved else ":material/bookmark:",
                         key=f"dlg_save_bar_{item_uid}",
                         disabled=not has_unsaved,
-                        help="Save current draft without sending" if has_unsaved else "All changes saved",
+                        help="Save draft" if has_unsaved else "All changes saved",
                         on_click=_on_share_save,
                         args=(cache_id, ""),
                         width="stretch",
@@ -3085,7 +3085,7 @@ def _show_share_dialog() -> None:
                 if _sh_can_undo:
                     with _ha_cols[3]:
                         st.button(
-                            "Undo",
+                            "",
                             icon=":material/undo:",
                             key=f"dlg_sh_undo_{item_uid}",
                             help="Undo last saved edit",

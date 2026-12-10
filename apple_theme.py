@@ -4567,7 +4567,9 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
 }
 [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child:not(#a):not(#b) {
     margin-left: auto !important;
-    min-width: 112px !important;
+    width: 112px !important;
+    max-width: 120px !important;
+    min-width: 104px !important;
 }
 """
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _INLINE_EDIT_CSS)
