@@ -4770,8 +4770,9 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) {
         display: flex !important;
         flex-wrap: nowrap !important;
+        align-items: center !important;
         width: 100% !important;
-        gap: 0 !important;
+        gap: 8px !important;
     }
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"],
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"] {
@@ -4779,18 +4780,18 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
         width: auto !important;
         min-width: 0 !important;
         max-width: none !important;
-        height: 34px !important;
-        min-height: 34px !important;
-        max-height: 34px !important;
+        height: 36px !important;
+        min-height: 36px !important;
+        max-height: 36px !important;
         overflow: hidden !important;
     }
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions [data-testid="stButton"] > div,
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions [data-testid="stButton"] > div,
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions iframe,
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions iframe {
-        height: 34px !important;
-        min-height: 34px !important;
-        max-height: 34px !important;
+        height: 36px !important;
+        min-height: 36px !important;
+        max-height: 36px !important;
         line-height: 0 !important;
         margin: 0 !important;
         padding: 0 !important;
@@ -4802,27 +4803,13 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
         width: 100% !important;
         min-width: 0 !important;
         max-width: none !important;
-        height: 34px !important;
-        min-height: 34px !important;
+        height: 36px !important;
+        min-height: 36px !important;
         padding: 0 !important;
-        border-radius: 0 !important;
-        border-color: rgba(15, 23, 42, 0.09) !important;
+        border-radius: 10px !important;
+        border: 1px solid rgba(15, 23, 42, 0.10) !important;
         background: #FFFFFF !important;
-        box-shadow: none !important;
-    }
-    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child button:not(#a):not(#b),
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child button:not(#a):not(#b) {
-        border-radius: 11px 0 0 11px !important;
-        border-right: none !important;
-    }
-    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:not(:first-child):not(:last-child) button:not(#a):not(#b),
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:not(:first-child):not(:last-child) button:not(#a):not(#b) {
-        border-radius: 0 !important;
-        border-right: none !important;
-    }
-    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child button:not(#a):not(#b),
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child button:not(#a):not(#b) {
-        border-radius: 0 11px 11px 0 !important;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
     }
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_edit_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_edit_actions div[data-testid="stHorizontalBlock"]:not(#a):not(#b) {
