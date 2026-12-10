@@ -1226,7 +1226,7 @@ def render_headline_card(item: Dict[str, Any], is_indian: bool = False, sent_tit
     rel = html.escape(str(item.get("relative_time") or "Recent"))
     exact = html.escape(str(item.get("exact_time") or ""), quote=True)
 
-    chips = f'<span class="hl-chip hl-chip--cat">{html.escape(str(cat))}</span>' if cat else ""
+    chips = f'<span class="hl-chip hl-chip--cat">{html.escape(str(cat))}</span>' if (cat and str(cat).lower() != "uncategorized") else ""
     if is_indian:
         pct = int(round(float(item.get("nepal_relevance_score", 0.75)) * 100))
         reason = html.escape(str(item.get("relevance_reason", "Substantive Nepal connection")), quote=True)
@@ -1243,7 +1243,7 @@ def render_headline_card(item: Dict[str, Any], is_indian: bool = False, sent_tit
         f'<article class="hl-card" title="{html.escape(str(cat), quote=True)}">'
         f'<header class="hl-meta">{logo_html}'
         f'<b class="hl-src">{html.escape(source_name)}</b><span class="hl-dot">·</span>'
-        f'<time class="hl-time" title="{exact}">{rel}</time><span class="hl-sp"></span>{chips}</header>'
+        f'<time class="hl-time" title="{exact}">{rel}</time>{chips}</header>'
         f'<h3 class="hl-title"><a href="{link}" target="_blank" rel="noopener noreferrer">{html.escape(display_title)}</a></h3>'
         f'</article>'
     )
