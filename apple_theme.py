@@ -1143,26 +1143,26 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
     div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogHeader"],
     div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogHeader"] {
         border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
-        padding-top: 0 !important;
-        padding-bottom: 4px !important;
-        margin-bottom: 0 !important;
+        padding: 0 0 6px 0 !important;
+        margin: 0 !important;
         min-height: 0 !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogBody"],
     div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogBody"] {
-        padding-top: 4px !important;
+        padding: 2px 0 0 0 !important;
+        margin: 0 !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogBody"] > div[data-testid="stVerticalBlock"],
     div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogBody"] > div[data-testid="stVerticalBlock"] {
-        gap: 8px !important;
-        row-gap: 8px !important;
+        gap: 4px !important;
+        row-gap: 4px !important;
     }
     .frosted-brief-header {
         display: flex;
         align-items: center;
         gap: 10px;
         flex-wrap: wrap;
-        min-height: 36px;
+        min-height: 0;
     }
     .frosted-brief-icon {
         width: 32px;
