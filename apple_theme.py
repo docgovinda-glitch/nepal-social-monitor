@@ -4793,13 +4793,20 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
         overflow: hidden !important;
     }
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions [data-testid="stButton"] > div,
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions [data-testid="stButton"] > div,
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions [data-testid="stButton"] > div {
+        height: 36px !important;
+        min-height: 36px !important;
+        max-height: 36px !important;
+        line-height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+    }
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions iframe,
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions iframe {
         height: 36px !important;
         min-height: 36px !important;
         max-height: 36px !important;
-        line-height: 0 !important;
         margin: 0 !important;
         padding: 0 !important;
         display: block !important;
