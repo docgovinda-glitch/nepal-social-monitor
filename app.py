@@ -1225,15 +1225,14 @@ def category_slug(cat: str) -> str:
 
 def get_badge_html(cat: str) -> str:
     cat = canonical_category(cat)
-    icon = CATEGORY_ICONS.get(cat, "⚪")
     if cat and cat.lower() != "uncategorized":
         return (
-            f'<button type="button" class="cat-badge cat-badge--{category_slug(cat)} cat-badge--filter" '
+            f'<button type="button" class="hl-chip hl-chip--cat hl-chip--filter" '
             f'data-action="filter_cat" data-cat="{html.escape(cat, quote=True)}" '
             f'title="Filter by {html.escape(cat, quote=True)}">'
-            f'<span class="cat-ico">{icon}</span> {html.escape(cat)}</button>'
+            f'{html.escape(cat)}</button>'
         )
-    return f'<span class="cat-badge cat-badge--{category_slug(cat)}"><span class="cat-ico">{icon}</span> {html.escape(cat)}</span>'
+    return f'<span class="hl-chip hl-chip--cat">{html.escape(cat)}</span>'
 
 def compact_number(n: int) -> str:
     return f"{n / 1000:.1f}K" if n >= 1000 else str(n)
