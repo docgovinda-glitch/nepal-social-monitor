@@ -5104,7 +5104,6 @@ def _toolbar_columns(ws_suffix: str, defaults: Dict[str, Any], only_theme: bool 
 def render_live_feed_section() -> None:
     st.session_state.setdefault("comb_cat_filter", CAT_FILTER_ALL_UNFILTERED)
     st.session_state.setdefault("comb_sort_mode", "Newest First")
-    st.session_state.setdefault("comb_cluster_stories", True)
     sel_comb_stream = "All Sources"
 
     _lf_pop = _toolbar_columns("lf", {"comb_cat_filter": CAT_FILTER_ALL_UNFILTERED, "comb_sort_mode": "Newest First"})
@@ -5116,7 +5115,7 @@ def render_live_feed_section() -> None:
             format_func=lambda s: f"⇅ {s}",
             key="comb_sort_mode",
         )
-        _cluster_on = st.checkbox("Group duplicate coverage (+N outlets)", key="comb_cluster_stories")
+    _cluster_on = True
 
     _live_active = []
     if sel_comb_cat != CAT_FILTER_ALL_UNFILTERED:
