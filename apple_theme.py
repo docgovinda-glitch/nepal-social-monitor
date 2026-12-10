@@ -3710,6 +3710,24 @@ _DARK_CSS_BODY = """
         color: #E5E5EA !important;
         caret-color: #64B5FF !important;
     }
+    div[data-testid="stPopover"] > div button:not(#a):not(#b),
+    div[data-testid="stPopover"] button:not(#a):not(#b) {
+        background: #2C2C2E !important;
+        background-color: #2C2C2E !important;
+        color: #F5F5F7 !important;
+        border-color: rgba(255, 255, 255, 0.14) !important;
+    }
+    div[data-testid="stPopover"] button:not(#a):not(#b):hover {
+        background: #3A3A3C !important;
+        color: #FFFFFF !important;
+    }
+    div[data-testid="stPopover"] button:not(#a):not(#b) * {
+        color: #F5F5F7 !important;
+    }
+    input::placeholder, textarea::placeholder {
+        color: #9CA3AF !important;
+        opacity: 1 !important;
+    }
 """
 
 
@@ -4259,7 +4277,11 @@ _TB2_CSS = """
 @media (max-width: 640px) {
   section[data-testid="stMain"] div[data-testid="stMainBlockContainer"]:not(#a):not(#b),
   div[data-testid="stMainBlockContainer"].block-container:not(#a):not(#b) {
-    padding-top: 0.15rem !important;
+    padding-top: 0.45rem !important;
+  }
+  div[data-testid="stButtonGroup"] [role="radiogroup"] {
+    flex-wrap: wrap !important;
+    row-gap: 6px !important;
   }
   div[data-testid="stMainBlockContainer"] > div[data-testid="stVerticalBlock"] {
     gap: 6px !important;
