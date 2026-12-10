@@ -1110,7 +1110,9 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
     div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogContent"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogContent"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) > div:not(#a):not(#b),
-    div[data-testid="stDialog"]:has(.read-modal-anchor) > div:not(#a):not(#b) {
+    div[data-testid="stDialog"]:has(.read-modal-anchor) > div:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[role="dialog"] > div:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[role="dialog"] > div:not(#a):not(#b) {
         max-width: 780px !important;
         width: min(780px, 95vw) !important;
         border-radius: 24px !important;
@@ -3115,8 +3117,9 @@ _COMPACT_UX_CSS = """
         /* Action bar stays reachable while reading long text (sticky must sit on the layout wrapper) */
         div[data-testid="stDialog"] div[data-testid="stLayoutWrapper"]:has(> div[data-testid="stHorizontalBlock"] .stButton),
         div[data-testid="stDialog"] div[data-testid="stLayoutWrapper"]:has(> div[data-testid="stHorizontalBlock"] iframe) {
-            position: sticky; bottom: 0; z-index: 6; background: #FFFFFF;
-            padding: 8px 0 10px 0; margin-top: 4px;
+            background: transparent !important;
+            padding: 4px 0 !important;
+            margin-top: 2px;
         }
 
         /* Reader: one scroll area, tighter padding */
@@ -4687,25 +4690,27 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
         flex-wrap: wrap !important;
         row-gap: 8px !important;
         gap: 6px !important;
+        align-items: center !important;
     }
     [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child:not(#a):not(#b) {
-        flex: 1 1 100% !important;
-        width: 100% !important;
+        flex: 0 0 auto !important;
+        width: auto !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .frosted-send-label,
     div[data-testid="stDialog"]:has(.read-modal-anchor) .frosted-send-label {
-        line-height: 1.2 !important;
-        display: block !important;
+        font-size: 0.68rem !important;
+        letter-spacing: 0.04em !important;
+        line-height: 36px !important;
     }
     [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child:not(#a):not(#b) {
-        flex: 0 0 96px !important;
-        width: 96px !important;
-        min-width: 96px !important;
-        max-width: 96px !important;
+        flex: 0 0 88px !important;
+        width: 88px !important;
+        min-width: 88px !important;
+        max-width: 88px !important;
         margin-left: auto !important;
     }
     [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) button:not(#a):not(#b) {

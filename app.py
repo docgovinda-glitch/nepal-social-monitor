@@ -2054,7 +2054,11 @@ def _render_read_send_fragment(
         with _bcols[0]:
             st.markdown('<span class="frosted-send-label">QUICK SEND</span>', unsafe_allow_html=True)
         for _i, _t in enumerate(_tg):
-            _short = " ".join(_t["name"].split()[:2]) if _multi else btn_label
+            _t_name = str(_t["name"] or "").strip()
+            _short = (
+                "IR" if _t_name.lower() == "india related"
+                else ("CG" if _t_name.lower() == "core group" else "".join(w[0].upper() for w in _t_name.split()[:2]))
+            ) if _multi else btn_label
             with _bcols[1 + _i]:
                 if st.button(
                     "Sent" if is_sent else _short,
@@ -2769,7 +2773,11 @@ def _render_share_send_fragment(
         with _bcols[0]:
             st.markdown('<span class="frosted-send-label">QUICK SEND</span>', unsafe_allow_html=True)
         for _i, _t in enumerate(_tg):
-            _short = " ".join(_t["name"].split()[:2]) if _multi else btn_label
+            _t_name = str(_t["name"] or "").strip()
+            _short = (
+                "IR" if _t_name.lower() == "india related"
+                else ("CG" if _t_name.lower() == "core group" else "".join(w[0].upper() for w in _t_name.split()[:2]))
+            ) if _multi else btn_label
             with _bcols[1 + _i]:
                 if st.button(
                     "Sent" if is_sent else _short,
