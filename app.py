@@ -186,7 +186,7 @@ def _render_native_share_button(text: str, title: str = "", uid: str = "share", 
     title_json = json.dumps((title or "").strip())
     btn_id = f"nm_share_{re.sub(r'[^a-zA-Z0-9_]', '', uid)}"
     radius_css = "0 12px 12px 0" if segmented_right else "11px"
-    _sh_dark = ".sh-btn{background:#2C2C2E !important;color:#F5F5F7 !important;border-color:rgba(255,255,255,0.14) !important;} .sh-btn:hover{background:#3A3A3C !important;}"
+    _sh_dark = ".sh-btn{background:rgba(255,255,255,0.08) !important;backdrop-filter:blur(14px) !important;-webkit-backdrop-filter:blur(14px) !important;color:#F5F5F7 !important;border-color:rgba(255,255,255,0.14) !important;} .sh-btn:hover{background:rgba(255,255,255,0.14) !important;}"
     _sh_dark_css = _sh_dark if _THEME_MODE == "dark" else (f"@media (prefers-color-scheme:dark){{{_sh_dark}}}" if _THEME_MODE == "auto" else "")
     components.html(
         f"""
@@ -1569,8 +1569,8 @@ def _render_copy_button(text_to_copy: str, uid: str, icon_only: bool = False, fr
         '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>'
     )
     _cp_dark = (
-        ".cp-btn { background: #2C2C2E !important; color: #F5F5F7 !important; border-color: rgba(255,255,255,0.14) !important; box-shadow: none !important; } "
-        ".cp-btn:hover { background: #3A3A3C !important; } .cp-btn.copied { background: rgba(50,215,75,.2) !important; color: #6BE585 !important; }"
+        ".cp-btn { background: rgba(255,255,255,0.08) !important; backdrop-filter: blur(14px) !important; -webkit-backdrop-filter: blur(14px) !important; color: #F5F5F7 !important; border-color: rgba(255,255,255,0.14) !important; box-shadow: none !important; } "
+        ".cp-btn:hover { background: rgba(255,255,255,0.14) !important; } .cp-btn.copied { background: rgba(50,215,75,.2) !important; color: #6BE585 !important; }"
     )
     if _THEME_MODE == "dark":
         _cp_dark_css = _cp_dark

@@ -3575,22 +3575,28 @@ _DARK_CSS_BODY = """
     div[data-testid="stTextInputRootElement"] button, div[data-testid="stTextInputRootElement"] svg { color: #A1A1AA !important; fill: #A1A1AA !important; background: transparent !important; }
     div[data-testid="stForm"] div[data-baseweb="input"] svg { fill: #A1A1AA !important; color: #A1A1AA !important; }
 
-    /* Unified Stream List, Sticky Header, Toolbar, Popovers & Modals (override #FCFEFF / #FFFFFF) */
+    /* Unified Stream List, Sticky Header, Toolbar, Popovers & Modals (Glassy Obsidian Dark Mode) */
     html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
-        background: #000000 !important;
-        background-color: #000000 !important;
+        background: radial-gradient(circle at 18% 0%, rgba(30, 41, 59, 0.36) 0%, transparent 55%),
+                    radial-gradient(circle at 85% 15%, rgba(15, 23, 42, 0.42) 0%, transparent 50%),
+                    #0B0D12 !important;
+        background-color: #0B0D12 !important;
         color: #F5F5F7 !important;
     }
     div[data-testid="stLayoutWrapper"]:has(> [class*="st-key-hdr_shell_"]),
     div[data-testid="stElementContainer"]:has(> [class*="st-key-hdr_shell_"]) {
-        background: rgba(18, 18, 20, 0.92) !important;
-        border-bottom-color: rgba(255, 255, 255, 0.10) !important;
+        background: rgba(16, 19, 26, 0.72) !important;
+        backdrop-filter: blur(28px) saturate(160%) !important;
+        -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
+        border-bottom-color: rgba(255, 255, 255, 0.09) !important;
     }
     [class*="st-key-hdr_tools_"] .stButton button:not(#a):not(#b),
     [class*="st-key-hdr_tools_"] [data-testid="stPopover"] button:not(#a):not(#b),
     [class*="st-key-hdr_time_"]:not(#a):not(#b),
     [class*="st-key-hdr_time_"] [data-testid="stPopover"] button:not(#a):not(#b) {
-        background: #1C1C1E !important;
+        background: rgba(255, 255, 255, 0.07) !important;
+        backdrop-filter: blur(18px) saturate(150%) !important;
+        -webkit-backdrop-filter: blur(18px) saturate(150%) !important;
         color: #F5F5F7 !important;
         border-color: rgba(255, 255, 255, 0.12) !important;
     }
@@ -3599,53 +3605,60 @@ _DARK_CSS_BODY = """
     }
     [class*="st-key-hdr_tools_"] .stButton button:not(#a):not(#b):hover,
     [class*="st-key-hdr_tools_"] [data-testid="stPopover"] button:not(#a):not(#b):hover {
-        background: #2C2C2E !important;
+        background: rgba(255, 255, 255, 0.13) !important;
         color: #FFFFFF !important;
     }
     #feed-root {
-        background: #1C1C1E !important;
+        background: linear-gradient(165deg, rgba(26, 30, 39, 0.80) 0%, rgba(17, 20, 27, 0.76) 100%) !important;
+        backdrop-filter: blur(28px) saturate(160%) !important;
+        -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
         border-color: rgba(255, 255, 255, 0.10) !important;
-        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45) !important;
+        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
     }
     .feed-card-wrap,
     .feed-card-wrap:not(:has(.x-post-card)) {
         background: transparent !important;
-        border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+        border-bottom-color: rgba(255, 255, 255, 0.07) !important;
     }
     .feed-card-wrap:hover,
     .feed-card-wrap:not(:has(.x-post-card)):hover {
-        background: #242426 !important;
-        border-color: rgba(255, 255, 255, 0.08) !important;
+        background: rgba(255, 255, 255, 0.04) !important;
+        border-color: rgba(255, 255, 255, 0.07) !important;
     }
     .hl-title, .hl-title a, .hl-src { color: #F5F5F7 !important; }
     .hl-time, .hl-snippet { color: #A1A1AA !important; }
     .feed-card-wrap .hl-chip,
     .feed-card-wrap .hl-chip--cat {
-        background: #2C2C2E !important;
+        background: rgba(255, 255, 255, 0.08) !important;
         color: #E5E5EA !important;
         border-color: rgba(255, 255, 255, 0.10) !important;
     }
     .feed-card-wrap .hl-chip--filter:hover {
-        background: #3A3A3C !important;
+        background: rgba(255, 255, 255, 0.15) !important;
         color: #FFFFFF !important;
         border-color: rgba(255, 255, 255, 0.22) !important;
     }
     .feed-card-wrap .feed-card-actions {
-        background: #2C2C2E !important;
+        background: rgba(255, 255, 255, 0.07) !important;
+        backdrop-filter: blur(16px) !important;
+        -webkit-backdrop-filter: blur(16px) !important;
         border-color: rgba(255, 255, 255, 0.12) !important;
     }
     .feed-card-wrap .feed-card-actions .feed-btn { color: #E5E5EA !important; }
     .feed-card-wrap .feed-card-actions .feed-btn:not(:last-child) { border-right-color: rgba(255, 255, 255, 0.10) !important; }
-    .feed-card-wrap .feed-card-actions .feed-btn:hover { background: #3A3A3C !important; color: #FFFFFF !important; }
+    .feed-card-wrap .feed-card-actions .feed-btn:hover { background: rgba(255, 255, 255, 0.14) !important; color: #FFFFFF !important; }
     .feed-card-wrap .feed-card-actions .feed-btn--wa { color: #64B5FF !important; }
     div[data-testid="stPopoverBody"]:not(#a):not(#b) {
-        background: #1C1C1E !important;
+        background: linear-gradient(165deg, rgba(28, 32, 42, 0.88) 0%, rgba(18, 21, 28, 0.86) 100%) !important;
+        backdrop-filter: blur(32px) saturate(180%) !important;
+        -webkit-backdrop-filter: blur(32px) saturate(180%) !important;
         border-color: rgba(255, 255, 255, 0.14) !important;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
     }
     div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"]:not(#a):not(#b),
     div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"]:not(#a):not(#b) > div {
-        background: #2C2C2E !important;
-        background-color: #2C2C2E !important;
+        background: rgba(255, 255, 255, 0.07) !important;
+        background-color: rgba(255, 255, 255, 0.07) !important;
         color: #F5F5F7 !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor):not(#a):not(#b),
@@ -3658,9 +3671,12 @@ _DARK_CSS_BODY = """
     div[data-testid="stDialog"]:has(.read-modal-anchor) > div:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) div[role="dialog"] > div:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) div[role="dialog"] > div:not(#a):not(#b) {
-        background: #1C1C1E !important;
-        background-color: #1C1C1E !important;
+        background: linear-gradient(165deg, rgba(26, 30, 39, 0.88) 0%, rgba(17, 20, 27, 0.84) 100%) !important;
+        background-color: rgba(22, 25, 33, 0.86) !important;
+        backdrop-filter: blur(36px) saturate(180%) !important;
+        -webkit-backdrop-filter: blur(36px) saturate(180%) !important;
         border-color: rgba(255, 255, 255, 0.12) !important;
+        box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
     }
     .frosted-brief-title, .frosted-brief-headline, .frosted-model-pill strong, .st-key-frosted_hl_edit_wrap textarea {
         color: #F5F5F7 !important;
@@ -3669,11 +3685,11 @@ _DARK_CSS_BODY = """
         color: #D1D5DB !important;
     }
     .frosted-model-pill {
-        background: #2C2C2E !important;
-        border-color: rgba(255, 255, 255, 0.14) !important;
+        background: rgba(255, 255, 255, 0.07) !important;
+        border-color: rgba(255, 255, 255, 0.12) !important;
     }
     a.frosted-source-pill {
-        background: #2C2C2E !important;
+        background: rgba(255, 255, 255, 0.08) !important;
         color: #F5F5F7 !important;
         border-color: rgba(255, 255, 255, 0.14) !important;
     }
@@ -3684,8 +3700,10 @@ _DARK_CSS_BODY = """
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_edit_actions:not(#a):not(#b) button[kind="secondary"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_edit_actions:not(#a):not(#b) button[kind="secondary"]:not(#a):not(#b),
     [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) button:not(#a):not(#b) {
-        background: #2C2C2E !important;
-        background-color: #2C2C2E !important;
+        background: rgba(255, 255, 255, 0.08) !important;
+        background-color: rgba(255, 255, 255, 0.08) !important;
+        backdrop-filter: blur(14px) !important;
+        -webkit-backdrop-filter: blur(14px) !important;
         color: #F5F5F7 !important;
         border-color: rgba(255, 255, 255, 0.14) !important;
     }
@@ -3716,13 +3734,15 @@ _DARK_CSS_BODY = """
     }
     div[data-testid="stPopover"] > div button:not(#a):not(#b),
     div[data-testid="stPopover"] button:not(#a):not(#b) {
-        background: #2C2C2E !important;
-        background-color: #2C2C2E !important;
+        background: rgba(255, 255, 255, 0.08) !important;
+        background-color: rgba(255, 255, 255, 0.08) !important;
+        backdrop-filter: blur(14px) !important;
+        -webkit-backdrop-filter: blur(14px) !important;
         color: #F5F5F7 !important;
         border-color: rgba(255, 255, 255, 0.14) !important;
     }
     div[data-testid="stPopover"] button:not(#a):not(#b):hover {
-        background: #3A3A3C !important;
+        background: rgba(255, 255, 255, 0.14) !important;
         color: #FFFFFF !important;
     }
     div[data-testid="stPopover"] button:not(#a):not(#b) * {
