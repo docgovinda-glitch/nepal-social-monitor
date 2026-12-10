@@ -1293,6 +1293,24 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         margin-top: 8px !important;
         padding-top: 2px !important;
     }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) {
+        display: flex !important;
+        align-items: center !important;
+        gap: 8px !important;
+        width: 100% !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"] {
+        flex: 0 0 auto !important;
+        width: auto !important;
+        min-width: 0 !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child {
+        margin-left: auto !important;
+        min-width: 112px !important;
+    }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row button[kind="primary"],
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row button[kind="primary"] {
         background: linear-gradient(180deg, #F0FDF4 0%, #DCFCE7 100%) !important;
