@@ -4679,9 +4679,14 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
 }
 [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"] > div,
 [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"] [data-testid="stElementContainer"],
-[class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"] [data-testid="stButton"] {
+[class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"] [data-testid="stButton"],
+[class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"] [data-testid="stButton"] > div {
     height: 36px !important;
     min-height: 36px !important;
+    max-height: 36px !important;
+    line-height: 0 !important;
+    display: flex !important;
+    align-items: center !important;
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
