@@ -186,11 +186,13 @@ def _render_native_share_button(text: str, title: str = "", uid: str = "share", 
     title_json = json.dumps((title or "").strip())
     btn_id = f"nm_share_{re.sub(r'[^a-zA-Z0-9_]', '', uid)}"
     radius_css = "0 12px 12px 0" if segmented_right else "11px"
+    _sh_dark = ".sh-btn{background:#2C2C2E !important;color:#F5F5F7 !important;border-color:rgba(255,255,255,0.14) !important;} .sh-btn:hover{background:#3A3A3C !important;}"
+    _sh_dark_css = _sh_dark if _THEME_MODE == "dark" else (f"@media (prefers-color-scheme:dark){{{_sh_dark}}}" if _THEME_MODE == "auto" else "")
     components.html(
         f"""
-        <style>html,body{{margin:0;padding:0;overflow:hidden;background:transparent;}}</style>
+        <style>html,body{{margin:0;padding:0;overflow:hidden;background:transparent;}} {_sh_dark_css}</style>
         <div style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;">
-          <button id="{btn_id}" type="button" style="
+          <button id="{btn_id}" class="sh-btn" type="button" style="
             width:100%;height:36px;border:1px solid rgba(15,23,42,0.12);border-radius:{radius_css};
             background:#FFFFFF;color:#0F172A;font-size:13px;font-weight:600;letter-spacing:-0.01em;
             box-shadow:0 1px 2px rgba(15,23,42,0.04);box-sizing:border-box;
@@ -1567,8 +1569,8 @@ def _render_copy_button(text_to_copy: str, uid: str, icon_only: bool = False, fr
         '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>'
     )
     _cp_dark = (
-        ".cp-btn { background: #3A3A3C; color: #F5F5F7; border-color: transparent; box-shadow: none; } "
-        ".cp-btn:hover { background: #48484A; } .cp-btn.copied { background: rgba(50,215,75,.2); color: #6BE585; }"
+        ".cp-btn { background: #2C2C2E !important; color: #F5F5F7 !important; border-color: rgba(255,255,255,0.14) !important; box-shadow: none !important; } "
+        ".cp-btn:hover { background: #3A3A3C !important; } .cp-btn.copied { background: rgba(50,215,75,.2) !important; color: #6BE585 !important; }"
     )
     if _THEME_MODE == "dark":
         _cp_dark_css = _cp_dark

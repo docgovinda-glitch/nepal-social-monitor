@@ -3673,15 +3673,42 @@ _DARK_CSS_BODY = """
         color: #F5F5F7 !important;
         border-color: rgba(255, 255, 255, 0.14) !important;
     }
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions button:not(#a):not(#b),
-    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions button:not(#a):not(#b),
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_edit_actions button:not(#a):not(#b),
-    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_edit_actions button:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions:not(#a):not(#b) button:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions:not(#a):not(#b) button:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_edit_actions:not(#a):not(#b) button[kind="primary"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_edit_actions:not(#a):not(#b) button[kind="primary"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_edit_actions:not(#a):not(#b) button[kind="secondary"]:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_edit_actions:not(#a):not(#b) button[kind="secondary"]:not(#a):not(#b),
     [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) button:not(#a):not(#b) {
         background: #2C2C2E !important;
         background-color: #2C2C2E !important;
         color: #F5F5F7 !important;
         border-color: rgba(255, 255, 255, 0.14) !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_edit_actions:not(#a):not(#b) button:not(#a):not(#b) *,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_edit_actions:not(#a):not(#b) button:not(#a):not(#b) *,
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions:not(#a):not(#b) button:not(#a):not(#b) *,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions:not(#a):not(#b) button:not(#a):not(#b) * {
+        color: #F5F5F7 !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .editorial-edit-banner__tag,
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .editorial-edit-banner__tag {
+        background: rgba(10, 132, 255, 0.20) !important;
+        color: #7DBBFF !important;
+        border-color: rgba(100, 181, 255, 0.30) !important;
+    }
+    .st-key-frosted_hl_edit_wrap div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"]:not(#a):not(#b),
+    .st-key-frosted_hl_edit_wrap div[data-testid="stTextArea"]:not(#a):not(#b) [data-testid="stTextAreaRootElement"]:not(#a):not(#b) {
+        border-bottom-color: rgba(255, 255, 255, 0.16) !important;
+    }
+    .st-key-frosted_hl_edit_wrap div[data-testid="stTextArea"]:not(#a):not(#b) textarea:not(#a):not(#b) {
+        color: #F5F5F7 !important;
+        caret-color: #64B5FF !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) textarea:not(#a):not(#b),
+    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) textarea:not(#a):not(#b) {
+        color: #E5E5EA !important;
+        caret-color: #64B5FF !important;
     }
 """
 
