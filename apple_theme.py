@@ -1108,11 +1108,13 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         max-width: 780px !important;
         width: min(780px, 95vw) !important;
         border-radius: 24px !important;
-        background: #FFFFFF !important;
-        border: 1px solid rgba(15, 23, 42, 0.08) !important;
-        box-shadow: 0 24px 64px -12px rgba(15, 23, 42, 0.14),
-                    0 4px 16px -2px rgba(15, 23, 42, 0.05),
-                    inset 0 1px 0 0 rgba(255, 255, 255, 0.95) !important;
+        background: linear-gradient(165deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 250, 255, 0.90) 100%) !important;
+        backdrop-filter: blur(44px) saturate(180%) !important;
+        -webkit-backdrop-filter: blur(44px) saturate(180%) !important;
+        border: 1px solid rgba(255, 255, 255, 0.96) !important;
+        box-shadow: 0 28px 70px -14px rgba(15, 23, 42, 0.16),
+                    0 4px 18px -2px rgba(15, 23, 42, 0.05),
+                    inset 0 1.5px 0 0 rgba(255, 255, 255, 1) !important;
         padding: 14px 22px 18px 22px !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogHeader"],

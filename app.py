@@ -3193,7 +3193,7 @@ def _show_share_dialog() -> None:
         if src_url else ""
     )
     if _src_inner or related_html:
-        _rel_inline = f'<span style="margin:0 6px;color:#CBD5E1;">|</span>{related_html}' if related_html else ""
+        _rel_inline = related_html if related_html else ""
         st.markdown(
             f'<div class="frosted-source-label">{_src_inner}{_rel_inline}</div>',
             unsafe_allow_html=True,
