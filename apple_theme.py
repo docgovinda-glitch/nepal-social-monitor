@@ -4602,10 +4602,27 @@ FEED_CARD_CSS = _append_css(FEED_CARD_CSS, """
     border-color: rgba(15, 23, 42, 0.16) !important;
     box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.08) !important;
 }
-.feed-card-wrap:not(:has(.x-post-card)) .apple-news-card {
+.feed-card-wrap:not(:has(.x-post-card)) .apple-news-card,
+.feed-card-wrap:not(:has(.x-post-card)) .hl-card {
     flex: 1 1 auto !important;
     min-width: 0 !important;
+    width: 100% !important;
     padding: 0 !important;
+}
+.feed-card-wrap .hl-meta {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    flex-wrap: wrap !important;
+}
+.feed-card-wrap .hl-meta .hl-sp {
+    display: none !important;
+}
+.feed-card-wrap .hl-chip--cat {
+    background: #F1F5F9 !important;
+    color: #334155 !important;
+    border: 1px solid rgba(15, 23, 42, 0.08) !important;
+    font-weight: 600 !important;
 }
 .feed-card-wrap:not(:has(.x-post-card)) .feed-card-footer {
     flex: 0 0 auto !important;
