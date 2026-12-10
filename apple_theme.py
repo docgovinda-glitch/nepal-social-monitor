@@ -1117,6 +1117,12 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
                     inset 0 1px 0 0 rgba(255, 255, 255, 0.95) !important;
         padding: 14px 22px 18px 22px !important;
     }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogHeader"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogHeader"] {
+        border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
+        padding-bottom: 10px !important;
+        margin-bottom: 10px !important;
+    }
     .frosted-brief-header {
         display: flex;
         align-items: center;

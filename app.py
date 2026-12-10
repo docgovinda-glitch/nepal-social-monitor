@@ -1502,7 +1502,7 @@ def sidebar_section(title: str, badge: str = "") -> None:
     badge_html = f'<span class="sb-section__badge">{html.escape(badge)}</span>' if badge else ""
     st.markdown(f'<div class="sb-section"><span class="sb-section__title">{html.escape(title)}</span>{badge_html}</div>', unsafe_allow_html=True)
 
-def _render_copy_button(text_to_copy: str, uid: str, icon_only: bool = False) -> None:
+def _render_copy_button(text_to_copy: str, uid: str, icon_only: bool = False, frosted: bool = False) -> None:
     """Renders a single-click browser clipboard button matching the Apple HIG button style."""
     js_payload = json.dumps(text_to_copy)
     btn_id = f"cp_{uid}"
@@ -1524,7 +1524,12 @@ def _render_copy_button(text_to_copy: str, uid: str, icon_only: bool = False) ->
         _cp_dark_css = ""
     default_html = svg_icon if icon_only else f'{svg_icon}<span>Copy</span>'
     copied_html = "✓" if icon_only else "<span>✓ Copied</span>"
-    btn_height = 36
+    btn_height = 32 if frosted else 36
+    _bg = "rgba(255, 255, 255, 0.82)" if frosted else "rgba(0, 0, 0, 0.05)"
+    _bg_hover = "#FFFFFF" if frosted else "rgba(0, 0, 0, 0.08)"
+    _bd = "1px solid rgba(15, 23, 42, 0.12)" if frosted else "none"
+    _rad = "10px" if frosted else "8px"
+    _sh = "0 1px 2px rgba(15, 23, 42, 0.04)" if frosted else "none"
     components.html(
         f"""
         <!DOCTYPE html>
@@ -1535,24 +1540,24 @@ def _render_copy_button(text_to_copy: str, uid: str, icon_only: bool = False) ->
             .cp-btn {{
                 width: 100%;
                 height: {btn_height}px;
-                border-radius: 8px;
-                border: none;
-                background: rgba(0, 0, 0, 0.05);
-                color: #1D1D1F;
-                font-size: 13px;
+                border-radius: {_rad};
+                border: {_bd};
+                background: {_bg};
+                color: #1E293B;
+                font-size: 12.8px;
                 font-weight: 600;
                 cursor: pointer;
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
                 gap: 6px;
-                box-shadow: none;
-                transition: background-color 0.15s ease, color 0.15s ease;
+                box-shadow: {_sh};
+                transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
                 box-sizing: border-box;
             }}
-            .cp-btn:hover {{ background: rgba(0, 0, 0, 0.08); }}
+            .cp-btn:hover {{ background: {_bg_hover}; border-color: rgba(15, 23, 42, 0.22); color: #0F172A; }}
             {_cp_dark_css}
-            @media (max-width: 110px) {{ .cp-btn span {{ display: none; }} }}
+            @media (max-width: 72px) {{ .cp-btn span {{ display: none; }} }}
             .cp-btn.copied {{
                 background: #DCFCE7;
                 color: #15803D;
@@ -2439,7 +2444,7 @@ def _show_read_in_app_dialog() -> None:
                     st.button("Edit", icon=":material/edit:", key=f"dlg_rd_edit_{item_uid}", help="Edit",
                               on_click=_on_read_enter_edit, args=(dkey,), width="stretch")
                 with _ut_cols[_ui + 1]:
-                    _render_copy_button(ft_copy_payload, uid=f"dlg_ft_{item_uid}", icon_only=False)
+                    _render_copy_button(ft_copy_payload, uid=f"dlg_ft_{item_uid}", icon_only=False, frosted=True)
                 with _ut_cols[_ui + 2]:
                     st.button("Save", icon=":material/bookmark_border:" if has_unsaved else ":material/bookmark:",
                               key=f"dlg_rd_save_bar_{item_uid}", disabled=not has_unsaved,
@@ -3005,7 +3010,7 @@ def _show_share_dialog() -> None:
                     width="stretch",
                 )
             with _ha2:
-                _render_copy_button(current_formatted, uid=f"dlg_{item_uid}", icon_only=False)
+                _render_copy_button(current_formatted, uid=f"dlg_{item_uid}", icon_only=False, frosted=True)
             with _ha3:
                 st.button(
                     "Save",
