@@ -14,7 +14,8 @@ _DESIGN_TOKENS_CSS = """
        1. DESIGN TOKENS
        ========================================================== */
     :root {
-        --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+        --font: "Inter", "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+        --font-display: "Plus Jakarta Sans", "Noto Sans Devanagari", "Kohinoor Devanagari", -apple-system, BlinkMacSystemFont, sans-serif;
 
         /* Neutrals */
         --bg: #FCFEFF;
@@ -4481,14 +4482,34 @@ APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _DIALOG_TIGHT_CSS
 
 
 _TYPE_CSS = """
-    /* ===== Type: Devanagari-friendly, no download ===== */
+    /* ===== Editorial Bilingual Typography: Plus Jakarta Sans + Inter + Noto Sans Devanagari ===== */
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
     @font-face { font-family: "NepaliLocal"; font-display: swap; unicode-range: U+0900-097F, U+1CD0-1CF9, U+A8E0-A8FF;
-        src: local("Kohinoor Devanagari"), local("Devanagari Sangam MN"), local("Noto Sans Devanagari"), local("Mukta"), local("Nirmala UI"), local("Lohit Devanagari"); }
-    .hl-title, .hl-title a, .apple-card-title, .apple-card-title a, .apple-card-summary, .reader-para, .fulltext-reader-box__title, .fulltext-reader-box__body, .share-brief-body {
-        font-family: "NepaliLocal", var(--font), sans-serif; letter-spacing: 0 !important; font-feature-settings: "kern" 1, "liga" 1; text-rendering: optimizeLegibility;
-        overflow-wrap: break-word; hyphens: manual;
+        src: local("Noto Sans Devanagari"), local("Kohinoor Devanagari"), local("Devanagari Sangam MN"), local("Mukta"), local("Nirmala UI"), local("Lohit Devanagari"); }
+    html, body, .stApp {
+        font-family: var(--font) !important;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
     }
-    .hl-title, .apple-card-title { line-height: 1.48 !important; }
+    .hdr-title, .hl-title, .hl-title a, .apple-card-title, .apple-card-title a,
+    .frosted-brief-headline, .fulltext-reader-box__title,
+    .st-key-frosted_hl_edit_wrap textarea {
+        font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", "NepaliLocal", var(--font), sans-serif !important;
+        font-feature-settings: "kern" 1, "liga" 1;
+        text-rendering: optimizeLegibility;
+        overflow-wrap: break-word;
+        hyphens: manual;
+    }
+    .hl-snippet, .apple-card-summary, .reader-para, .fulltext-reader-box__body,
+    .share-brief-body, .frosted-brief-body, .x-post-text {
+        font-family: "Inter", "Noto Sans Devanagari", "NepaliLocal", var(--font), sans-serif !important;
+        letter-spacing: -0.004em !important;
+        font-feature-settings: "kern" 1, "liga" 1;
+        text-rendering: optimizeLegibility;
+        overflow-wrap: break-word;
+        hyphens: manual;
+    }
+    .hl-title, .apple-card-title { line-height: 1.46 !important; }
     /* Calmer refresh: stale content fades a little instead of flashing */
     div[data-stale="true"] { opacity: 0.6 !important; transition: opacity 0.2s ease; }
     div[data-testid="stElementContainer"]:has(iframe[height="0"]) { display: none !important; }
