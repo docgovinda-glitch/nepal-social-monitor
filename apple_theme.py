@@ -3789,6 +3789,20 @@ _DARK_CSS_BODY = """
     div[data-testid="stMetricDelta"]:not(#a):not(#b) > div {
         color: #F5F5F7 !important;
     }
+    div[data-testid="stChatInput"]:not(#a):not(#b),
+    div[data-testid="stChatInput"]:not(#a):not(#b) > div {
+        background: rgba(255, 255, 255, 0.08) !important;
+        border-color: rgba(255, 255, 255, 0.14) !important;
+        color: #F5F5F7 !important;
+    }
+    div[data-testid="stChatInput"]:not(#a):not(#b) textarea {
+        color: #F5F5F7 !important;
+    }
+    div[data-testid="stChatMessage"]:not(#a):not(#b) {
+        background: rgba(255, 255, 255, 0.04) !important;
+        border-color: rgba(255, 255, 255, 0.08) !important;
+        color: #F5F5F7 !important;
+    }
     input::placeholder, textarea::placeholder {
         color: #9CA3AF !important;
         opacity: 1 !important;

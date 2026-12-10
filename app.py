@@ -7823,33 +7823,17 @@ def _render_custom_queries_view(
     else:
         eng_txt = f"{eng_dot} Offline (Tier 1 & Tier 2 Unavailable)"
 
-    hc1, hc2, hc3 = st.columns([2.2, 2.5, 0.9], vertical_alignment="center")
+    hc1, hc3 = st.columns([4.2, 0.9], vertical_alignment="center")
     with hc1:
         st.markdown(f"**{eng_txt}** · `{quota_lbl}`")
-    with hc2:
-        scope_pick = st.segmented_control(
-            "Evidence focus",
-            options=["All Streams", "Geopolitics Only", "India–Nepal", "China–Nepal", "Social Pulse"],
-            default="All Streams",
-            key="ana_qa_scope_pick",
-            label_visibility="collapsed",
-        ) or "All Streams"
     with hc3:
         if st.button("New chat", icon=":material/add:", key="btn_clear_ai_qa", disabled=not bool(st.session_state["ai_qa_messages"]), width="stretch"):
             st.session_state["ai_qa_messages"] = []
             st.rerun()
 
+    scope_pick = "All Streams"
     all_recs = snap["records"]
-    if scope_pick == "Geopolitics Only":
-        scoped_pool = [r for r in all_recs if r["category"] in GEOPOLITICAL_CATEGORIES]
-    elif scope_pick == "India–Nepal":
-        scoped_pool = [r for r in all_recs if r["category"] == "India in Nepal"]
-    elif scope_pick == "China–Nepal":
-        scoped_pool = [r for r in all_recs if r["category"] == "China in Nepal"]
-    elif scope_pick == "Social Pulse":
-        scoped_pool = [r for r in all_recs if r["is_social"]]
-    else:
-        scoped_pool = all_recs
+    scoped_pool = all_recs
 
     if not ai_usable:
         is_adm = str(cur_u.get("role") or "").lower() == "admin"
@@ -7860,35 +7844,20 @@ def _render_custom_queries_view(
         )
         st.info(msg_off, icon=":material/memory:", title="Local GPU engine offline")
 
-    suggestions = [
-        (":material/public: Geopolitical overview", "Analyze the most significant geopolitical and foreign-policy developments involving Nepal in this window."),
-        (":material/handshake: India vs. China dynamics", "Compare the latest India-Nepal and China-Nepal developments, diplomatic signals, and media framing."),
-        (":material/monitoring: Media vs. social mood", "How does public sentiment on social media compare with mainstream press coverage right now?"),
-        (":material/warning: Emerging risks & alerts", "Identify the top critical alerts, disputes, or political friction points requiring monitoring."),
-    ]
-
-    picked_prompt = None
     if not st.session_state["ai_qa_messages"]:
         st.markdown(
             """
-            <div style="text-align:center; padding: 28px 12px 18px 12px;">
+            <div style="text-align:center; padding: 56px 12px 28px 12px;">
                 <div style="font-size:1.55rem; font-weight:700; letter-spacing:-0.02em; color:var(--label, #1D1D1F);">
                     What would you like to analyze?
                 </div>
-                <div style="font-size:0.88rem; color:var(--label-3, #6E6E73); margin-top:4px;">
-                    Grounded in {cnt:,} monitored {scope_lbl} items · {tf_lbl}
+                <div style="font-size:0.88rem; color:var(--label-3, #6E6E73); margin-top:6px;">
+                    Grounded in {cnt:,} monitored items · {tf_lbl}
                 </div>
             </div>
-            """.format(cnt=len(scoped_pool), scope_lbl=scope_pick.lower(), tf_lbl=html.escape(tf_lbl)),
+            """.format(cnt=len(scoped_pool), tf_lbl=html.escape(tf_lbl)),
             unsafe_allow_html=True,
         )
-        if ai_usable:
-            g1, g2 = st.columns(2, gap="small")
-            for idx_s, (lbl_s, q_s) in enumerate(suggestions):
-                target_col = g1 if idx_s % 2 == 0 else g2
-                with target_col:
-                    if st.button(lbl_s, key=f"ana_qa_card_{idx_s}", width="stretch"):
-                        picked_prompt = q_s
 
     for msg in st.session_state["ai_qa_messages"]:
         with st.chat_message(msg["role"]):
@@ -7908,11 +7877,11 @@ def _render_custom_queries_view(
                             st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}* (`{r_tn}`)")
 
     prompt = st.chat_input(
-        f"Message Nepal Intelligence ({len(scoped_pool):,} {scope_pick.lower()} items)…",
+        f"Ask anything about {len(scoped_pool):,} monitored items…",
         submit_mode="stop",
         disabled=not ai_usable,
         key="ana_qa_chat_input",
-    ) or picked_prompt
+    )
 
     if prompt:
         st.session_state["ai_qa_messages"].append({"role": "user", "content": prompt})
@@ -8234,54 +8203,15 @@ def render_ai_analysis_section() -> None:
     )
     snap = build_analytics_snapshot(_ana_bundle)
 
-    view_options = [
-        ":material/public: Geopolitics & Foreign Policy",
-        ":material/monitoring: Media & Social Sentiment",
-        ":material/chat: Custom Queries (AI Q&A)",
-        ":material/description: Custom Report Builder",
-    ]
-    active_view = st.segmented_control(
-        "Analysis workspace section",
-        options=view_options,
-        default=view_options[0],
-        key="ana_workspace_view_seg",
-        label_visibility="collapsed",
-        width="stretch",
-    ) or view_options[0]
-
-    cf_ready = bool(gpu_health.get("cf_fallback_ready"))
-    if active_view == view_options[0]:
-        with st.container(key="ana_view_geopolitics"):
-            _render_geopolitics_view(
-                snap,
-                tf_lbl=tf_lbl,
-                is_online=is_online,
-                cur_u=cur_u,
-                ai_allowed=bool(access.get("allowed")),
-                cf_ready=cf_ready,
-            )
-    elif active_view == view_options[1]:
-        with st.container(key="ana_view_sentiment"):
-            _render_sentiment_view(snap)
-    elif active_view == view_options[2]:
-        with st.container(key="ana_view_qa"):
-            _render_custom_queries_view(
-                snap,
-                tf_lbl=tf_lbl,
-                gpu_health=gpu_health,
-                access=access,
-                ai_cfg=ai_cfg,
-                cur_u=cur_u,
-            )
-    else:
-        with st.container(key="ana_view_report"):
-            _render_custom_report_builder_view(
-                snap,
-                tf_lbl=tf_lbl,
-                is_online=is_online,
-                cur_u=cur_u,
-                cf_ready=cf_ready,
-            )
+    with st.container(key="ana_view_qa"):
+        _render_custom_queries_view(
+            snap,
+            tf_lbl=tf_lbl,
+            gpu_health=gpu_health,
+            access=access,
+            ai_cfg=ai_cfg,
+            cur_u=cur_u,
+        )
 
 
 if selected_nav in ("Social Media", "X"):
