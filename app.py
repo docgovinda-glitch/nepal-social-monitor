@@ -1660,16 +1660,62 @@ def _render_copy_button(text_to_copy: str, uid: str, icon_only: bool = False, fr
 
 
 _BUSY_VERBS = {
-    "read": ["Unfolding", "Fetching", "Skimming", "Gathering", "Opening up"],
-    "translate": ["Translating", "Decoding", "Weaving words", "Untangling", "Rephrasing"],
-    "send": ["Sending", "Dispatching", "Beaming", "Delivering", "Launching"],
-    "prepare": ["Preparing", "Composing", "Polishing", "Drafting", "Shaping"],
-    "feed": ["Gathering", "Scouting", "Collecting", "Sifting", "Tuning in"],
+    "read": [
+        "Flipping through the pages",
+        "Pulling the full dispatch",
+        "Reading between the lines",
+        "Unfolding the newsprint",
+        "Grabbing a magnifying glass",
+        "Fetching the story from the wire",
+    ],
+    "translate": [
+        "Decoding Nepali into crisp English",
+        "Weaving bilingual threads",
+        "Consulting the newsroom polyglot",
+        "Untangling idioms & nuance",
+        "Polishing the English phrasing",
+        "Bridging Kathmandu to English",
+    ],
+    "send": [
+        "Beaming to WhatsApp",
+        "Dispatching via express courier",
+        "Launching the briefing",
+        "Delivering hot off the press",
+        "Sending across the wire",
+    ],
+    "prepare": [
+        "Brewing a sharp English brief",
+        "Distilling the key facts",
+        "Sharpening the lead paragraph",
+        "Drafting the newsroom summary",
+        "Cutting through the noise",
+    ],
+    "feed": [
+        "Scanning Kathmandu & Delhi wires",
+        "Tuning into live newsrooms",
+        "Scooping up fresh dispatches",
+        "Sifting through breaking cables",
+        "Checking the pulse of the press",
+    ],
+    "ai": [
+        "Firing up the local GPU",
+        "Connecting the dots across sources",
+        "Cross-examining the evidence",
+        "Briefing the intelligence desk",
+        "Crunching headlines on Vulkan",
+        "Connecting neural threads",
+    ],
+    "export": [
+        "Typesetting the daily digest",
+        "Binding the newsroom edition",
+        "Polishing the final copy",
+        "Lining up the headlines",
+    ],
 }
 
 
 def _busy(kind: str = "feed", detail: str = "") -> str:
-    """Playful progress label (e.g. 'Untangling…') so no wait is ever silent."""
+    """Entertaining, rotating progress label so no wait ever feels dull."""
     import random
     v = random.choice(_BUSY_VERBS.get(kind, _BUSY_VERBS["feed"]))
     return f"{v}… {detail}".strip() if detail else f"{v}…"
@@ -2205,15 +2251,17 @@ def _show_read_in_app_dialog() -> None:
     fulltext_data = st.session_state["ondemand_fulltext"].get(cache_id)
     if not fulltext_data:
         from nepal_summarizer import extract_on_demand_full_article
-        with st.container(key="busy_pill_read_open"):
-            _op_ph = st.empty()
-        with _op_ph.status(_busy("read"), expanded=True) as status:
-            def _read_prog(msg: str, pct: float) -> None:
-                status.update(label=f"{_busy('read')} {int(pct * 100)}%")
-            fulltext_data = extract_on_demand_full_article(item, translate_to_english=False, on_progress=_read_prog)
-            status.update(label="Article ready", state="complete", expanded=False)
-            st.session_state["ondemand_fulltext"][cache_id] = fulltext_data
-            st.session_state["ondemand_fulltext_view"][cache_id] = "orig"
+        _op_ph = st.empty()
+        _op_last = [0.01]
+        _op_ph.progress(0.01, text=f"{_busy('read')} (1%)")
+        def _read_prog(msg: str, pct: float) -> None:
+            p = max(_op_last[0], min(0.99, float(pct or 0.01)))
+            _op_last[0] = p
+            _op_ph.progress(p, text=f"{_busy('read')} ({int(round(p * 100))}%)")
+        fulltext_data = extract_on_demand_full_article(item, translate_to_english=False, on_progress=_read_prog)
+        _op_ph.progress(1.0, text="Article ready (100%)")
+        st.session_state["ondemand_fulltext"][cache_id] = fulltext_data
+        st.session_state["ondemand_fulltext_view"][cache_id] = "orig"
         _op_ph.empty()
 
     if fulltext_data and fulltext_data.get("ok"):
@@ -2874,14 +2922,16 @@ def _show_share_dialog() -> None:
 
     generated = st.session_state["ondemand_generated"].get(cache_id)
     if not generated:
-        with st.container(key="busy_pill_share"):
-            _pr_ph = st.empty()
-        with _pr_ph.status(_busy("prepare"), expanded=True) as status:
-            def _gen_prog(msg: str, pct: float) -> None:
-                status.update(label=f"{_busy('read')} {int(pct * 100)}%")
-            generated = _generate_unified_item_content(item, is_x=is_x, on_progress=_gen_prog)
-            status.update(label=f"{content_type_lbl} ready", state="complete", expanded=False)
-            st.session_state["ondemand_generated"][cache_id] = generated
+        _pr_ph = st.empty()
+        _pr_last = [0.01]
+        _pr_ph.progress(0.01, text=f"{_busy('prepare')} (1%)")
+        def _gen_prog(msg: str, pct: float) -> None:
+            p = max(_pr_last[0], min(0.99, float(pct or 0.01)))
+            _pr_last[0] = p
+            _pr_ph.progress(p, text=f"{_busy('prepare')} ({int(round(p * 100))}%)")
+        generated = _generate_unified_item_content(item, is_x=is_x, on_progress=_gen_prog)
+        _pr_ph.progress(1.0, text=f"{content_type_lbl} ready (100%)")
+        st.session_state["ondemand_generated"][cache_id] = generated
         _pr_ph.empty()
 
     if not generated or not generated.get("ok"):
@@ -3329,7 +3379,7 @@ def render_feed_item_with_actions(
                     help="Check with Local GPU AI if this is a genuine alert vs sarcasm/rhetoric",
                     width="stretch",
                 ):
-                    with st.spinner("Verifying social alert on local GPU…"):
+                    with st.spinner(_busy("ai", "Verifying social alert on local GPU…")):
                         from nepal_x_scanner import verify_x_post_sentiment_with_ai
                         from nepal_news_store import update_x_post_sentiment_in_db
                         v_res = verify_x_post_sentiment_with_ai(item, user=_get_current_user())
@@ -5219,7 +5269,7 @@ def render_indian_press_section() -> None:
                     excluded_n = 0
                     cur_u = _get_current_user()
                     _tr_engines_used = []
-                    with st.spinner("Triaging borderline Indian Press stories…"):
+                    with st.spinner(_busy("ai", "Triaging borderline Indian Press stories…")):
                         for b_art in borderline_items[:10]:
                             t_res = triage_indian_borderline_article(
                                 title=b_art.get("title", ""),
@@ -6513,7 +6563,7 @@ def render_export_analytics_section() -> None:
                     cur_u = _get_current_user()
                     reclass_cnt = 0
                     reclass_engines: List[str] = []
-                    with st.spinner("Re-classifying Uncategorized stories…"):
+                    with st.spinner(_busy("ai", "Re-classifying Uncategorized stories…")):
                         for g_it in grid_items[:15]:
                             rc = reclassify_uncategorized_with_ai(g_it.get("raw_item") or g_it, user=cur_u)
                             if rc.get("ok") and rc.get("changed") and rc.get("category") in STRUCTURED_CATEGORIES:
@@ -6817,7 +6867,7 @@ def render_export_analytics_section() -> None:
                     width="content",
                     help="Use Local GPU AI to synthesize crisp executive trending bullets from selected stories",
                 ):
-                    with st.spinner("Synthesizing top trending developments on local GPU…"):
+                    with st.spinner(_busy("ai", "Synthesizing top trending developments…")):
                         from nepal_ai import generate_ai_trending_headlines
                         ai_tr_res = generate_ai_trending_headlines(
                             items=selected_export_items,
@@ -6911,7 +6961,7 @@ def render_export_analytics_section() -> None:
                         type="primary",
                         width="stretch",
                     ):
-                        with st.spinner(f"Drafting {roundup_period} WhatsApp briefing…"):
+                        with st.spinner(_busy("export", f"Drafting {roundup_period} WhatsApp briefing…")):
                             from nepal_ai import generate_whatsapp_roundup_draft
                             rd_res = generate_whatsapp_roundup_draft(
                                 items=selected_export_items,
@@ -7012,7 +7062,7 @@ def render_export_analytics_section() -> None:
 
                 if st.session_state.get("docx_ready_hash_univ") != univ_hash:
                     if st.button(f"Compile .docx ({len(raw_items_for_docx):,})", help=f"Build NEPAL DAILY NEWS DIGEST ({len(raw_items_for_docx)} stories + {merged_rel_count} related links)", icon=":material/description:", key="btn_prep_univ_docx", width="stretch", type="primary"):
-                        with st.spinner(f"Compiling NEPAL DAILY NEWS DIGEST ({digest_dt.strftime('%B %d, %Y')})…"):
+                        with st.spinner(_busy("export", f"Compiling NEPAL DAILY NEWS DIGEST ({digest_dt.strftime('%B %d, %Y')})…")):
                             from nepal_fetcher import batch_fetch_full_content
                             enriched_docx_items = batch_fetch_full_content(raw_items_for_docx, max_workers=25)
                             st.session_state["docx_last_selected_items"] = selected_export_items
@@ -7204,7 +7254,7 @@ def _render_custom_queries_view(
                 if (is_online and not is_ai_circuit_open())
                 else ("☁️ Tier 2 · Cloudflare Workers AI (Gemma 4 26B)" if cf_ready else "Offline")
             )
-            with st.status(":shimmer[Retrieving grounded evidence…]", type="compact") as st_box:
+            with st.status(f":shimmer[{_busy('ai', 'Retrieving grounded evidence…')}]", type="compact") as st_box:
                 matched_items = _select_qa_evidence_items(prompt, pool_for_q, max_items=12)
                 st_box.update(label=f"Grounded on {len(matched_items)} monitored items ({scope_pick}) · Routing to {pre_target}", state="complete")
             answer_txt = st.write_stream(
@@ -7407,7 +7457,7 @@ def render_system_health_section() -> None:
     with ctrl_col1:
         st.markdown("##### Ingestion")
         if st.button(f"Ingest all · {_n_portals}", icon=":material/refresh:", width="stretch", key="btn_trigger_all_ingest"):
-            with st.spinner(f"Executing parallel discovery across all {_n_portals} Nepali news portals…"):
+            with st.spinner(_busy("feed", f"Scanning {_n_portals} Nepali news portals in parallel…")):
                 from nepal_news_scheduler import run_all_sources_discovery
                 sync_res = run_all_sources_discovery(parallel_workers=20, force_all=True)
                 _invalidate_ui_caches_after_nepali_ingest()
@@ -7426,7 +7476,7 @@ def render_system_health_section() -> None:
 
             if st.button("Start", icon=":material/history:", width="stretch", key="btn_exec_backfill"):
                 targets = None if _all_portals_lbl in bf_targets else bf_targets
-                with st.spinner(f"Initiating deep backfill for {len(targets) if targets else _n_portals} portals across the past {bf_days} days…"):
+                with st.spinner(_busy("feed", f"Deep backfill across {len(targets) if targets else _n_portals} portals ({bf_days}d)…")):
                     from nepal_news_scheduler import run_historical_backfill
                     bf_res = run_historical_backfill(source_names=targets, days_back=bf_days, parallel_workers=10)
                     _invalidate_ui_caches_after_nepali_ingest()
@@ -7481,7 +7531,7 @@ def render_system_health_section() -> None:
     with ik_btn:
         st.write("")
         if st.button("Refresh", icon=":material/refresh:", help=f"Re-scan {len(TOP_INDIAN_MEDIA_SOURCES)} Indian outlets", width="stretch", key="btn_trigger_indian_health"):
-            with st.spinner(f"Running precision discovery across {len(TOP_INDIAN_MEDIA_SOURCES)} Indian outlets…"):
+            with st.spinner(_busy("feed", f"Scanning {len(TOP_INDIAN_MEDIA_SOURCES)} Indian outlets…")):
                 from nepal_fetcher import fetch_nepal_in_indian_media
                 ind_cands = fetch_nepal_in_indian_media(max_workers=16, force_refresh=True, return_all_stored=False)
                 _invalidate_ui_caches_after_indian_ingest()
@@ -7632,7 +7682,7 @@ def render_system_health_section() -> None:
         with sc1:
             st.markdown('<div class="hc-actions-anchor"></div>', unsafe_allow_html=True)
             if st.button("Refresh", icon=":material/refresh:", help=f"Refresh {s_name}", key=f"btn_ref_src_{s_name}_{s_idx}", width="stretch"):
-                with st.spinner(f"Ingesting latest feeds from {s_name}…"):
+                with st.spinner(_busy("feed", f"Pulling latest dispatches from {s_name}…")):
                     from nepal_news_scheduler import run_single_source_discovery
                     portal_cfg = next((p for p in TOP_NEPAL_NEWS_PORTALS if p["name"] == s_name), None)
                     if portal_cfg:
@@ -8118,7 +8168,7 @@ def render_settings_section() -> None:
                     key="btn_start_local_ai",
                     width="stretch",
                 ):
-                    with st.spinner("Launching llama-server on AMD Radeon Pro 580X (Vulkan)…"):
+                    with st.spinner(_busy("ai", "Warming up llama-server on AMD Radeon Pro 580X…")):
                         ok_s, msg_s = start_local_ai_server_background()
                         st.session_state["_force_ai_health_refresh"] = True
                         if ok_s:
@@ -8182,7 +8232,7 @@ def render_settings_section() -> None:
                     key="btn_analyze_cat_rules",
                 ):
                     from nepal_ai import analyze_category_rule_improvements
-                    with st.spinner("Analyzing recent Rule vs AI category disagreements…"):
+                    with st.spinner(_busy("ai", "Auditing Rule vs AI category calls…")):
                         sug_res = analyze_category_rule_improvements(limit=30)
                     if sug_res.get("ok"):
                         st.session_state["ai_rule_suggestions_res"] = sug_res
@@ -8282,7 +8332,7 @@ def render_settings_section() -> None:
                                 help="Read 3-5 sample posts on Local GPU AI and auto-draft category, role & profile brief",
                                 width="stretch",
                             ):
-                                with st.spinner(f"Vetting {handle_lbl} on local GPU…"):
+                                with st.spinner(_busy("ai", f"Vetting {handle_lbl}…")):
                                     from nepal_ai import vet_pending_social_account
                                     from nepal_news_store import get_pending_account_sample_posts, update_pending_x_account_profile
                                     samples = get_pending_account_sample_posts(ph, platform=pa_plat, limit=5)
@@ -8327,7 +8377,7 @@ def render_settings_section() -> None:
             st.caption("Checks live reachability across monitored social media handles to detect suspended, renamed, or inaccessible profiles.")
             audit_sector = st.selectbox("Select Sector to Audit", ["All Sectors"] + CANONICAL_X_CATEGORIES, key="set_audit_sector_select")
             if st.button("Run Reachability Audit", icon=":material/speed:", key="set_btn_run_audit", type="primary"):
-                with st.spinner("Pinging social media profile endpoints..."):
+                with st.spinner(_busy("feed", "Pinging social media profile endpoints…")):
                     target_audit = get_all_x_accounts(category=(None if audit_sector == "All Sectors" else audit_sector), limit=30)
                     audit_results = []
                     for ta in target_audit:
