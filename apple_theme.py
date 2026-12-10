@@ -1120,8 +1120,13 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
     div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogHeader"],
     div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogHeader"] {
         border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
-        padding-bottom: 10px !important;
-        margin-bottom: 10px !important;
+        padding-bottom: 6px !important;
+        margin-bottom: 0 !important;
+        min-height: 0 !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogBody"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogBody"] {
+        padding-top: 8px !important;
     }
     .frosted-brief-header {
         display: flex;
