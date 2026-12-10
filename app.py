@@ -1780,6 +1780,15 @@ def _commit_share_draft(draft: Dict[str, Any], new_text: str, new_headline: Opti
     clean_hl = (new_headline if new_headline is not None else old_hl).strip()
     changed = (clean and clean != old_body) or (new_headline is not None and clean_hl != old_hl)
     if changed:
+        hist = draft.setdefault("history", [])
+        hist.append({
+            "headline": old_hl,
+            "body": old_body,
+            "version": int(draft.get("version") or 1),
+            "saved_at": str(draft.get("saved_at") or ""),
+        })
+        if len(hist) > 20:
+            del hist[:-20]
         if clean:
             draft["saved_content"] = clean
         if new_headline is not None:
@@ -2593,6 +2602,49 @@ def _on_share_cancel_edit(cache_id: str) -> None:
         d["unsaved_send_warn"] = False
 
 
+def _on_share_undo(cache_id: str, ta_key: str = "", hl_key: str = "", keep_editing: bool = False) -> None:
+    d = st.session_state.get("share_drafts", {}).get(cache_id)
+    if not d:
+        return
+    saved_hl = str(d.get("saved_headline") or "")
+    saved_bd = str(d.get("saved_content") or "")
+    cur_hl = str(st.session_state[hl_key]) if (hl_key and hl_key in st.session_state) else str(d.get("draft_headline") or "")
+    cur_bd = str(st.session_state[ta_key]) if (ta_key and ta_key in st.session_state) else str(d.get("draft_content") or "")
+    has_unsaved = (cur_bd.strip() != saved_bd.strip()) or ("saved_headline" in d and cur_hl.strip() != saved_hl.strip())
+    if has_unsaved:
+        d["draft_content"] = saved_bd
+        if "saved_headline" in d:
+            d["draft_headline"] = saved_hl
+        if hl_key and hl_key in st.session_state:
+            st.session_state[hl_key] = saved_hl
+        if ta_key and ta_key in st.session_state:
+            st.session_state[ta_key] = saved_bd
+        d["is_editing"] = bool(keep_editing)
+        d["unsaved_send_warn"] = False
+        d["close_guard"] = False
+        d["_just_saved"] = f"Undid unsaved edits (restored v{int(d.get('version') or 1)})"
+        return
+    hist = d.get("history") or []
+    if not hist:
+        return
+    prev = hist.pop()
+    d["saved_content"] = prev.get("body") or ""
+    d["draft_content"] = d["saved_content"]
+    if "saved_headline" in d:
+        d["saved_headline"] = prev.get("headline") or ""
+        d["draft_headline"] = d["saved_headline"]
+    d["version"] = int(prev.get("version") or 1)
+    d["saved_at"] = str(prev.get("saved_at") or "")
+    if hl_key and hl_key in st.session_state and "saved_headline" in d:
+        st.session_state[hl_key] = d["saved_headline"]
+    if ta_key and ta_key in st.session_state:
+        st.session_state[ta_key] = d["saved_content"]
+    d["is_editing"] = bool(keep_editing)
+    d["unsaved_send_warn"] = False
+    d["close_guard"] = False
+    d["_just_saved"] = f"Undid edit (reverted to v{d['version']})"
+
+
 def _on_share_save(cache_id: str, ta_key: str = "", hl_key: str = "") -> None:
     d = st.session_state.get("share_drafts", {}).get(cache_id)
     if not d:
@@ -2991,15 +3043,16 @@ def _show_share_dialog() -> None:
         )
     )
 
-    _meta_l, _meta_r = st.columns([2.6, 2.2], vertical_alignment="center", gap="small")
+    _sh_can_undo = bool(draft.get("history"))
+    _meta_l, _meta_r = st.columns([2.3, 2.5], vertical_alignment="center", gap="small")
     with _meta_l:
         _left_pills = f"{_status_badge_html} {_model_pill_html}".strip()
         if _left_pills:
             st.markdown(f'<div class="frosted-brief-header">{_left_pills}</div>', unsafe_allow_html=True)
     with _meta_r:
         with st.container(key="frosted_hdr_actions"):
-            _ha1, _ha2, _ha3 = st.columns(3, vertical_alignment="center", gap="small")
-            with _ha1:
+            _ha_cols = st.columns([1, 1, 1] + ([0.95] if _sh_can_undo else []), vertical_alignment="center", gap="small")
+            with _ha_cols[0]:
                 st.button(
                     "Edit",
                     icon=":material/edit:",
@@ -3009,9 +3062,9 @@ def _show_share_dialog() -> None:
                     args=(cache_id,),
                     width="stretch",
                 )
-            with _ha2:
+            with _ha_cols[1]:
                 _render_copy_button(current_formatted, uid=f"dlg_{item_uid}", icon_only=False, frosted=True)
-            with _ha3:
+            with _ha_cols[2]:
                 st.button(
                     "Save",
                     icon=":material/bookmark_border:" if has_unsaved else ":material/bookmark:",
@@ -3022,6 +3075,17 @@ def _show_share_dialog() -> None:
                     args=(cache_id, ""),
                     width="stretch",
                 )
+            if _sh_can_undo:
+                with _ha_cols[3]:
+                    st.button(
+                        "Undo",
+                        icon=":material/undo:",
+                        key=f"dlg_sh_undo_{item_uid}",
+                        help="Undo last saved edit",
+                        on_click=_on_share_undo,
+                        args=(cache_id,),
+                        width="stretch",
+                    )
 
     if draft.get("is_editing"):
         if not is_x:
@@ -3045,7 +3109,8 @@ def _show_share_dialog() -> None:
         if src_url:
             st.markdown(_render_source_link_html(src_url, inline=True), unsafe_allow_html=True)
         st.markdown('<div class="editorial-edit-actions-anchor"></div>', unsafe_allow_html=True)
-        ec1, ec2 = st.columns([1.2, 1], gap="small")
+        _sh_ed_undo = bool(has_unsaved or draft.get("history"))
+        ec1, ec2, ec3 = st.columns([1.15, 0.95, 0.9], gap="small")
         with ec1:
             st.button(
                 "Save Draft",
@@ -3065,6 +3130,17 @@ def _show_share_dialog() -> None:
                 help="Discard unsaved edits",
                 on_click=_on_share_cancel_edit,
                 args=(cache_id,),
+                width="stretch",
+            )
+        with ec3:
+            st.button(
+                "Undo",
+                icon=":material/undo:",
+                key=f"dlg_sh_edit_undo_{item_uid}",
+                disabled=not _sh_ed_undo,
+                help="Undo last edit" if _sh_ed_undo else "No edits to undo",
+                on_click=_on_share_undo,
+                args=(cache_id, ta_key, "" if is_x else hl_key, True),
                 width="stretch",
             )
         return
