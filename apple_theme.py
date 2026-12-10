@@ -4161,7 +4161,9 @@ _TB2_CSS = """
   .sync-dot { width: 6px !important; height: 6px !important; }
 
   /* Compact right toolbar (wraps cleanly on narrow screens so no button clips) */
-  [class*="st-key-hdr_tools_"]:not(#a):not(#b) {
+  [class*="st-key-hdr_tools_"]:not(#a):not(#b),
+  [class*="st-key-hdr_tools_"]:not(#a):not(#b) > div,
+  [class*="st-key-hdr_tools_"] div[data-testid="stHorizontalBlock"]:not(#a):not(#b) {
     flex: 1 1 100% !important; max-width: 100% !important; width: 100% !important; justify-content: flex-end !important;
     flex-wrap: wrap !important; gap: 6px !important; row-gap: 6px !important; margin: 0 !important; padding: 0 !important;
   }
