@@ -4624,6 +4624,14 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
     min-width: 0 !important;
     max-width: none !important;
     margin-left: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+}
+[class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) iframe:not(#a):not(#b) {
+    height: 36px !important;
+    min-height: 36px !important;
+    max-height: 36px !important;
+    display: block !important;
 }
 [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child:not(#a):not(#b) button:not(#a):not(#b) {
     border-radius: 12px 0 0 12px !important;
@@ -4637,6 +4645,7 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
     div[data-testid="stDialog"]:has(.share-modal-anchor) .frosted-brief-header,
     div[data-testid="stDialog"]:has(.read-modal-anchor) .frosted-brief-header {
         gap: 6px !important;
+        margin-bottom: 2px !important;
         margin-bottom: 8px !important;
         min-height: 0 !important;
     }
