@@ -4753,6 +4753,16 @@ FEED_CARD_CSS = _append_css(FEED_CARD_CSS, """
     border: 1px solid rgba(15, 23, 42, 0.08) !important;
     font-weight: 600 !important;
 }
+.feed-card-wrap .hl-snippet {
+    margin: 0 !important;
+    font-size: 0.83rem !important;
+    line-height: 1.48 !important;
+    color: #64748B !important;
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2 !important;
+    -webkit-box-orient: vertical !important;
+    overflow: hidden !important;
+}
 .feed-card-wrap:not(:has(.x-post-card)) .feed-card-footer {
     flex: 0 0 auto !important;
     margin: 0 !important;
