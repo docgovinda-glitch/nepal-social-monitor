@@ -4607,45 +4607,22 @@ div[data-testid="stPopoverBody"]:not(#a):not(#b) label p {
     color: #64748B !important;
     margin-bottom: 2px !important;
 }
-div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"]:not(#a):not(#b) > div:first-child {
-    background: #FFFFFF !important;
-    background-color: #FFFFFF !important;
-    border: 1px solid rgba(15, 23, 42, 0.12) !important;
+div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"] > div:first-child {
+    background: #F8FAFC !important;
+    border: 1px solid rgba(15, 23, 42, 0.11) !important;
     border-radius: 10px !important;
     min-height: 36px !important;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
+    transition: background 0.15s ease, border-color 0.15s ease !important;
 }
-div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"]:not(#a):not(#b) > div:first-child * {
-    background: transparent !important;
-    background-color: transparent !important;
-}
-div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"]:not(#a):not(#b) > div:first-child:hover {
+div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"] > div:first-child:hover {
     background: #FFFFFF !important;
-    border-color: rgba(15, 23, 42, 0.24) !important;
+    border-color: rgba(15, 23, 42, 0.22) !important;
 }
-div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"]:not(#a):not(#b) > div:first-child:focus-within {
+div[data-testid="stPopoverBody"]:not(#a):not(#b) div[data-baseweb="select"] > div:first-child:focus-within {
     background: #FFFFFF !important;
     border-color: #0066FF !important;
     box-shadow: 0 0 0 3px rgba(0, 102, 255, 0.12) !important;
-}
-[data-testid="stPopover"]:not(#a):not(#b) > button:not(#a):not(#b),
-[data-testid="stPopover"]:not(#a):not(#b) > div > button:not(#a):not(#b),
-[class*="st-key-btn_sync_run_"]:not(#a):not(#b) button:not(#a):not(#b),
-[class*="st-key-tb_"]:not(#a):not(#b) button:not(#a):not(#b),
-[class*="st-key-top_search"]:not(#a):not(#b) button:not(#a):not(#b),
-[data-testid="stSegmentedControl"]:not(#a):not(#b) > div:not(#a):not(#b),
-div[data-testid="stButtonGroup"]:not(#a):not(#b) > div[role="radiogroup"]:not(#a):not(#b) {
-    background: rgba(255, 255, 255, 0.94) !important;
-    border: 1px solid rgba(15, 23, 42, 0.10) !important;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
-}
-[data-testid="stSegmentedControl"]:not(#a):not(#b) button[aria-selected="true"]:not(#a):not(#b),
-div[data-testid="stButtonGroup"]:not(#a):not(#b) [aria-checked="true"]:not(#a):not(#b),
-div[data-testid="stButtonGroup"]:not(#a):not(#b) [aria-pressed="true"]:not(#a):not(#b) {
-    background: #EFF6FF !important;
-    color: #0066FF !important;
-    box-shadow: none !important;
 }
 """
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _POPOVER_POLISH_CSS)
