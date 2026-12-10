@@ -180,21 +180,22 @@ def _get_current_user() -> Dict[str, Any]:
     return {"id": 0, "username": "admin", "display_name": "Administrator", "role": "admin", "status": "approved"}
 
 
-def _render_native_share_button(text: str, title: str = "", uid: str = "share") -> None:
+def _render_native_share_button(text: str, title: str = "", uid: str = "share", segmented_right: bool = False) -> None:
     """Renders a native Web Share button (falls back to clipboard copy on unsupported browsers)."""
     payload_json = json.dumps((text or "").strip())
     title_json = json.dumps((title or "").strip())
     btn_id = f"nm_share_{re.sub(r'[^a-zA-Z0-9_]', '', uid)}"
+    radius_css = "0 12px 12px 0" if segmented_right else "11px"
     components.html(
         f"""
         <div style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;">
           <button id="{btn_id}" type="button" style="
-            width:100%;height:36px;border:1px solid rgba(15,23,42,0.12);border-radius:11px;
-            background:#F8FAFC;color:#0F172A;font-size:13px;font-weight:600;letter-spacing:-0.01em;
+            width:100%;height:36px;border:1px solid rgba(15,23,42,0.12);border-radius:{radius_css};
+            background:#FFFFFF;color:#0F172A;font-size:13px;font-weight:600;letter-spacing:-0.01em;
             box-shadow:0 1px 2px rgba(15,23,42,0.04);
             cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;
             transition:background .15s ease,border-color .15s ease;
-          " onmouseover="this.style.background='#FFFFFF';this.style.borderColor='rgba(15,23,42,0.22)'" onmouseout="this.style.background='#F8FAFC';this.style.borderColor='rgba(15,23,42,0.12)'">
+          " onmouseover="this.style.background='#F8FAFC';this.style.borderColor='rgba(15,23,42,0.22)'" onmouseout="this.style.background='#FFFFFF';this.style.borderColor='rgba(15,23,42,0.12)'">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0066FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
               <polyline points="16 6 12 2 8 6"/>
@@ -2049,17 +2050,15 @@ def _render_read_send_fragment(
     _multi = len(_tg) > 1
     _clicked = None
     with st.container(key="frosted_wa_row"):
-        _row_spec = [0.5] + [1.0] * len(_tg) + [1.0]
+        _row_spec = [1.0] * len(_tg) + [1.0]
         _bcols = st.columns(_row_spec, vertical_alignment="center", gap="small")
-        with _bcols[0]:
-            st.markdown('<span class="frosted-send-label">QUICK SEND</span>', unsafe_allow_html=True)
         for _i, _t in enumerate(_tg):
             _t_name = str(_t["name"] or "").strip()
             _short = (
                 "IR" if _t_name.lower() == "india related"
                 else ("CG" if _t_name.lower() == "core group" else "".join(w[0].upper() for w in _t_name.split()[:2]))
             ) if _multi else btn_label
-            with _bcols[1 + _i]:
+            with _bcols[_i]:
                 if st.button(
                     "Sent" if is_sent else _short,
                     icon=":material/check:" if is_sent else ":material/chat:",
@@ -2074,7 +2073,7 @@ def _render_read_send_fragment(
                     _clicked = _i
         with _bcols[-1]:
             with st.container(key="frosted_share_wrap"):
-                _render_native_share_button(_wa_direct_txt, title=saved_headline, uid=f"rd_{item_uid}")
+                _render_native_share_button(_wa_direct_txt, title=saved_headline, uid=f"rd_{item_uid}", segmented_right=True)
     if _clicked is None and st.session_state.get("pending_read_send") == cache_id:
         _clicked = st.session_state.pop("pending_read_dest", 0)
     st.session_state.pop("pending_read_send", None)
@@ -2768,17 +2767,15 @@ def _render_share_send_fragment(
     _multi = len(_tg) > 1
     _clicked = None
     with st.container(key="frosted_wa_row"):
-        _row_spec = [0.5] + [1.0] * len(_tg) + [1.0]
+        _row_spec = [1.0] * len(_tg) + [1.0]
         _bcols = st.columns(_row_spec, vertical_alignment="center", gap="small")
-        with _bcols[0]:
-            st.markdown('<span class="frosted-send-label">QUICK SEND</span>', unsafe_allow_html=True)
         for _i, _t in enumerate(_tg):
             _t_name = str(_t["name"] or "").strip()
             _short = (
                 "IR" if _t_name.lower() == "india related"
                 else ("CG" if _t_name.lower() == "core group" else "".join(w[0].upper() for w in _t_name.split()[:2]))
             ) if _multi else btn_label
-            with _bcols[1 + _i]:
+            with _bcols[_i]:
                 if st.button(
                     "Sent" if is_sent else _short,
                     icon=":material/check:" if is_sent else ":material/chat:",
@@ -2793,7 +2790,7 @@ def _render_share_send_fragment(
                     _clicked = _i
         with _bcols[-1]:
             with st.container(key="frosted_share_wrap"):
-                _render_native_share_button(saved_formatted, title="Share News Brief", uid=f"sh_{item_uid}")
+                _render_native_share_button(saved_formatted, title="Share News Brief", uid=f"sh_{item_uid}", segmented_right=True)
     if _clicked is None and st.session_state.get("pending_share_send") == cache_id:
         _clicked = st.session_state.pop("pending_share_dest", 0)
     st.session_state.pop("pending_share_send", None)
