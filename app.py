@@ -1337,7 +1337,10 @@ def render_apple_article_card(item: Dict[str, Any], is_indian: bool = False, sho
         _cl_srcs = ", ".join(str(s) for s in (item.get("_cluster_sources") or [])[:6])
         _cl_lbl = f"+{_cl_cnt} outlet" if _cl_cnt == 1 else f"+{_cl_cnt} outlets"
         _cl_title = html.escape(f"Also covered by: {_cl_srcs}", quote=True) if _cl_srcs else ""
-        sec_tags_html += f'<span class="sec-tag-chip" title="{_cl_title}">{_cl_lbl}</span>'
+        sec_tags_html += (
+            f'<span class="sec-tag-chip" style="background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;font-weight:600;" '
+            f'title="{_cl_title}">{_cl_lbl}</span>'
+        )
 
     lang = item.get("language", "")
     lang_badge = f'<span class="lang-label">{html.escape(lang)}</span>' if lang else ""
