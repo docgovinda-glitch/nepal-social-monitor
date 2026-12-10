@@ -1142,13 +1142,19 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
     div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogHeader"],
     div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogHeader"] {
         border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
-        padding-bottom: 6px !important;
+        padding-top: 0 !important;
+        padding-bottom: 4px !important;
         margin-bottom: 0 !important;
         min-height: 0 !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogBody"],
     div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogBody"] {
-        padding-top: 8px !important;
+        padding-top: 4px !important;
+    }
+    div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogBody"] > div[data-testid="stVerticalBlock"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogBody"] > div[data-testid="stVerticalBlock"] {
+        gap: 8px !important;
+        row-gap: 8px !important;
     }
     .frosted-brief-header {
         display: flex;
@@ -4762,13 +4768,28 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
         width: 0 !important;
         min-width: 0 !important;
         max-width: none !important;
+        height: 34px !important;
+        min-height: 34px !important;
+        max-height: 34px !important;
         display: flex !important;
         align-items: center !important;
     }
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions [data-testid="stElementContainer"],
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions [data-testid="stElementContainer"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions [data-testid="stButton"],
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions [data-testid="stButton"],
+    div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions [data-testid="stButton"] > div,
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions [data-testid="stButton"] > div,
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions iframe,
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions iframe {
         height: 34px !important;
-        display: block !important;
+        min-height: 34px !important;
+        max-height: 34px !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        display: flex !important;
+        align-items: center !important;
+        width: 100% !important;
     }
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_hdr_actions button:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions button:not(#a):not(#b) {

@@ -2473,7 +2473,7 @@ def _show_read_in_app_dialog() -> None:
             else (
                 '<span class="share-draft-pill share-draft-pill--sent">✓ Sent</span>'
                 if persisted_sent
-                else '<span class="frosted-ready-pill">● Ready</span>'
+                else ""
             )
         )
         _meta_l, _meta_r = st.columns([3.4, 1.6] if not has_tr_btn else [3.1, 1.9], vertical_alignment="center", gap="small")
