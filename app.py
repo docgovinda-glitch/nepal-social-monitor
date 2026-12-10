@@ -2081,7 +2081,7 @@ def _render_read_send_fragment(
                     _clicked = _i
         with _bcols[-1]:
             with st.container(key="frosted_share_wrap"):
-                _render_native_share_button(_wa_direct_txt, title=saved_headline, uid=f"rd_{item_uid}", segmented_right=True)
+                _render_native_share_button(_wa_direct_txt, title=saved_headline, uid=f"rd_{item_uid}", segmented_right=False)
     if _clicked is None and st.session_state.get("pending_read_send") == cache_id:
         _clicked = st.session_state.pop("pending_read_dest", 0)
     st.session_state.pop("pending_read_send", None)
@@ -2802,7 +2802,7 @@ def _render_share_send_fragment(
                     _clicked = _i
         with _bcols[-1]:
             with st.container(key="frosted_share_wrap"):
-                _render_native_share_button(saved_formatted, title="Share News Brief", uid=f"sh_{item_uid}", segmented_right=True)
+                _render_native_share_button(saved_formatted, title="Share News Brief", uid=f"sh_{item_uid}", segmented_right=False)
     if _clicked is None and st.session_state.get("pending_share_send") == cache_id:
         _clicked = st.session_state.pop("pending_share_dest", 0)
     st.session_state.pop("pending_share_send", None)

@@ -4637,6 +4637,7 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
 [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) {
     display: flex !important;
     flex-wrap: nowrap !important;
+    align-items: center !important;
     gap: 0 !important;
     width: 100% !important;
 }
@@ -4649,19 +4650,25 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
     display: flex !important;
     align-items: center !important;
 }
+[class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:last-child:not(#a):not(#b) {
+    margin-left: 8px !important;
+}
+[class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) .st-key-frosted_share_wrap,
+[class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) .st-key-frosted_share_wrap > div,
 [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) iframe:not(#a):not(#b) {
     height: 36px !important;
     min-height: 36px !important;
     max-height: 36px !important;
     display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
 }
 [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:first-child:not(#a):not(#b) button:not(#a):not(#b) {
     border-radius: 12px 0 0 12px !important;
     border-right: none !important;
 }
 [class*="st-key-wa_actions_"]:not(#a):not(#b) .st-key-frosted_wa_row:not(#a):not(#b) div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div[data-testid="stColumn"]:nth-child(2):not(:last-child):not(#a):not(#b) button:not(#a):not(#b) {
-    border-radius: 0 !important;
-    border-right: none !important;
+    border-radius: 0 12px 12px 0 !important;
 }
 @media (max-width: 640px) {
     div[data-testid="stDialog"]:has(.share-modal-anchor) .frosted-brief-header,
