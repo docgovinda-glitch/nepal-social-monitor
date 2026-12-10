@@ -4091,19 +4091,34 @@ _TB2_CSS = """
   [class*="st-key-hdr_tools_"]:not(#a):not(#b) { justify-content: flex-start !important; width: 100% !important; }
 }
 @media (max-width: 640px) {
+  section[data-testid="stMain"] div[data-testid="stMainBlockContainer"]:not(#a):not(#b),
+  div[data-testid="stMainBlockContainer"].block-container:not(#a):not(#b) {
+    padding-top: 0.15rem !important;
+  }
+  div[data-testid="stMainBlockContainer"] > div[data-testid="stVerticalBlock"] {
+    gap: 6px !important;
+  }
   div[data-testid="stLayoutWrapper"]:has(> [class*="st-key-hdr_shell_"]),
   div[data-testid="stElementContainer"]:has(> [class*="st-key-hdr_shell_"]) {
-    margin: 0 -6px 4px -6px !important; padding: 5px 6px 6px 6px !important;
+    margin: 0 -6px 0 -6px !important; padding: 2px 6px 8px 6px !important;
   }
+  [class*="st-key-hdr_shell_"] > div[data-testid="stVerticalBlock"],
   [class*="st-key-hdr_bar_"]:not(#a):not(#b) {
     flex-wrap: wrap !important; gap: 6px !important; row-gap: 6px !important; align-items: center !important;
   }
   [class*="st-key-hdr_left_"]:not(#a):not(#b) {
-    flex: 1 1 110px !important; min-width: 110px !important; width: auto !important; height: auto !important;
+    flex: 1 1 100% !important; min-width: 0 !important; width: 100% !important; height: auto !important;
+    margin: 0 !important; padding: 0 !important; gap: 0 !important;
+  }
+  [class*="st-key-hdr_left_"] [data-testid="stElementContainer"],
+  [class*="st-key-hdr_left_"] .stMarkdown,
+  [class*="st-key-hdr_left_"] p {
+    margin: 0 !important; padding: 0 !important; min-height: 0 !important;
   }
   .editorial-brand-anchor.hdr-title-wrap:not(#a):not(#b) {
-    width: 100% !important; max-width: 100% !important; height: auto !important; min-height: 28px !important;
-    gap: 1px !important; justify-content: center !important; overflow: hidden !important;
+    width: 100% !important; max-width: 100% !important; height: auto !important; min-height: 0 !important;
+    gap: 2px !important; padding: 0 !important; margin: 0 !important;
+    justify-content: flex-start !important; align-items: flex-start !important; overflow: hidden !important;
   }
   .hdr-title-row { max-width: 100% !important; gap: 4px !important; align-items: baseline !important; }
   .hdr-title {
@@ -4118,8 +4133,8 @@ _TB2_CSS = """
 
   /* Compact right toolbar (wraps cleanly on narrow screens so no button clips) */
   [class*="st-key-hdr_tools_"]:not(#a):not(#b) {
-    flex: 0 1 auto !important; max-width: 100% !important; width: auto !important; justify-content: flex-end !important;
-    flex-wrap: wrap !important; gap: 5px !important; row-gap: 5px !important;
+    flex: 1 1 100% !important; max-width: 100% !important; width: 100% !important; justify-content: flex-start !important;
+    flex-wrap: wrap !important; gap: 6px !important; row-gap: 6px !important; margin: 0 !important; padding: 0 !important;
   }
   [class*="st-key-hdr_tools_"] .stButton button:not(#a):not(#b),
   [class*="st-key-hdr_tools_"] [data-testid="stPopover"] button:not(#a):not(#b) {
@@ -4139,22 +4154,24 @@ _TB2_CSS = """
   }
   [class*="st-key-pop_flt_"] button:not(#a):not(#b) > div > div[aria-hidden="true"] { display: none !important; }
 
-  /* Collapse timeframe segmented bar into the single compact popover pill (e.g. 12h ▾) */
+  /* Collapse timeframe segmented bar into the single compact white pill (e.g. 12h ▾) */
   [class*="st-key-hdr_time_"]:not(#a):not(#b) {
-    order: 0 !important; flex: 0 0 auto !important; width: auto !important; height: 28px !important;
+    order: 0 !important; flex: 0 0 auto !important; width: auto !important; height: 32px !important;
     padding: 0 !important; background: transparent !important;
   }
   [class*="st-key-hdr_time_"] > div:has(div[data-testid="stButtonGroup"]),
   [class*="st-key-hdr_time_"] div[data-testid="stButtonGroup"]:not(#a):not(#b) { display: none !important; }
   [class*="st-key-hdr_time_"] [data-testid="stPopover"] button:not(#a):not(#b) {
     width: auto !important; min-width: 0 !important;
-    height: 28px !important; min-height: 28px !important; padding: 0 7px 0 9px !important;
-    background: var(--tint-soft) !important; color: var(--tint) !important;
-    border-radius: 999px !important; font-size: 0.72rem !important; font-weight: 650 !important;
+    height: 32px !important; min-height: 32px !important; padding: 0 8px 0 10px !important;
+    background: #FFFFFF !important; color: #0F172A !important;
+    border: 1px solid rgba(15, 23, 42, 0.12) !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+    border-radius: 10px !important; font-size: 0.78rem !important; font-weight: 600 !important;
   }
-  [class*="st-key-hdr_time_"] [data-testid="stPopover"] button:not(#a):not(#b) > div { gap: 1px !important; }
+  [class*="st-key-hdr_time_"] [data-testid="stPopover"] button:not(#a):not(#b) > div { gap: 2px !important; }
   [class*="st-key-hdr_time_"] [data-testid="stPopover"] button:not(#a):not(#b) * {
-    color: var(--tint) !important; font-size: 0.72rem !important;
+    color: #0F172A !important; font-size: 0.78rem !important;
   }
   [class*="st-key-hdr_time_"] [data-testid="stPopover"] button:not(#a):not(#b) span[data-has-shortcut] > span:first-child {
     display: none !important;
@@ -4938,10 +4955,11 @@ html, body { background: #FCFEFF !important; }
         gap: 10px !important;
     }
     .feed-card-wrap .hl-meta {
-        gap: 5px !important;
+        gap: 4px !important;
+        font-size: 0.74rem !important;
     }
     .feed-card-wrap .hl-src {
-        max-width: 125px !important;
+        max-width: 105px !important;
         overflow: hidden !important;
         text-overflow: ellipsis !important;
         white-space: nowrap !important;
