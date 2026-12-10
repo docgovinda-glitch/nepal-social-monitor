@@ -4762,24 +4762,62 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"]
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _POPOVER_POLISH_CSS)
 FEED_CARD_CSS = _append_css(FEED_CARD_CSS, """
 html, body { background: #FCFEFF !important; }
+#feed-root {
+    gap: 0 !important;
+    padding: 0 !important;
+    background: rgba(255, 255, 255, 0.94) !important;
+    backdrop-filter: blur(20px) saturate(160%) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(160%) !important;
+    border: 1px solid rgba(15, 23, 42, 0.08) !important;
+    border-radius: 14px !important;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04) !important;
+    overflow: hidden !important;
+}
+#feed-root:empty {
+    display: none !important;
+}
+.feed-batch {
+    gap: 0 !important;
+}
 .x-post-header__meta { flex-grow: 1; }
 .x-post-header__meta .hl-chip--ok { margin-left: auto; }
+.feed-card-wrap,
+.feed-card-wrap:not(:has(.x-post-card)) {
+    border: none !important;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.07) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+    padding: 13px 18px !important;
+    margin: 0 !important;
+    transition: background-color 0.14s ease !important;
+}
 .feed-card-wrap:not(:has(.x-post-card)) {
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
     gap: 14px !important;
-    padding: 12px 16px !important;
-    border-radius: 14px !important;
-    background: linear-gradient(165deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 250, 255, 0.90) 100%) !important;
-    backdrop-filter: blur(20px) saturate(160%) !important;
-    -webkit-backdrop-filter: blur(20px) saturate(160%) !important;
-    border: 1px solid rgba(15, 23, 42, 0.08) !important;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03) !important;
 }
-.feed-card-wrap:not(:has(.x-post-card)):hover {
-    border-color: rgba(15, 23, 42, 0.16) !important;
-    box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.08) !important;
+#feed-root > .feed-batch:last-child > .feed-card-wrap:last-child {
+    border-bottom: none !important;
+}
+@media (hover: hover) {
+    .feed-card-wrap:hover,
+    .feed-card-wrap:not(:has(.x-post-card)):hover {
+        background: #F8FAFC !important;
+        border-color: rgba(15, 23, 42, 0.07) !important;
+        box-shadow: none !important;
+    }
+}
+.feed-card-wrap:has(.x-post-card) .x-post-card {
+    padding: 0 !important;
+}
+.feed-card-wrap:has(.x-post-card) .feed-card-footer {
+    margin-top: 8px !important;
+    padding-top: 8px !important;
+    border-top: none !important;
 }
 .feed-card-wrap:not(:has(.x-post-card)) .apple-news-card,
 .feed-card-wrap:not(:has(.x-post-card)) .hl-card {
@@ -4802,6 +4840,25 @@ html, body { background: #FCFEFF !important; }
     color: #334155 !important;
     border: 1px solid rgba(15, 23, 42, 0.08) !important;
     font-weight: 600 !important;
+    font-family: inherit !important;
+}
+.feed-card-wrap .hl-chip--filter,
+.feed-card-wrap .cat-badge--filter {
+    cursor: pointer !important;
+    font-family: inherit !important;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.08s ease !important;
+}
+.feed-card-wrap .hl-chip--filter:hover {
+    background: #E2E8F0 !important;
+    color: #0F172A !important;
+    border-color: rgba(15, 23, 42, 0.18) !important;
+}
+.feed-card-wrap .cat-badge--filter:hover {
+    filter: brightness(0.95) !important;
+}
+.feed-card-wrap .hl-chip--filter:active,
+.feed-card-wrap .cat-badge--filter:active {
+    transform: scale(0.97) !important;
 }
 .feed-card-wrap .hl-snippet {
     margin: 0 !important;
@@ -4865,6 +4922,16 @@ html, body { background: #FCFEFF !important; }
 .feed-card-wrap .cat-badge--china { background: #FEF2F2 !important; color: #B91C1C !important; border-color: #FECACA !important; }
 .feed-card-wrap .cat-badge--international { background: #F5F3FF !important; color: #6D28D9 !important; border-color: #DDD6FE !important; }
 @media (max-width: 640px) {
+    #feed-root, .feed-batch {
+        gap: 0 !important;
+    }
+    #feed-root {
+        border-radius: 14px !important;
+    }
+    .feed-card-wrap {
+        padding: 12px 14px !important;
+        border-radius: 0 !important;
+    }
     .feed-card-wrap:not(:has(.x-post-card)) {
         flex-direction: column !important;
         align-items: stretch !important;

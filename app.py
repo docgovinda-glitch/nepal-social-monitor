@@ -865,6 +865,28 @@ def reset_all_filters():
     st.session_state.pop("feed_sessions", None)
 
 
+_WS_CAT_FILTER_KEY = {
+    "live": "comb_cat_filter",
+    "nepali": "np_cat_filter",
+    "x": "x_cat_filter_select",
+}
+
+
+def _resolve_cat_filter_option(raw_cat: str) -> Optional[str]:
+    norm = canonical_category(str(raw_cat or "").strip())
+    for opt in CATEGORY_FILTER_OPTIONS:
+        if opt == norm or opt.endswith(f" {norm}"):
+            return opt
+    return None
+
+
+_pending_cat = st.session_state.pop("_pending_cat_filter", None)
+if isinstance(_pending_cat, (tuple, list)) and len(_pending_cat) == 2:
+    _p_key, _p_val = _pending_cat
+    if _p_key in _WS_CAT_FILTER_KEY.values() and _p_val in CATEGORY_FILTER_OPTIONS:
+        st.session_state[_p_key] = _p_val
+
+
 def _clear_workspace_filters(defaults: Dict[str, Any], workspace_key: str) -> None:
     """Clears only the active workspace's contextual filters without touching timeframe or search."""
     for k, v in defaults.items():
@@ -1202,6 +1224,13 @@ def category_slug(cat: str) -> str:
 def get_badge_html(cat: str) -> str:
     cat = canonical_category(cat)
     icon = CATEGORY_ICONS.get(cat, "⚪")
+    if cat and cat.lower() != "uncategorized":
+        return (
+            f'<button type="button" class="cat-badge cat-badge--{category_slug(cat)} cat-badge--filter" '
+            f'data-action="filter_cat" data-cat="{html.escape(cat, quote=True)}" '
+            f'title="Filter by {html.escape(cat, quote=True)}">'
+            f'<span class="cat-ico">{icon}</span> {html.escape(cat)}</button>'
+        )
     return f'<span class="cat-badge cat-badge--{category_slug(cat)}"><span class="cat-ico">{icon}</span> {html.escape(cat)}</span>'
 
 def compact_number(n: int) -> str:
@@ -1226,7 +1255,14 @@ def render_headline_card(item: Dict[str, Any], is_indian: bool = False, sent_tit
     rel = html.escape(str(item.get("relative_time") or "Recent"))
     exact = html.escape(str(item.get("exact_time") or ""), quote=True)
 
-    chips = f'<span class="hl-chip hl-chip--cat">{html.escape(str(cat))}</span>' if (cat and str(cat).lower() != "uncategorized") else ""
+    _cat_str = str(cat or "").strip()
+    chips = (
+        f'<button type="button" class="hl-chip hl-chip--cat hl-chip--filter" data-action="filter_cat" '
+        f'data-cat="{html.escape(_cat_str, quote=True)}" '
+        f'title="Filter by {html.escape(_cat_str, quote=True)}">{html.escape(_cat_str)}</button>'
+        if (_cat_str and _cat_str.lower() != "uncategorized")
+        else ""
+    )
     if is_indian:
         pct = int(round(float(item.get("nepal_relevance_score", 0.75)) * 100))
         reason = html.escape(str(item.get("relevance_reason", "Substantive Nepal connection")), quote=True)
@@ -4030,6 +4066,19 @@ def render_infinite_workspace_feed(
                 if not is_pre_pass:
                     _safe_fragment_rerun()
         elif ev_type == "action":
+            ev_action = str(ev_obj.get("action") or "")
+            if ev_action == "filter_cat":
+                cat_opt = _resolve_cat_filter_option(str(ev_obj.get("category") or ""))
+                cat_key = _WS_CAT_FILTER_KEY.get(workspace)
+                if cat_opt and cat_key:
+                    cur_val = st.session_state.get(cat_key, CAT_FILTER_ALL_UNFILTERED)
+                    next_val = CAT_FILTER_ALL_UNFILTERED if cur_val == cat_opt else cat_opt
+                    st.session_state["_pending_cat_filter"] = (cat_key, next_val)
+                    st.session_state["_scroll_top_once"] = True
+                    st.rerun()
+                elif cat_opt and workspace == "indian":
+                    st.toast("Topic filter is available in Stream, Portals, and Social tabs.", icon="ℹ️")
+                return
             uid = str(ev_obj.get("item_uid") or "")
             target_item = sess["items_by_uid"].get(uid)
             if target_item:

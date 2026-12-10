@@ -419,11 +419,18 @@
         }, { once: true });
       }
 
-      // Delegated click handler for Read in App / Share buttons
+      // Delegated click handler for Read in App / Share / Category Filter buttons
       feedRoot.addEventListener("click", function (ev) {
         const btn = ev.target.closest("button[data-action]");
         if (!btn) return;
         const action = btn.getAttribute("data-action");
+        if (action === "filter_cat") {
+          const cat = btn.getAttribute("data-cat");
+          if (cat) {
+            emitValue({ event: "action", action: "filter_cat", category: cat, ts: Date.now() });
+          }
+          return;
+        }
         const uid = btn.getAttribute("data-uid");
         if (action && uid) {
           emitValue({ event: "action", action: action, item_uid: uid, ts: Date.now() });
