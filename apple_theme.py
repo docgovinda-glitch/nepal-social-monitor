@@ -1295,18 +1295,21 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row button[kind="primary"],
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row button[kind="primary"] {
-        background: rgba(220, 252, 231, 0.85) !important;
+        background: linear-gradient(180deg, #F0FDF4 0%, #DCFCE7 100%) !important;
         color: #15803D !important;
-        border: 1px solid rgba(22, 163, 74, 0.25) !important;
+        border: 1px solid rgba(22, 163, 74, 0.30) !important;
         border-radius: 999px !important;
-        box-shadow: none !important;
-        font-weight: 600 !important;
+        box-shadow: 0 1px 3px rgba(22, 163, 74, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
+        font-weight: 650 !important;
         font-size: 0.82rem !important;
+        height: 36px !important;
         min-height: 36px !important;
+        padding: 0 14px !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row button[kind="primary"]:hover,
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row button[kind="primary"]:hover {
-        background: rgba(187, 247, 208, 0.95) !important;
+        background: linear-gradient(180deg, #DCFCE7 0%, #BBF7D0 100%) !important;
+        border-color: rgba(22, 163, 74, 0.45) !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_share_wrap button,
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_share_wrap a,

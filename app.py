@@ -189,10 +189,12 @@ def _render_native_share_button(text: str, title: str = "", uid: str = "share") 
         f"""
         <div style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Inter',sans-serif;">
           <button id="{btn_id}" type="button" style="
-            width:100%;height:38px;border:none;border-radius:10px;
-            background:#0066CC;color:#FFFFFF;font-size:13.5px;font-weight:600;
+            width:100%;height:36px;border:none;border-radius:12px;
+            background:linear-gradient(180deg,#0A74FF 0%,#005CE6 100%);
+            color:#FFFFFF;font-size:13.2px;font-weight:650;letter-spacing:-0.01em;
+            box-shadow:0 3px 10px rgba(0,102,255,0.26),inset 0 1px 0 rgba(255,255,255,0.22);
             cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;
-            transition:opacity .15s ease;
+            transition:transform .12s ease,opacity .15s ease;
           ">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/>
