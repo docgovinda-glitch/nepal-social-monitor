@@ -4160,12 +4160,20 @@ _TB2_CSS = """
   }
   .sync-dot { width: 6px !important; height: 6px !important; }
 
-  /* Compact right toolbar (wraps cleanly on narrow screens so no button clips) */
-  [class*="st-key-hdr_tools_"]:not(#a):not(#b),
-  [class*="st-key-hdr_tools_"]:not(#a):not(#b) > div,
-  [class*="st-key-hdr_tools_"] div[data-testid="stHorizontalBlock"]:not(#a):not(#b) {
-    flex: 1 1 100% !important; max-width: 100% !important; width: 100% !important; justify-content: flex-end !important;
-    flex-wrap: wrap !important; gap: 6px !important; row-gap: 6px !important; margin: 0 !important; padding: 0 !important;
+  /* Compact right-aligned 1-row toolbar on mobile */
+  [class*="st-key-hdr_tools_"]:not(#a):not(#b) {
+    flex: 1 1 100% !important; max-width: 100% !important; width: 100% !important;
+    margin: 0 !important; padding: 0 !important;
+  }
+  [class*="st-key-hdr_tools_"] div[data-testid="stHorizontalBlock"]:not(#a):not(#b),
+  [class*="st-key-hdr_tools_"] > div[data-testid="stVerticalBlock"]:not(#a):not(#b) {
+    display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important;
+    justify-content: flex-end !important; align-items: center !important;
+    width: 100% !important; gap: 6px !important; margin: 0 !important; padding: 0 !important;
+  }
+  [class*="st-key-hdr_tools_"] div[data-testid="stHorizontalBlock"]:not(#a):not(#b) > div,
+  [class*="st-key-hdr_tools_"] > div[data-testid="stVerticalBlock"]:not(#a):not(#b) > div {
+    flex: 0 0 auto !important; width: auto !important; min-width: 0 !important; margin: 0 !important;
   }
   [class*="st-key-hdr_tools_"] .stButton button:not(#a):not(#b),
   [class*="st-key-hdr_tools_"] [data-testid="stPopover"] button:not(#a):not(#b) {
