@@ -4096,10 +4096,10 @@ _TB2_CSS = """
     margin: 0 -6px 4px -6px !important; padding: 5px 6px 6px 6px !important;
   }
   [class*="st-key-hdr_bar_"]:not(#a):not(#b) {
-    flex-wrap: nowrap !important; gap: 6px !important; align-items: center !important;
+    flex-wrap: wrap !important; gap: 6px !important; row-gap: 6px !important; align-items: center !important;
   }
   [class*="st-key-hdr_left_"]:not(#a):not(#b) {
-    flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; height: auto !important;
+    flex: 1 1 110px !important; min-width: 110px !important; width: auto !important; height: auto !important;
   }
   .editorial-brand-anchor.hdr-title-wrap:not(#a):not(#b) {
     width: 100% !important; max-width: 100% !important; height: auto !important; min-height: 28px !important;
@@ -4116,25 +4116,25 @@ _TB2_CSS = """
   }
   .sync-dot { width: 6px !important; height: 6px !important; }
 
-  /* 1-Row Ultra-Compact right toolbar */
+  /* Compact right toolbar (wraps cleanly on narrow screens so no button clips) */
   [class*="st-key-hdr_tools_"]:not(#a):not(#b) {
-    flex: 0 0 auto !important; width: auto !important; justify-content: flex-end !important;
-    flex-wrap: nowrap !important; gap: 4px !important; row-gap: 4px !important;
+    flex: 0 1 auto !important; max-width: 100% !important; width: auto !important; justify-content: flex-end !important;
+    flex-wrap: wrap !important; gap: 5px !important; row-gap: 5px !important;
   }
   [class*="st-key-hdr_tools_"] .stButton button:not(#a):not(#b),
   [class*="st-key-hdr_tools_"] [data-testid="stPopover"] button:not(#a):not(#b) {
-    height: 28px !important; min-height: 28px !important;
+    height: 32px !important; min-height: 32px !important;
   }
   [class*="st-key-btn_sync_"] button:not(#a):not(#b),
   [class*="st-key-btn_theme_"] button:not(#a):not(#b),
   .st-key-btn_x_admin button:not(#a):not(#b) {
-    width: 28px !important; min-width: 28px !important; max-width: 28px !important; height: 28px !important; min-height: 28px !important;
+    width: 32px !important; min-width: 32px !important; max-width: 32px !important; height: 32px !important; min-height: 32px !important;
   }
   [class*="st-key-btn_srch_"] button[kind="secondary"] [data-testid="stMarkdownContainer"],
   [class*="st-key-pop_flt_"] button:not(#a):not(#b) [data-testid="stMarkdownContainer"] { display: none !important; }
   [class*="st-key-btn_srch_"] button[kind="secondary"]:not(#a):not(#b),
   [class*="st-key-pop_flt_"] button:not(#a):not(#b) {
-    width: 28px !important; min-width: 28px !important; max-width: 28px !important; padding: 0 !important;
+    width: 32px !important; min-width: 32px !important; max-width: 32px !important; padding: 0 !important;
     justify-content: center !important;
   }
   [class*="st-key-pop_flt_"] button:not(#a):not(#b) > div > div[aria-hidden="true"] { display: none !important; }
@@ -4936,6 +4936,30 @@ html, body { background: #FCFEFF !important; }
         flex-direction: column !important;
         align-items: stretch !important;
         gap: 10px !important;
+    }
+    .feed-card-wrap .hl-meta {
+        gap: 5px !important;
+    }
+    .feed-card-wrap .hl-src {
+        max-width: 125px !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+    }
+    .feed-card-wrap .hl-time {
+        white-space: nowrap !important;
+    }
+    .feed-card-wrap .hl-chip--filter,
+    .feed-card-wrap .cat-badge--filter {
+        padding: 3px 9px !important;
+    }
+    .feed-card-wrap .feed-card-actions {
+        height: 36px !important;
+    }
+    .feed-card-wrap .feed-card-actions .feed-btn {
+        width: 38px !important;
+        min-width: 38px !important;
+        height: 36px !important;
     }
     .feed-card-wrap:not(:has(.x-post-card)) .feed-card-footer {
         display: flex !important;
