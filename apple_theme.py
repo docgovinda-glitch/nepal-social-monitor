@@ -1147,13 +1147,30 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
     .frosted-model-pill {
         display: inline-flex;
         align-items: center;
-        padding: 4px 10px;
+        gap: 6px;
+        padding: 5px 12px;
         border-radius: 999px;
-        background: rgba(15, 23, 42, 0.05);
-        border: 1px solid rgba(15, 23, 42, 0.08);
+        background: rgba(255, 255, 255, 0.78);
+        border: 1px solid rgba(15, 23, 42, 0.09);
+        font-size: 0.76rem;
+        font-weight: 500;
+        color: #64748B;
+    }
+    .frosted-model-pill strong {
+        color: #0F172A;
+        font-weight: 700;
+    }
+    .frosted-ready-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: rgba(220, 252, 231, 0.85);
+        border: 1px solid rgba(22, 163, 74, 0.20);
+        color: #15803D;
         font-size: 0.74rem;
-        font-weight: 600;
-        color: #475569;
+        font-weight: 650;
     }
     .frosted-brief-headline {
         font-size: 1.32rem;
@@ -1205,27 +1222,28 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         background: rgba(255, 255, 255, 0.95);
     }
     .frosted-send-label {
-        font-size: 0.78rem;
-        font-weight: 600;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
         color: #64748B;
         white-space: nowrap;
         line-height: 36px;
     }
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions button,
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_save_row button {
-        background: transparent !important;
-        border: 1px solid transparent !important;
-        box-shadow: none !important;
-        color: #475569 !important;
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions button {
+        background: rgba(255, 255, 255, 0.82) !important;
+        border: 1px solid rgba(15, 23, 42, 0.12) !important;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+        color: #1E293B !important;
         font-size: 0.80rem !important;
         font-weight: 600 !important;
         min-height: 32px !important;
-        padding: 4px 10px !important;
+        padding: 4px 11px !important;
         border-radius: 10px !important;
     }
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions button:hover,
-    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_save_row button:hover {
-        background: rgba(15, 23, 42, 0.05) !important;
+    div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_hdr_actions button:hover {
+        background: #FFFFFF !important;
+        border-color: rgba(15, 23, 42, 0.22) !important;
         color: #0F172A !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_close_wrap button {

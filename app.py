@@ -2696,7 +2696,7 @@ def _render_share_send_fragment(
         _row_spec = [0.75] + [1.2] * len(_tg) + [1.45, 1.05]
         _bcols = st.columns(_row_spec, vertical_alignment="center", gap="small")
         with _bcols[0]:
-            st.markdown('<span class="frosted-send-label">Send to:</span>', unsafe_allow_html=True)
+            st.markdown('<span class="frosted-send-label">QUICK SEND</span>', unsafe_allow_html=True)
         for _i, _t in enumerate(_tg):
             _short = " ".join(_t["name"].split()[:2]) if _multi else btn_label
             with _bcols[1 + _i]:
@@ -2992,30 +2992,51 @@ def _show_share_dialog() -> None:
         or _honest_tier_label(_sh_eng, default_tier3_label=("" if is_x else "LexRank Extractive"))
     ).strip()
     _sh_clean_model = _clean_brief_model_label(_sh_tier_lbl)
-    _sh_rel_tier = _clean_brief_model_label(str(generated.get("related_tier_badge") or "").strip()) if (not is_x and eff_related) else ""
-    _model_pill_html = (
-        f'<span class="frosted-model-pill">{html.escape(_sh_clean_model)}</span>'
-        if _sh_clean_model else ""
+    if "·" in _sh_clean_model:
+        _m_head, _m_tail = _sh_clean_model.split("·", 1)
+        _model_inner = f"<strong>{html.escape(_m_head.strip())}</strong> · {html.escape(_m_tail.strip())}"
+    else:
+        _model_inner = f"<strong>{html.escape(_sh_clean_model)}</strong>"
+    _model_pill_html = f'<span class="frosted-model-pill">{_model_inner}</span>' if _sh_clean_model else ""
+    _status_badge_html = (
+        '<span class="share-draft-pill share-draft-pill--unsaved">● Unsaved</span>'
+        if has_unsaved
+        else (
+            f'<span class="share-draft-pill share-draft-pill--sent" title="Sent to {html.escape(str(persisted_sent.get("group_name") or "WhatsApp"), quote=True)}">✓ Sent</span>'
+            if persisted_sent
+            else '<span class="frosted-ready-pill">● Ready</span>'
+        )
     )
-    _sent_pill_hdr = (
-        f'<span class="share-draft-pill share-draft-pill--sent" title="Sent to {html.escape(str(persisted_sent.get("group_name") or "WhatsApp"), quote=True)}">✓ Sent</span>'
-        if persisted_sent else ""
-    )
-    _unsaved_pill_hdr = '<span class="share-draft-pill share-draft-pill--unsaved" title="Unsaved changes">● Unsaved</span>' if has_unsaved else ""
 
-    _h_left, _h_right = st.columns([3.2, 1.8], vertical_alignment="center", gap="small")
-    with _h_left:
+    _top_l, _top_r = st.columns([4.4, 0.55], vertical_alignment="center", gap="small")
+    with _top_l:
         st.markdown(
             f'<div class="frosted-brief-header">'
-            f'<span class="frosted-brief-icon">📰</span>'
+            f'<span class="frosted-brief-icon">📄</span>'
             f'<span class="frosted-brief-title">Brief</span>'
-            f'{_model_pill_html}{_unsaved_pill_hdr}{_sent_pill_hdr}'
+            f'{_status_badge_html}'
             f'</div>',
             unsafe_allow_html=True,
         )
-    with _h_right:
+    with _top_r:
+        with st.container(key="frosted_close_wrap"):
+            st.button(
+                "",
+                icon=":material/close:",
+                key=f"dlg_sh_cls_{item_uid}",
+                help="Close",
+                on_click=_on_share_close_or_guard,
+                args=(cache_id,),
+            )
+    st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
+
+    _meta_l, _meta_r = st.columns([2.6, 2.2], vertical_alignment="center", gap="small")
+    with _meta_l:
+        if _model_pill_html:
+            st.markdown(_model_pill_html, unsafe_allow_html=True)
+    with _meta_r:
         with st.container(key="frosted_hdr_actions"):
-            _ha1, _ha2, _ha3 = st.columns([1, 1, 0.55], vertical_alignment="center", gap="small")
+            _ha1, _ha2, _ha3 = st.columns(3, vertical_alignment="center", gap="small")
             with _ha1:
                 st.button(
                     "Edit",
@@ -3029,16 +3050,16 @@ def _show_share_dialog() -> None:
             with _ha2:
                 _render_copy_button(current_formatted, uid=f"dlg_{item_uid}", icon_only=False)
             with _ha3:
-                with st.container(key="frosted_close_wrap"):
-                    st.button(
-                        "",
-                        icon=":material/close:",
-                        key=f"dlg_sh_cls_{item_uid}",
-                        help="Close",
-                        on_click=_on_share_close_or_guard,
-                        args=(cache_id,),
-                    )
-    st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
+                st.button(
+                    "Save",
+                    icon=":material/bookmark_border:" if has_unsaved else ":material/bookmark:",
+                    key=f"dlg_save_bar_{item_uid}",
+                    disabled=not has_unsaved,
+                    help="Save current draft without sending" if has_unsaved else "All changes saved",
+                    on_click=_on_share_save,
+                    args=(cache_id, ""),
+                    width="stretch",
+                )
 
     if draft.get("is_editing"):
         if not is_x:
@@ -3102,27 +3123,13 @@ def _show_share_dialog() -> None:
     )
     st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
     _dom_lbl = _extract_source_domain(src_url) or "Source"
-    _src_col, _save_col = st.columns([4.2, 1.0], vertical_alignment="center", gap="small")
-    with _src_col:
-        if src_url:
-            st.markdown(
-                f'<div class="frosted-source-label">Source:'
-                f'<a class="frosted-source-pill" href="{html.escape(src_url, quote=True)}" target="_blank" rel="noopener noreferrer">'
-                f'{html.escape(_dom_lbl)} ↗</a></div>',
-                unsafe_allow_html=True,
-            )
-    with _save_col:
-        with st.container(key="frosted_save_row"):
-            st.button(
-                "Save",
-                icon=":material/bookmark:" if not has_unsaved else ":material/bookmark_add:",
-                key=f"dlg_save_bar_{item_uid}",
-                disabled=not has_unsaved,
-                help="Save current draft without sending" if has_unsaved else "All changes saved",
-                on_click=_on_share_save,
-                args=(cache_id, ""),
-                width="stretch",
-            )
+    if src_url:
+        st.markdown(
+            f'<div class="frosted-source-label">Source:'
+            f'<a class="frosted-source-pill" href="{html.escape(src_url, quote=True)}" target="_blank" rel="noopener noreferrer">'
+            f'🌐 {html.escape(_dom_lbl)} ↗</a></div>',
+            unsafe_allow_html=True,
+        )
     st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
 
     if draft.get("close_guard") and has_unsaved:
