@@ -1115,19 +1115,13 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         box-shadow: 0 28px 70px -14px rgba(15, 23, 42, 0.16),
                     0 4px 18px -2px rgba(15, 23, 42, 0.05),
                     inset 0 1.5px 0 0 rgba(255, 255, 255, 1) !important;
-        padding: 10px 20px 12px 20px !important;
-    }
-    div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stVerticalBlock"],
-    div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stVerticalBlock"] {
-        gap: 6px !important;
-        row-gap: 6px !important;
+        padding: 14px 22px 18px 22px !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) [data-testid="stDialogHeader"],
     div[data-testid="stDialog"]:has(.read-modal-anchor) [data-testid="stDialogHeader"] {
         border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
-        padding: 2px 0 8px 0 !important;
-        margin-bottom: 4px !important;
-        min-height: 0 !important;
+        padding-bottom: 10px !important;
+        margin-bottom: 10px !important;
     }
     .frosted-brief-header {
         display: flex;
@@ -1183,12 +1177,12 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         font-weight: 650;
     }
     .frosted-brief-headline {
-        font-size: 1.30rem;
+        font-size: 1.34rem;
         font-weight: 800;
-        line-height: 1.30;
+        line-height: 1.34;
         letter-spacing: -0.025em;
         color: #0F172A;
-        margin: 2px 0 6px 0;
+        margin: 8px 0 10px 0;
         word-break: break-word;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row,
@@ -1206,12 +1200,12 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         margin-bottom: 0 !important;
     }
     .frosted-brief-body {
-        font-size: 15px;
-        line-height: 1.62;
+        font-size: 15.5px;
+        line-height: 1.68;
         color: #334155;
         white-space: pre-wrap;
         word-break: break-word;
-        margin: 0 0 6px 0;
+        margin: 0 0 10px 0;
         user-select: all;
     }
     .frosted-brief-hairline {
@@ -1231,9 +1225,9 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
         align-items: center;
         gap: 6px;
         flex-wrap: wrap;
-        min-height: 26px;
-        padding: 8px 0 8px 0;
-        margin: 0 !important;
+        min-height: 28px;
+        padding: 10px 0 12px 0;
+        margin: 4px 0 2px 0 !important;
         border-top: 1px solid rgba(15, 23, 42, 0.08);
         border-bottom: 1px solid rgba(15, 23, 42, 0.08);
     }
@@ -1298,8 +1292,8 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row,
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row {
-        margin-top: 4px !important;
-        padding-top: 0 !important;
+        margin-top: 8px !important;
+        padding-top: 2px !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) .st-key-frosted_wa_row div[data-testid="stHorizontalBlock"]:not(#a):not(#b) {
