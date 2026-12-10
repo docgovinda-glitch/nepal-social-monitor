@@ -7184,14 +7184,15 @@ def _render_custom_queries_view(
         eng_badge_txt = "Offline"
         eng_dot_cls = "gem-dot gem-dot--off"
 
-    hc1, hc3 = st.columns([4.2, 0.9], vertical_alignment="center")
-    with hc1:
-        st.markdown(
-            f'<span class="gem-model-pill"><span class="{eng_dot_cls}"></span>{html.escape(eng_badge_txt)}</span>',
-            unsafe_allow_html=True,
-        )
-    with hc3:
-        if st.session_state["ai_qa_messages"]:
+    has_msgs = bool(st.session_state["ai_qa_messages"])
+    if has_msgs:
+        hc1, hc3 = st.columns([4.2, 0.9], vertical_alignment="center")
+        with hc1:
+            st.markdown(
+                f'<span class="gem-model-pill"><span class="{eng_dot_cls}"></span>{html.escape(eng_badge_txt)}</span>',
+                unsafe_allow_html=True,
+            )
+        with hc3:
             if st.button("New chat", icon=":material/edit_square:", key="btn_clear_ai_qa", width="stretch"):
                 st.session_state["ai_qa_messages"] = []
                 st.rerun()
@@ -7209,18 +7210,9 @@ def _render_custom_queries_view(
         )
         st.info(msg_off, icon=":material/memory:", title="Local GPU engine offline")
 
-    if not st.session_state["ai_qa_messages"]:
+    if not has_msgs:
         st.markdown(
-            """
-            <div class="gem-hero">
-                <div class="gem-hero__title">
-                    <span class="gem-grad">What would you like to analyze?</span>
-                </div>
-                <div class="gem-hero__sub">
-                    Grounded in {cnt:,} monitored items · {tf_lbl}
-                </div>
-            </div>
-            """.format(cnt=len(scoped_pool), tf_lbl=html.escape(tf_lbl)),
+            '<div class="gem-hero"><div class="gem-hero__title"><span class="gem-grad">Where should we begin?</span></div></div>',
             unsafe_allow_html=True,
         )
 
@@ -7240,11 +7232,21 @@ def _render_custom_queries_view(
                             st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}* (`{r_tn}`)")
 
     prompt = st.chat_input(
-        "Ask anything about monitored news & social feeds…",
+        "Ask anything…",
         submit_mode="stop",
         disabled=not ai_usable,
         key="ana_qa_chat_input",
     )
+
+    if not has_msgs and not prompt:
+        _, _mid_btn, _ = st.columns([1.4, 1.2, 1.4])
+        with _mid_btn:
+            if st.button("What can you do?", key="btn_ana_what_can_do", disabled=not ai_usable, width="stretch"):
+                prompt = "What can you do? Give a concise briefing on the key Nepal & regional developments right now."
+        st.markdown(
+            f'<div class="gem-hero__foot"><span class="{eng_dot_cls}"></span><span>{html.escape(eng_badge_txt)} · {len(scoped_pool):,} monitored items</span></div>',
+            unsafe_allow_html=True,
+        )
 
     if prompt:
         st.session_state["ai_qa_messages"].append({"role": "user", "content": prompt})

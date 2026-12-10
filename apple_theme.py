@@ -3847,7 +3847,16 @@ _DARK_CSS_BODY = """
         color: #F8FAFC !important;
         -webkit-text-fill-color: #F8FAFC !important;
     }
-    .gem-hero__sub { color: #94A3B8 !important; }
+    .gem-hero__foot { color: #94A3B8 !important; }
+    .st-key-btn_ana_what_can_do button:not(#a):not(#b) {
+        background: rgba(255, 255, 255, 0.06) !important;
+        border-color: rgba(255, 255, 255, 0.14) !important;
+        color: #E2E8F0 !important;
+    }
+    .st-key-btn_ana_what_can_do button:not(#a):not(#b):hover {
+        background: rgba(255, 255, 255, 0.11) !important;
+        color: #FFFFFF !important;
+    }
     input::placeholder, textarea::placeholder {
         color: #9CA3AF !important;
         opacity: 1 !important;
@@ -4992,8 +5001,14 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"
     display: none !important;
 }
 .st-key-ana_view_qa {
-    max-width: 780px !important;
+    max-width: 720px !important;
     margin: 0 auto !important;
+}
+.st-key-ana_view_qa:has(.gem-hero) {
+    min-height: 62vh !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
 }
 .gem-model-pill {
     display: inline-flex;
@@ -5009,6 +5024,7 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"
     color: #0F172A;
 }
 .gem-dot {
+    display: inline-block;
     width: 7px;
     height: 7px;
     border-radius: 999px;
@@ -5023,31 +5039,50 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"
 }
 .gem-hero {
     text-align: center;
-    padding: 44px 12px 26px 12px;
+    padding: 0 12px 18px 12px;
 }
 .gem-hero__title {
     font-family: "Plus Jakarta Sans", "Inter", sans-serif;
-    font-size: clamp(1.5rem, 2.8vw, 2.05rem);
-    font-weight: 700;
+    font-size: clamp(1.55rem, 2.6vw, 1.95rem);
+    font-weight: 600;
     letter-spacing: -0.025em;
     line-height: 1.25;
 }
 .gem-grad {
     color: #0F172A;
 }
-.gem-hero__sub {
-    font-size: 0.84rem;
-    color: #64748B;
-    margin-top: 8px;
-    line-height: 1.45;
+.gem-hero__foot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 14px;
+    font-size: 0.74rem;
+    color: #94A3B8;
+}
+.st-key-btn_ana_what_can_do button:not(#a):not(#b) {
+    border-radius: 999px !important;
+    background: #FFFFFF !important;
+    border: 1px solid rgba(15, 23, 42, 0.10) !important;
+    color: #334155 !important;
+    font-size: 0.82rem !important;
+    font-weight: 500 !important;
+    padding: 6px 16px !important;
+    min-height: 34px !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+}
+.st-key-btn_ana_what_can_do button:not(#a):not(#b):hover {
+    background: #F8FAFC !important;
+    border-color: rgba(15, 23, 42, 0.18) !important;
+    color: #0F172A !important;
 }
 .st-key-ana_view_qa div[data-testid="stChatInput"]:not(#a):not(#b) {
-    max-width: 780px !important;
+    max-width: 720px !important;
     margin: 0 auto !important;
-    border-radius: 24px !important;
-    border: 1px solid rgba(15, 23, 42, 0.12) !important;
-    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05) !important;
-    padding: 4px 10px !important;
+    border-radius: 999px !important;
+    border: 1px solid rgba(15, 23, 42, 0.10) !important;
+    box-shadow: 0 4px 22px rgba(15, 23, 42, 0.05) !important;
+    padding: 4px 10px 4px 16px !important;
     background: #FFFFFF !important;
 }
 .st-key-ana_view_qa div[data-testid="stChatInput"]:not(#a):not(#b) > div,
