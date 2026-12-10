@@ -1996,7 +1996,7 @@ def _render_read_send_fragment(
     _multi = len(_tg) > 1
     _clicked = None
     with st.container(key="frosted_wa_row"):
-        _row_spec = [0.42] + [0.85] * len(_tg) + [2.05, 0.75]
+        _row_spec = [0.34] + [0.80] * len(_tg) + [2.31, 0.75]
         _bcols = st.columns(_row_spec, vertical_alignment="center", gap="small")
         with _bcols[0]:
             st.markdown('<span class="frosted-send-label">QUICK SEND</span>', unsafe_allow_html=True)
@@ -2746,7 +2746,7 @@ def _render_share_send_fragment(
     _multi = len(_tg) > 1
     _clicked = None
     with st.container(key="frosted_wa_row"):
-        _row_spec = [0.42] + [0.85] * len(_tg) + [2.05, 0.75]
+        _row_spec = [0.34] + [0.80] * len(_tg) + [2.31, 0.75]
         _bcols = st.columns(_row_spec, vertical_alignment="center", gap="small")
         with _bcols[0]:
             st.markdown('<span class="frosted-send-label">QUICK SEND</span>', unsafe_allow_html=True)
@@ -3180,17 +3180,20 @@ def _show_share_dialog() -> None:
     st.markdown(
         f'{headline_html}'
         f'<div class="frosted-brief-body">{html.escape(active_text)}</div>'
-        f'{profile_html}'
-        f'{related_html}',
+        f'{profile_html}',
         unsafe_allow_html=True,
     )
-    st.markdown('<div class="frosted-brief-hairline"></div>', unsafe_allow_html=True)
     _dom_lbl = _extract_source_domain(src_url) or "Source"
-    if src_url:
+    _src_inner = (
+        f'<span>Source:</span>'
+        f'<a class="frosted-source-pill" href="{html.escape(src_url, quote=True)}" target="_blank" rel="noopener noreferrer">'
+        f'🌐 {html.escape(_dom_lbl)} ↗</a>'
+        if src_url else ""
+    )
+    if _src_inner or related_html:
+        _rel_inline = f'<span style="margin:0 6px;color:#CBD5E1;">|</span>{related_html}' if related_html else ""
         st.markdown(
-            f'<div class="frosted-source-label">Source:'
-            f'<a class="frosted-source-pill" href="{html.escape(src_url, quote=True)}" target="_blank" rel="noopener noreferrer">'
-            f'🌐 {html.escape(_dom_lbl)} ↗</a></div>',
+            f'<div class="frosted-source-label">{_src_inner}{_rel_inline}</div>',
             unsafe_allow_html=True,
         )
     else:
