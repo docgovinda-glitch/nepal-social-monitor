@@ -1732,7 +1732,7 @@ APPLE_DESIGN_SYSTEM_CSS = "<style>\n" + _DESIGN_TOKENS_CSS + _PHASE1_ENHANCEMENT
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) div[data-baseweb="input"]:focus-within,
     div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) div[data-baseweb="input"]:focus-within {
-        border-bottom-color: #0066FF !important;
+        border-bottom-color: #334155 !important;
     }
     div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) div[data-baseweb="textarea"]:not(#a):not(#b),
     div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) div[data-baseweb="textarea"]:not(#a):not(#b),
@@ -4585,7 +4585,7 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput
 }
 div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"]:focus-within,
 div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput"]:not(#a):not(#b) [data-baseweb="input"]:focus-within {
-    border-bottom-color: #0066FF !important;
+    border-bottom-color: #334155 !important;
 }
 .st-key-frosted_hl_edit_wrap div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"],
 .st-key-frosted_hl_edit_wrap div[data-testid="stTextArea"]:not(#a):not(#b) [data-testid="stTextAreaRootElement"] {
@@ -4603,7 +4603,7 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextInput
     border-top: none !important;
     border-left: none !important;
     border-right: none !important;
-    border-bottom: 1.5px solid #0066FF !important;
+    border-bottom: 1.5px solid #334155 !important;
     box-shadow: none !important;
     outline: none !important;
 }
@@ -4630,6 +4630,16 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"
     border-radius: 0 !important;
     padding: 4px 0 0 0 !important;
     margin: 0 !important;
+}
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"]:focus-within,
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-baseweb="textarea"]:focus-within,
+div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-testid="stTextAreaRootElement"]:focus-within,
+div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) [data-testid="stTextAreaRootElement"]:focus-within {
+    border: none !important;
+    border-top: 1.5px solid #334155 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    outline: none !important;
 }
 div[data-testid="stDialog"]:has(.share-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) textarea,
 div[data-testid="stDialog"]:has(.read-modal-anchor) div[data-testid="stTextArea"]:not(#a):not(#b) textarea {
