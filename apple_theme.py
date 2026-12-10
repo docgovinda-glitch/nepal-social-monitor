@@ -4585,7 +4585,88 @@ div[data-testid="stDialog"]:has(.read-modal-anchor) .reader-para {
 }
 """
 APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _INLINE_EDIT_CSS)
-FEED_CARD_CSS = _append_css(FEED_CARD_CSS, ".x-post-header__meta { flex-grow: 1; } .x-post-header__meta .hl-chip--ok { margin-left: auto; }")
+FEED_CARD_CSS = _append_css(FEED_CARD_CSS, """
+.x-post-header__meta { flex-grow: 1; }
+.x-post-header__meta .hl-chip--ok { margin-left: auto; }
+.feed-card-wrap:not(:has(.x-post-card)) {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 14px !important;
+    padding: 12px 16px !important;
+    border-radius: 14px !important;
+    border: 1px solid rgba(15, 23, 42, 0.08) !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03) !important;
+}
+.feed-card-wrap:not(:has(.x-post-card)):hover {
+    border-color: rgba(15, 23, 42, 0.16) !important;
+    box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.08) !important;
+}
+.feed-card-wrap:not(:has(.x-post-card)) .apple-news-card {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+}
+.feed-card-wrap:not(:has(.x-post-card)) .feed-card-footer {
+    flex: 0 0 auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    background: transparent !important;
+}
+.feed-card-wrap .feed-card-actions {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 0 !important;
+    height: 32px !important;
+    border: 1px solid rgba(15, 23, 42, 0.12) !important;
+    border-radius: 10px !important;
+    background: #F8FAFC !important;
+    overflow: hidden !important;
+}
+.feed-card-wrap .feed-card-actions .feed-btn {
+    width: 34px !important;
+    min-width: 34px !important;
+    height: 32px !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    color: #334155 !important;
+    box-shadow: none !important;
+}
+.feed-card-wrap .feed-card-actions .feed-btn:not(:last-child) {
+    border-right: 1px solid rgba(15, 23, 42, 0.09) !important;
+}
+.feed-card-wrap .feed-card-actions .feed-btn:hover {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+}
+.feed-card-wrap .feed-card-actions .feed-btn--wa {
+    color: #0066FF !important;
+}
+.feed-card-wrap .cat-badge {
+    background: #F1F5F9 !important;
+    color: #334155 !important;
+    border: 1px solid rgba(15, 23, 42, 0.08) !important;
+}
+.feed-card-wrap .cat-badge--economy { background: #ECFDF5 !important; color: #047857 !important; border-color: #A7F3D0 !important; }
+.feed-card-wrap .cat-badge--internal { background: #EEF2FF !important; color: #4338CA !important; border-color: #C7D2FE !important; }
+.feed-card-wrap .cat-badge--india { background: #FFFBEB !important; color: #B45309 !important; border-color: #FDE68A !important; }
+.feed-card-wrap .cat-badge--china { background: #FEF2F2 !important; color: #B91C1C !important; border-color: #FECACA !important; }
+.feed-card-wrap .cat-badge--international { background: #F5F3FF !important; color: #6D28D9 !important; border-color: #DDD6FE !important; }
+@media (max-width: 640px) {
+    .feed-card-wrap:not(:has(.x-post-card)) {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 10px !important;
+    }
+    .feed-card-wrap:not(:has(.x-post-card)) .feed-card-footer {
+        display: flex !important;
+        justify-content: flex-end !important;
+    }
+}
+""")
 
 
 import re as _re
