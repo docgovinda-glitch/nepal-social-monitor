@@ -2235,13 +2235,19 @@ def fetch_single_portal(
         a_clone = BeautifulSoup(str(a_el), "html.parser")
         for noisy_child in a_clone.find_all(["svg", "script", "style", "time", "button"]):
             noisy_child.decompose()
+        to_decompose = []
         for span_el in a_clone.find_all(["span", "small", "div"]):
+            if getattr(span_el, "attrs", None) is None:
+                continue
             s_cls = " ".join(span_el.get("class") or []).lower()
             s_txt = span_el.get_text(" ", strip=True)
             if any(b in s_cls for b in ("prem-icon", "badge", "date", "time", "cat-label", "tag-label")):
-                span_el.decompose()
+                to_decompose.append(span_el)
             elif s_txt and re.match(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}$", s_txt.strip()):
-                span_el.decompose()
+                to_decompose.append(span_el)
+        for el_d in to_decompose:
+            if getattr(el_d, "parent", None) is not None:
+                el_d.decompose()
 
         heading_el = a_clone.find(["h1", "h2", "h3", "h4", "h5"])
         p_in = a_clone.find("p")

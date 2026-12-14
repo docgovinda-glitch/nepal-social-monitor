@@ -838,13 +838,19 @@ def reset_all_filters():
         "np_portal_filter": ALL_PORTALS_DEFAULT,
         "np_lang_filter": ALL_LANG_DEFAULT,
         "in_outlet_filter": ALL_INDIAN_DEFAULT,
+        "in_cat_filter": CAT_FILTER_ALL_UNFILTERED,
         "in_lang_filter": ALL_LANG_DEFAULT,
         "x_cat_filter_select": CAT_FILTER_ALL_UNFILTERED,
         "x_acc_type_select": ALL_ACC_TYPES,
         "x_sort_mode_select": "Newest",
         "comb_stream_key": "All",
+        "comb_stream_filter": "All Sources",
         "comb_cat_filter": CAT_FILTER_ALL_UNFILTERED,
         "comb_sort_mode": "Newest First",
+        "feed_scope_live": "All Streams",
+        "feed_scope_nepali": "All Streams",
+        "feed_scope_indian": "All Streams",
+        "feed_scope_x": "All Streams",
         "cp_timeframe_segment": "12h",
         "filter_start_date": start.date(),
         "filter_start_time": start.time().replace(second=0, microsecond=0),
@@ -869,10 +875,37 @@ def reset_all_filters():
     st.session_state.pop("feed_sessions", None)
 
 
+_FEED_SCOPE_OPTIONS: List[str] = [
+    "All Streams",
+    "India in Nepal",
+    "Nepal in India",
+    "China in Nepal",
+    "Nepal Internal",
+    "Nepal External",
+    "Social Media",
+    "Economy",
+]
+
+_SCOPE_TO_CAT_NAME: Dict[str, str] = {
+    "India in Nepal": "India in Nepal",
+    "China in Nepal": "China in Nepal",
+    "Nepal Internal": "Nepal Internal",
+    "Nepal External": "Nepal-External",
+    "Economy": "Economy",
+}
+
 _WS_CAT_FILTER_KEY = {
     "live": "comb_cat_filter",
     "nepali": "np_cat_filter",
+    "indian": "in_cat_filter",
     "x": "x_cat_filter_select",
+}
+_CAT_KEY_TO_WS = {v: k for k, v in _WS_CAT_FILTER_KEY.items()}
+_WS_SCOPE_KEY = {
+    "live": "feed_scope_live",
+    "nepali": "feed_scope_nepali",
+    "indian": "feed_scope_indian",
+    "x": "feed_scope_x",
 }
 
 
@@ -884,11 +917,38 @@ def _resolve_cat_filter_option(raw_cat: str) -> Optional[str]:
     return None
 
 
+_CAT_OPT_TO_SCOPE: Dict[str, str] = {
+    opt: scope_lbl
+    for scope_lbl, cat_name in _SCOPE_TO_CAT_NAME.items()
+    for opt in [_resolve_cat_filter_option(cat_name)]
+    if opt
+}
+
+
+def _resolve_scope_to_filters(workspace: str, scope_label: str) -> tuple[str, str]:
+    """Maps a horizontal Scope pill selection to (stream_filter, category_filter)."""
+    scope = scope_label if scope_label in _FEED_SCOPE_OPTIONS else "All Streams"
+    cat_name = _SCOPE_TO_CAT_NAME.get(scope)
+    if cat_name:
+        return "All Sources", (_resolve_cat_filter_option(cat_name) or CAT_FILTER_ALL_UNFILTERED)
+    if workspace == "live":
+        if scope == "Nepal in India":
+            return "Indian Press Only", CAT_FILTER_ALL_UNFILTERED
+        if scope == "Social Media":
+            return "X (Twitter) Only", CAT_FILTER_ALL_UNFILTERED
+    return "All Sources", CAT_FILTER_ALL_UNFILTERED
+
+
 _pending_cat = st.session_state.pop("_pending_cat_filter", None)
 if isinstance(_pending_cat, (tuple, list)) and len(_pending_cat) == 2:
     _p_key, _p_val = _pending_cat
     if _p_key in _WS_CAT_FILTER_KEY.values() and _p_val in CATEGORY_FILTER_OPTIONS:
         st.session_state[_p_key] = _p_val
+        _p_ws = _CAT_KEY_TO_WS.get(_p_key)
+        if _p_ws and _p_ws in _WS_SCOPE_KEY:
+            st.session_state[_WS_SCOPE_KEY[_p_ws]] = _CAT_OPT_TO_SCOPE.get(_p_val, "All Streams")
+            if _p_ws == "live":
+                st.session_state["comb_stream_filter"] = "All Sources"
 
 _WS_SRC_FILTER_KEY = {
     "live": "comb_source_filter",
@@ -907,6 +967,8 @@ def _clear_workspace_filters(defaults: Dict[str, Any], workspace_key: str) -> No
     """Clears only the active workspace's contextual filters without touching timeframe or search."""
     for k, v in defaults.items():
         st.session_state[k] = v
+    if workspace_key in _WS_SCOPE_KEY:
+        st.session_state[_WS_SCOPE_KEY[workspace_key]] = "All Streams"
     sessions = st.session_state.get("feed_sessions")
     if isinstance(sessions, dict):
         sessions.pop(workspace_key, None)
@@ -931,6 +993,13 @@ def _render_active_search_chip() -> None:
 def _render_active_filters_bar(active_labels: List[str], defaults: Dict[str, Any], workspace_key: str) -> None:
     """Shows active contextual filter pills and a compact Clear pill when non-default filters are applied."""
     _render_active_search_chip()
+    # Avoid repeating the category label already highlighted in the Scope pill bar
+    if workspace_key in _WS_SCOPE_KEY:
+        _cur_scope = st.session_state.get(_WS_SCOPE_KEY[workspace_key], "All Streams")
+        _scope_cat = _SCOPE_TO_CAT_NAME.get(_cur_scope or "")
+        _covered_opt = _resolve_cat_filter_option(_scope_cat) if _scope_cat else None
+        if _covered_opt:
+            active_labels = [lbl for lbl in active_labels if lbl != _covered_opt]
     if not active_labels:
         return
     pills_html = "".join(
@@ -1041,6 +1110,7 @@ def _get_cached_indian_workspace_bootstrap(
     search_query: str,
     threshold_val: float,
     data_version: int = 0,
+    category_filter: str = CAT_FILTER_ALL_UNFILTERED,
 ) -> Dict[str, Any]:
     """Single SQL round-trip bootstrap for Indian Press workspace (page + count + audit + borderline)."""
     s_dt = datetime.datetime.fromisoformat(start_iso)
@@ -1053,6 +1123,7 @@ def _get_cached_indian_workspace_bootstrap(
             snapshot_ingested_at=sn_dt,
             source=(None if not source or source == ALL_INDIAN_DEFAULT else source),
             language=(None if not language or language == ALL_LANG_DEFAULT else language),
+            category_filter=category_filter,
             search_query=search_query or None,
             limit=PAGE_SIZE,
             relevance_threshold=threshold_val,
@@ -4058,8 +4129,6 @@ def render_infinite_workspace_feed(
                     st.session_state["_pending_cat_filter"] = (cat_key, next_val)
                     st.session_state["_scroll_top_once"] = True
                     st.rerun()
-                elif cat_opt and workspace == "indian":
-                    st.toast("Topic filter is available in Stream, Portals, and Social tabs.", icon="ℹ️")
                 return
             if ev_action == "filter_src":
                 raw_src = str(ev_obj.get("source") or "").strip()
@@ -4334,7 +4403,6 @@ NAV_ITEMS = [
     ("Social Media", "💬"),
     ("Analysis", "📊"),
     ("Export", "📤"),
-    ("System Health", "🩺"),
     ("Settings", "⚙️"),
     ("Log out", "🚪"),
 ]
@@ -4352,8 +4420,8 @@ def _resolve_nav_from_query_param() -> str:
         return "Live Feed"
     if param_nav in ("x", "twitter", "social", "social media"):
         return "Social Media"
-    if param_nav in ("analytics & export", "export"):
-        return "Export"
+    if param_nav in ("system health", "health"):
+        return "Settings"
     for n, _ in NAV_ITEMS:
         if n.lower() == param_nav or (param_nav == "x" and n == "X") or (param_nav in ("live", "feed", "unified", "combined") and "Live" in n):
             return n
@@ -4372,7 +4440,8 @@ if st.query_params.get("nav") != selected_nav:
     st.query_params["nav"] = selected_nav
 
 st.session_state.setdefault("data_version", 0)
-if st.session_state.get("_last_rendered_nav") != selected_nav:
+_nav_just_changed = st.session_state.get("_last_rendered_nav") != selected_nav
+if _nav_just_changed:
     st.session_state["_nav_visit_seq"] = int(st.session_state.get("_nav_visit_seq", 0)) + 1
     st.session_state["_last_rendered_nav"] = selected_nav
 
@@ -4514,12 +4583,23 @@ _WS_TAB_META = {
 
 
 def _ws_seg_label(name: str) -> str:
+    if name == "Analysis":
+        mode = st.session_state.get("ana_mode", "Chat")
+        if mode == "Chat":
+            return ":material/chat_bubble: Chat"
+        return ":material/insights: Analysis"
     icon, short = _WS_TAB_META.get(name, (_NAV_ICON_MAP.get(name, ""), name))
     return f"{icon} {short}" if short else icon
 
 
 def _on_ws_seg_change() -> None:
-    chosen = st.session_state.get("app_nav_seg") or "Live Feed"
+    chosen = st.session_state.get("app_nav_seg")
+    if chosen is None and st.session_state.get("app_nav_section") == "Analysis":
+        cur_mode = st.session_state.get("ana_mode", "Chat")
+        st.session_state["ana_mode"] = "Analysis" if cur_mode == "Chat" else "Chat"
+        st.session_state["app_nav_seg"] = "Analysis"
+        return
+    chosen = chosen or "Live Feed"
     if chosen == "Log out":
         st.session_state["app_nav_section"] = "Live Feed"
         st.session_state["app_nav_seg"] = "Live Feed"
@@ -4593,6 +4673,17 @@ _RAIL_TOGGLE_JS = """
 _nav_tabs = st.container(key="rail_host")
 with _nav_tabs:
     components.html(_RAIL_TOGGLE_JS, height=0)
+    if _nav_just_changed and selected_nav == "Analysis":
+        st.session_state["_rail_auto_collapsed_for_ana"] = True
+        components.html(
+            """<script>(function(){try{var d=window.parent.document;d.documentElement.setAttribute('data-rail','collapsed');var b=d.getElementById('rail-toggle');if(b){b.setAttribute('aria-label','Show sidebar');b.title='Show sidebar';}}catch(e){}})();</script>""",
+            height=0,
+        )
+    elif _nav_just_changed and st.session_state.pop("_rail_auto_collapsed_for_ana", False):
+        components.html(
+            """<script>(function(){try{var d=window.parent.document;d.documentElement.removeAttribute('data-rail');var b=d.getElementById('rail-toggle');if(b){b.setAttribute('aria-label','Hide sidebar');b.title='Hide sidebar';}}catch(e){}})();</script>""",
+            height=0,
+        )
 @st.cache_data(ttl=60, show_spinner=False)
 def _latest_ingest_epoch() -> float:
     """Newest source poll time recorded in Supabase (written by GitHub Actions or the in-app daemon)."""
@@ -4726,8 +4817,9 @@ def _render_brand_sync() -> None:
         "Indian Press": "Indian Outlets",
         "Social Media": "Social Media",
         "X": "Social Media",
-        "Analysis": "Analysis",
+        "Analysis": "Analytics",
         "Export": "Export",
+        "Settings": "Settings",
         "System Health": "System Health",
     }
     _ws_counts_map = {
@@ -4740,9 +4832,10 @@ def _render_brand_sync() -> None:
     _title = _titles.get(selected_nav, "Monitor & Analytics")
     _item_n = _ws_counts_map.get(selected_nav)
     _count_html = f'<span class="hdr-count">({int(_item_n):,})</span>' if _item_n is not None else ""
+    _safe_title = html.escape(_title)
     st.markdown(
         f'<div class="editorial-brand-anchor hdr-title-wrap">'
-        f'<div class="hdr-title-row"><div class="hdr-title">{html.escape(_title)}</div>{_count_html}</div>'
+        f'<div class="hdr-title-row"><div class="hdr-title" style="--hdr-ch:{max(4, len(_title))};"><span class="hdr-title-ghost" aria-hidden="true">{_safe_title}</span><span class="hdr-title-typed">{_safe_title}</span></div>{_count_html}</div>'
         f'<div class="hdr-meta"><span class="live-status-inline sync-inline" style="--dot:{dot_col}" '
         f'title="{html.escape(tip)}">{meta_inner}</span></div>'
         f'</div>',
@@ -5046,7 +5139,7 @@ search_query = st.session_state.get("committed_search_query", "")
 # ==========================================
 # SECTION 0: Live Feed (Nepali Media, Indian Press, X Posts)
 # ==========================================
-def _toolbar_columns(ws_suffix: str, defaults: Dict[str, Any], only_theme: bool = False, admin: bool = False, show_timeframe: bool = False) -> Any:
+def _toolbar_columns(ws_suffix: str, defaults: Dict[str, Any], only_theme: bool = False, admin: bool = False, show_timeframe: bool = False, show_category: bool = False) -> Any:
     """Sticky Apple-grade header: large title + live status on the left; unified capsule controls on the right.
     Returns the filters popover for the caller to fill."""
     with st.container(key=f"hdr_shell_{ws_suffix}", width="stretch"):
@@ -5073,6 +5166,18 @@ def _toolbar_columns(ws_suffix: str, defaults: Dict[str, Any], only_theme: bool 
                 if only_theme:
                     if show_timeframe:
                         _render_time_capsule(ws_suffix)
+                    if show_category:
+                        st.session_state.setdefault("ai_qa_scope", "All Streams")
+                        st.session_state.setdefault("ai_qa_cat_filter", CAT_FILTER_ALL_UNFILTERED)
+                        _ai_n_flt = (
+                            int(st.session_state.get("ai_qa_scope", "All Streams") != "All Streams")
+                            + int(st.session_state.get("ai_qa_cat_filter", CAT_FILTER_ALL_UNFILTERED) != CAT_FILTER_ALL_UNFILTERED)
+                        )
+                        _ai_flt_key = f"pop_flt_on_{ws_suffix}" if _ai_n_flt else f"pop_flt_{ws_suffix}"
+                        _ai_flt_lbl = f"Filter · {_ai_n_flt}" if _ai_n_flt else "Filter"
+                        with st.popover(_ai_flt_lbl, icon=":material/tune:", key=_ai_flt_key, help="Filters", width="content"):
+                            st.selectbox("Stream", ["All Streams", "Nepali Portals", "Indian Outlets", "Social Media"], key="ai_qa_scope")
+                            st.selectbox("Topic", CATEGORY_FILTER_OPTIONS, key="ai_qa_cat_filter")
                     _render_theme_button(ws_suffix)
                     return None
                 _srch_btn_type = "primary" if _active_sq else "secondary"
@@ -5110,6 +5215,58 @@ def _toolbar_columns(ws_suffix: str, defaults: Dict[str, Any], only_theme: bool 
                 return pop
 
 
+def _on_feed_scope_change(workspace: str) -> None:
+    """Syncs horizontal Scope pill clicks to workspace category/stream state or cross-stream switches."""
+    scope_key = _WS_SCOPE_KEY[workspace]
+    picked = st.session_state.get(scope_key) or "All Streams"
+    st.session_state[scope_key] = picked
+    if workspace in ("nepali", "x") and picked == "Nepal in India":
+        st.session_state[scope_key] = "All Streams"
+        st.session_state[_WS_SCOPE_KEY["indian"]] = "Nepal in India"
+        st.session_state[_WS_CAT_FILTER_KEY["indian"]] = CAT_FILTER_ALL_UNFILTERED
+        _select_workspace("Indian Press")
+        st.session_state["_pending_scope_nav_switch"] = True
+        return
+    if workspace in ("nepali", "indian") and picked == "Social Media":
+        st.session_state[scope_key] = "All Streams"
+        st.session_state[_WS_SCOPE_KEY["x"]] = "Social Media"
+        st.session_state[_WS_CAT_FILTER_KEY["x"]] = CAT_FILTER_ALL_UNFILTERED
+        _select_workspace("Social Media")
+        st.session_state["_pending_scope_nav_switch"] = True
+        return
+    stream_f, cat_f = _resolve_scope_to_filters(workspace, picked)
+    cat_key = _WS_CAT_FILTER_KEY.get(workspace)
+    if cat_key:
+        st.session_state[cat_key] = cat_f
+    if workspace == "live":
+        st.session_state["comb_stream_filter"] = stream_f
+
+
+def _render_feed_scope_bar(workspace: str) -> tuple[str, str]:
+    """Renders the shared horizontal Scope pill bar below the workspace header and returns (stream_filter, category_filter)."""
+    if st.session_state.pop("_pending_scope_nav_switch", False):
+        st.rerun()
+    scope_key = _WS_SCOPE_KEY[workspace]
+    if st.session_state.get(scope_key) not in _FEED_SCOPE_OPTIONS:
+        st.session_state[scope_key] = "All Streams"
+    with st.container(key=f"feed_scope_bar_{workspace}", width="stretch"):
+        picked = st.segmented_control(
+            "Scope",
+            options=_FEED_SCOPE_OPTIONS,
+            key=scope_key,
+            on_change=_on_feed_scope_change,
+            args=(workspace,),
+            label_visibility="collapsed",
+        ) or "All Streams"
+    stream_f, scope_cat_f = _resolve_scope_to_filters(workspace, picked)
+    cat_key = _WS_CAT_FILTER_KEY.get(workspace)
+    if picked == "All Streams" and cat_key:
+        stored_cat = st.session_state.get(cat_key, CAT_FILTER_ALL_UNFILTERED)
+        if stored_cat and stored_cat != CAT_FILTER_ALL_UNFILTERED and stored_cat not in _CAT_OPT_TO_SCOPE:
+            return stream_f, stored_cat
+    return stream_f, scope_cat_f
+
+
 @st.fragment
 def render_live_feed_section() -> None:
     st.session_state.setdefault("comb_cat_filter", CAT_FILTER_ALL_UNFILTERED)
@@ -5138,7 +5295,7 @@ def render_live_feed_section() -> None:
         _live_active.append(comb_sort_mode)
     _render_active_filters_bar(
         _live_active,
-        {"comb_cat_filter": CAT_FILTER_ALL_UNFILTERED, "comb_sort_mode": "Newest First", "comb_source_filter": ""},
+        {"comb_cat_filter": CAT_FILTER_ALL_UNFILTERED, "comb_sort_mode": "Newest First", "comb_source_filter": "", "comb_stream_filter": "All Sources", "feed_scope_live": "All Streams"},
         "live",
     )
 
@@ -5470,7 +5627,7 @@ def render_x_section() -> None:
             _x_active.append(sort_mode)
         _render_active_filters_bar(
             _x_active,
-            {"x_plat_filter_select": "All Platforms", "x_cat_filter_select": CAT_FILTER_ALL_UNFILTERED, "x_acc_type_select": ALL_ACC_TYPES, "x_sort_mode_select": "Newest", "x_source_filter": ""},
+            {"x_plat_filter_select": "All Platforms", "x_cat_filter_select": CAT_FILTER_ALL_UNFILTERED, "x_acc_type_select": ALL_ACC_TYPES, "x_sort_mode_select": "Newest", "x_source_filter": "", "feed_scope_x": "All Streams"},
             "x",
         )
 
@@ -6409,7 +6566,7 @@ def render_export_analytics_section() -> None:
     # Strict Organize Digest / Export filter strip: ONLY Stream + Language (no WhatsApp, Keyword, Handle, or Portals)
     st.session_state.setdefault("univ_stream_filter", "All Streams")
     st.session_state.setdefault("univ_lang_filter", ALL_LANG_DEFAULT)
-    _f1, _f2 = st.columns([1.25, 1.0], gap="small")
+    _f1, _f2 = st.columns([1.35, 1.0], gap="small", vertical_alignment="center")
     with _f1:
         sel_stream = st.segmented_control(
             "Stream",
@@ -6418,12 +6575,13 @@ def render_export_analytics_section() -> None:
             label_visibility="collapsed",
         ) or "All Streams"
     with _f2:
-        sel_lang = st.segmented_control(
-            "Language",
-            options=[ALL_LANG_DEFAULT, "Nepali", "English", "Nepali / English"],
-            key="univ_lang_filter",
-            label_visibility="collapsed",
-        ) or ALL_LANG_DEFAULT
+        with st.container(key="exp_lang_align", horizontal=True, horizontal_alignment="right"):
+            sel_lang = st.segmented_control(
+                "Language",
+                options=[ALL_LANG_DEFAULT, "Nepali", "English", "Nepali / English"],
+                key="univ_lang_filter",
+                label_visibility="collapsed",
+            ) or ALL_LANG_DEFAULT
 
     _ana_bundle = get_cached_analytics_bundle(
         start_iso=cache_start_dt.isoformat() if cache_start_dt else "",
@@ -6717,7 +6875,7 @@ def render_export_analytics_section() -> None:
                 s_itms = _sec_stats.get(s_name, [])
                 s_sel = sum(1 for x in s_itms if x["link"] not in desel_links)
                 ico = CATEGORY_ICONS.get(s_name, "")
-                return f"{ico} {s_name} ({s_sel}/{len(s_itms)})"
+                return f"{ico}\u00A0 {s_name} ({s_sel}/{len(s_itms)})"
 
             # Row 3: Section Dropdown + Search + Curation Actions popover
             _sel_col, _q_col, _act_col = st.columns([2.1, 1.8, 0.9], vertical_alignment="center")
@@ -6843,44 +7001,45 @@ def render_export_analytics_section() -> None:
                         st.session_state["editor_ver_univ"] = int(st.session_state.get("editor_ver_univ", 0)) + 1
 
                 _sec_idx_by_link = {sit["link"]: s_pos for s_pos, sit in enumerate(_s_items)}
-                for _c_it in _page_items:
-                    _i_lk = _c_it["link"]
-                    _i_idx = _sec_idx_by_link.get(_i_lk, 0)
-                    _i_title = str(_c_it.get("title") or "").strip()
-                    _i_src = str(_c_it.get("source") or "").strip()
-                    _i_lang = str(_c_it.get("language") or "").strip()
-                    _item_cat = _c_it.get("app_category") or _active_sec
-                    _is_child = bool(_c_it.get("is_related_child"))
-                    _prefix = "↳ " if _is_child else ""
-                    _uid_h = _stable_link_uid(_i_lk)
-                    _chk_k = f"chk_bulk_c_{_i_idx}_{_uid_h}"
-                    _cat_k = f"sel_bulk_cat_{_i_idx}_{_uid_h}"
-                    _sec_badge = f"{CATEGORY_ICONS.get(_item_cat, '')} {_item_cat} · " if _active_sec == _ALL_SECS_KEY else ""
-                    _meta_note = f"{_sec_badge}{_i_src} · {_i_lang}" + (" · Manual" if _c_it.get("category_source") == "manual" else "")
+                with st.container(key="export_cards_list"):
+                    for _c_it in _page_items:
+                        _i_lk = _c_it["link"]
+                        _i_idx = _sec_idx_by_link.get(_i_lk, 0)
+                        _i_title = str(_c_it.get("title") or "").strip()
+                        _i_src = str(_c_it.get("source") or "").strip()
+                        _i_lang = str(_c_it.get("language") or "").strip()
+                        _item_cat = _c_it.get("app_category") or _active_sec
+                        _is_child = bool(_c_it.get("is_related_child"))
+                        _prefix = "↳ " if _is_child else ""
+                        _uid_h = _stable_link_uid(_i_lk)
+                        _chk_k = f"chk_bulk_c_{_i_idx}_{_uid_h}"
+                        _cat_k = f"sel_bulk_cat_{_i_idx}_{_uid_h}"
+                        _sec_badge = f"{CATEGORY_ICONS.get(_item_cat, '')} {_item_cat} · " if _active_sec == _ALL_SECS_KEY else ""
+                        _meta_note = f"{_sec_badge}{_i_src} · {_i_lang}" + (" · Manual" if _c_it.get("category_source") == "manual" else "")
 
-                    with st.container(border=True):
-                        _r1_chk, _r1_sec = st.columns([3.8, 1.6], vertical_alignment="center")
-                        with _r1_chk:
-                            st.checkbox(
-                                f"{_prefix}{_i_title}",
-                                value=(_i_lk not in desel_links),
-                                key=_chk_k,
-                                on_change=_toggle_export_item_cb,
-                                args=(_i_lk, _chk_k),
-                            )
-                            st.caption(_meta_note)
-                        with _r1_sec:
-                            _cur_idx = STRUCTURED_CATEGORIES.index(_item_cat) if _item_cat in STRUCTURED_CATEGORIES else 4
-                            st.selectbox(
-                                "Category",
-                                options=STRUCTURED_CATEGORIES,
-                                index=_cur_idx,
-                                format_func=lambda c: f"{CATEGORY_ICONS.get(c, '')} {c}" + (" (Exclude)" if c in NON_DIGEST_CATEGORIES else ""),
-                                key=_cat_k,
-                                label_visibility="collapsed",
-                                on_change=_change_export_sec_cb,
-                                args=(_c_it, _cat_k),
-                            )
+                        with st.container(border=True):
+                            _r1_chk, _r1_sec = st.columns([3.8, 1.6], vertical_alignment="center")
+                            with _r1_chk:
+                                st.checkbox(
+                                    f"{_prefix}{_i_title}",
+                                    value=(_i_lk not in desel_links),
+                                    key=_chk_k,
+                                    on_change=_toggle_export_item_cb,
+                                    args=(_i_lk, _chk_k),
+                                )
+                                st.caption(_meta_note)
+                            with _r1_sec:
+                                _cur_idx = STRUCTURED_CATEGORIES.index(_item_cat) if _item_cat in STRUCTURED_CATEGORIES else 4
+                                st.selectbox(
+                                    "Category",
+                                    options=STRUCTURED_CATEGORIES,
+                                    index=_cur_idx,
+                                    format_func=lambda c: f"{CATEGORY_ICONS.get(c, '')}\u00A0 {c}" + (" (Exclude)" if c in NON_DIGEST_CATEGORIES else ""),
+                                    key=_cat_k,
+                                    label_visibility="collapsed",
+                                    on_change=_change_export_sec_cb,
+                                    args=(_c_it, _cat_k),
+                                )
 
     # Compute selected items & export artifacts cleanly
     selected_export_items = [x for x in filtered_digest_items if x.get("link") not in desel_links]
@@ -7163,16 +7322,33 @@ def _select_qa_evidence_items(question: str, all_items: List[Dict[str, Any]], ma
     if not q_tokens:
         return all_items[:max_items]
 
+    q_low = (question or "").lower()
+    want_india = any(k in q_low for k in ("india", "border", "kalapani", "lipulekh", "arun", "embassy", "sitrep", "brief"))
+    want_china = any(k in q_low for k in ("china", "bri", "beijing", "kerung", "pokhara"))
+    want_alert = any(k in q_low for k in ("alert", "risk", "rebut", "hostile", "critical", "crisis"))
+    want_social = any(k in q_low for k in ("social", "twitter", "x ", "diverg", "viral"))
+
     scored = []
     for idx, it in enumerate(all_items):
+        title_low = str(it.get("headline_en") or it.get("title") or "").lower()
+        cat_low = str(it.get("category") or "").lower()
+        stream_low = str(it.get("stream") or "").lower()
+        tone_low = str(it.get("sentiment") or "").lower()
         hay = " ".join([
-            str(it.get("headline_en") or ""),
-            str(it.get("title") or ""),
-            str(it.get("summary") or ""),
-            str(it.get("category") or ""),
-            str(it.get("source") or ""),
-        ]).lower()
-        hits = sum(2 if tok in str(it.get("headline_en") or it.get("title") or "").lower() else 1 for tok in q_tokens if tok in hay)
+            title_low,
+            str(it.get("summary") or "").lower(),
+            cat_low,
+            str(it.get("source") or "").lower(),
+        ])
+        hits = sum(2 if tok in title_low else 1 for tok in q_tokens if tok in hay)
+        if want_india and "india in nepal" in cat_low:
+            hits += 2
+        if want_china and "china in nepal" in cat_low:
+            hits += 2
+        if want_alert and ("alert" in tone_low or "negative" in tone_low):
+            hits += 2
+        if want_social and "social" in stream_low:
+            hits += 2
         if hits > 0:
             scored.append((hits, -idx, it))
 
@@ -7191,150 +7367,376 @@ def _render_custom_queries_view(
     cur_u: Dict[str, Any],
 ) -> None:
     """Scoped custom intelligence Q&A grounded in monitored evidence."""
-    from nepal_ai import stream_ask_the_monitor
-    from nepal_analytics import GEOPOLITICAL_CATEGORIES
-
-    if not access.get("allowed"):
-        reason = access.get("reason")
-        if reason == "daily_limit_reached":
-            st.warning(
-                f"You have used all {ai_cfg.get('daily_request_limit', 0)} AI requests for the past 24 hours. "
-                "Ask an administrator in Settings to raise your daily limit, or use the Geopolitics and Sentiment views.",
-                icon=":material/hourglass_top:",
-                title="24-hour AI request limit reached",
-            )
-        else:
-            render_empty_state(
-                "🔒",
-                "Custom AI Queries — Restricted Access",
-                "Local GPU AI is enabled for selected accounts. Ask an administrator to enable AI access in Settings → All Users.",
-            )
-        return
+    from nepal_ai import (
+        _is_casual_greeting,
+        load_user_chat_threads,
+        save_user_chat_thread,
+        stream_ask_the_monitor,
+        stream_diplomatic_skill,
+    )
+    from nepal_analytics import format_metrics_summary_for_prompt
+    import uuid
 
     is_online = bool(gpu_health.get("online"))
     cf_ready = bool(gpu_health.get("cf_fallback_ready"))
-    ai_usable = is_online or cf_ready
-    lim = int(ai_cfg.get("daily_request_limit") or 0)
-    used = int(ai_cfg.get("calls_24h") or 0)
-    quota_lbl = f"{used} used (24h · Unlimited)" if lim == 0 else f"{used} / {lim} requests (24h)"
+    ai_usable = bool(access.get("allowed")) and (is_online or cf_ready)
+    uname = str(cur_u.get("username") or "default").strip().lower()
 
     st.session_state.setdefault("ai_qa_messages", [])
+    if st.session_state.get("_ai_qa_threads_loaded_user") != uname:
+        st.session_state["ai_qa_threads"] = load_user_chat_threads(uname, limit=25)
+        st.session_state["_ai_qa_threads_loaded_user"] = uname
+    st.session_state.setdefault("ai_qa_threads", [])
+    if not st.session_state.get("ai_qa_active_id") or st.session_state.get("ai_qa_active_id") == "thread_0":
+        st.session_state["ai_qa_active_id"] = f"thr_{uuid.uuid4().hex[:10]}"
+    _ANA_WORKSPACE_OPTIONS = ["All Streams", "Nepali Portals", "Indian Outlets", "Social Media"]
+    if st.session_state.get("ai_qa_scope") not in _ANA_WORKSPACE_OPTIONS:
+        st.session_state["ai_qa_scope"] = "All Streams"
+    st.session_state.setdefault("ai_qa_cat_filter", CAT_FILTER_ALL_UNFILTERED)
 
-    # Compact ChatGPT-style top bar: honest tier status badge + scope + New chat
     from nepal_ai import LOCAL_AI_MODEL_LABEL, is_ai_circuit_open
     cb_open = is_ai_circuit_open()
-    if is_online and not cb_open:
+    if bool(access.get("allowed")) and is_online and not cb_open:
         eng_badge_txt = f"{gpu_health.get('model', LOCAL_AI_MODEL_LABEL)}"
         eng_dot_cls = "gem-dot gem-dot--live"
-    elif cf_ready:
+    elif bool(access.get("allowed")) and cf_ready:
         eng_badge_txt = "Gemma 4 26B · Cloud"
         eng_dot_cls = "gem-dot gem-dot--live"
     else:
-        eng_badge_txt = "Offline"
+        eng_badge_txt = "Deterministic Engine (No-AI)"
         eng_dot_cls = "gem-dot gem-dot--off"
 
-    has_msgs = bool(st.session_state["ai_qa_messages"])
-    if has_msgs:
-        hc1, hc3 = st.columns([4.2, 0.9], vertical_alignment="center")
-        with hc1:
-            st.markdown(
-                f'<span class="gem-model-pill"><span class="{eng_dot_cls}"></span>{html.escape(eng_badge_txt)}</span>',
-                unsafe_allow_html=True,
-            )
-        with hc3:
+    _SCOPE_FILTERS = {
+        "Nepali Portals": lambda r: r.get("stream") == "Nepali Media",
+        "Indian Outlets": lambda r: r.get("stream") == "Indian Press",
+        "Social Media": lambda r: r.get("stream") == "Social Media",
+    }
+
+    def _filter_qa_scope(recs: List[Dict[str, Any]], pick: str) -> List[Dict[str, Any]]:
+        out = recs
+        pred = _SCOPE_FILTERS.get(pick)
+        if pred:
+            out = [r for r in out if pred(r)] or out
+        cat_pick = st.session_state.get("ai_qa_cat_filter", CAT_FILTER_ALL_UNFILTERED)
+        if cat_pick and cat_pick != CAT_FILTER_ALL_UNFILTERED:
+            raw_cat = cat_pick.split(" ", 1)[1] if " " in cat_pick else cat_pick
+            target_cat = canonical_category(raw_cat)
+            out = [r for r in out if canonical_category(r.get("category")) == target_cat] or out
+        return out
+
+    all_recs = snap["records"]
+    scope_pick = st.session_state.get("ai_qa_scope") or "All Streams"
+    scoped_pool = _filter_qa_scope(all_recs, scope_pick)
+
+    def _save_active_thread() -> None:
+        msgs = st.session_state.get("ai_qa_messages") or []
+        if not msgs:
+            return
+        tid = st.session_state.get("ai_qa_active_id") or f"thr_{uuid.uuid4().hex[:10]}"
+        st.session_state["ai_qa_active_id"] = tid
+        today_str = datetime.datetime.now(NEPAL_TZ).strftime("%Y-%m-%d")
+        first_q = next((m.get("content", "") for m in msgs if m.get("role") == "user"), "Chat")
+        title = (first_q[:34] + "…") if len(first_q) > 34 else first_q
+        threads = st.session_state["ai_qa_threads"]
+        updated = False
+        for t in threads:
+            if t["id"] == tid:
+                t["title"] = title
+                t["messages"] = list(msgs)
+                t["date"] = today_str
+                updated = True
+                break
+        if not updated:
+            threads.insert(0, {"id": tid, "title": title, "messages": list(msgs), "date": today_str})
+        save_user_chat_thread(tid, uname, title, msgs)
+
+    col_hist, col_chat = st.columns([0.92, 3.48], gap="small")
+
+    _ANA_DRAWER_JS = """
+<script>
+(function () {
+  try {
+    var w = window.parent, d = w.document;
+    var bd = d.getElementById('ana-drawer-backdrop');
+    if (!bd) {
+      bd = d.createElement('div');
+      bd.id = 'ana-drawer-backdrop';
+      d.body.appendChild(bd);
+    }
+    bd.setAttribute('onclick', "document.documentElement.removeAttribute('data-ana-drawer')");
+
+    var tb = d.getElementById('ana-drawer-toggle');
+    if (!tb) {
+      tb = d.createElement('button');
+      tb.id = 'ana-drawer-toggle';
+      tb.type = 'button';
+      tb.setAttribute('aria-label', 'Open side panel');
+      tb.title = 'Open side panel';
+      tb.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="9" y1="3" x2="9" y2="21"/></svg>';
+      d.body.appendChild(tb);
+    }
+    tb.setAttribute('onclick', "var h=document.documentElement;if(h.getAttribute('data-ana-drawer')==='open'){h.removeAttribute('data-ana-drawer');}else{h.setAttribute('data-ana-drawer','open');}");
+
+    if (!d.getElementById('ana-drawer-parent-script')) {
+      var s = d.createElement('script');
+      s.id = 'ana-drawer-parent-script';
+      s.textContent = "(function(){if(window.__anaDrawerParentBound)return;window.__anaDrawerParentBound=true;document.addEventListener('click',function(ev){var t=ev.target;if(!t||!t.closest)return;if(t.closest('#ana-drawer-close')||t.closest('[class*=\\\"st-key-btn_ana_chip_\\\"] button')){document.documentElement.removeAttribute('data-ana-drawer');return;}var sb=t.closest('.st-key-ana_qa_sidebar button');if(sb&&!sb.closest('[data-testid=\\\"stPopover\\\"]')){document.documentElement.removeAttribute('data-ana-drawer');}});document.addEventListener('keydown',function(ev){if(ev.key==='Escape')document.documentElement.removeAttribute('data-ana-drawer');});})();";
+      d.head.appendChild(s);
+    }
+  } catch (e) {}
+})();
+</script>
+"""
+    components.html(_ANA_DRAWER_JS, height=0)
+
+    with col_hist:
+        with st.container(key="ana_qa_sidebar"):
             if st.button("New chat", icon=":material/edit_square:", key="btn_clear_ai_qa", width="stretch"):
+                _save_active_thread()
                 st.session_state["ai_qa_messages"] = []
+                st.session_state["ai_qa_active_id"] = f"thr_{uuid.uuid4().hex[:10]}"
                 st.rerun()
 
-    scope_pick = "All Streams"
-    all_recs = snap["records"]
-    scoped_pool = all_recs
+            _nav_skills = [
+                ("morning_sitrep", "Morning Digest", ":material/wb_sunny:"),
+                ("evening_digest", "Evening Digest", ":material/nights_stay:"),
+                ("news_trends", "News Trends", ":material/trending_up:"),
+                ("social_trends", "Social Media Trends", ":material/forum:"),
+                ("press_vs_x", "Press vs X Divergence", ":material/compare_arrows:"),
+            ]
+            with st.popover("Briefs & Trends", icon=":material/insights:", width="stretch"):
+                for _si, (_sid, _slbl, _sicon) in enumerate(_nav_skills):
+                    if st.button(_slbl, icon=_sicon, key=f"btn_ana_chip_{_si}", width="stretch"):
+                        st.session_state["_ana_queued_skill"] = (_sid, _slbl)
+                        st.rerun()
 
-    if not ai_usable:
-        is_adm = str(cur_u.get("role") or "").lower() == "admin"
-        msg_off = (
-            "Local Vulkan GPU server (`llama-server`) is currently unreachable. "
-            + ("Check **Settings → Local AI Engine** (or verify your iMac & `ai.gkshah.com.np` tunnel are running)." if is_adm
-               else "Ask an administrator to start the Local AI Engine.")
-        )
-        st.info(msg_off, icon=":material/memory:", title="Local GPU engine offline")
+            threads = st.session_state["ai_qa_threads"]
+            today_str = datetime.datetime.now(NEPAL_TZ).strftime("%Y-%m-%d")
+            today_threads = [t for t in threads[:15] if t.get("date", today_str) == today_str]
+            older_threads = [t for t in threads[:15] if t.get("date", today_str) != today_str]
+            active_tid = st.session_state.get("ai_qa_active_id")
 
-    if not has_msgs:
-        st.markdown(
-            '<div class="gem-hero"><div class="gem-hero__title"><span class="gem-grad">Where should we begin?</span></div></div>',
-            unsafe_allow_html=True,
-        )
+            st.markdown('<div class="gem-hist-hdr">Your chats</div>', unsafe_allow_html=True)
+            if not (today_threads or older_threads):
+                st.caption("No saved chats yet")
+            else:
+                if today_threads:
+                    for t_idx, thr in enumerate(today_threads):
+                        is_act = thr["id"] == active_tid
+                        if st.button(
+                            thr["title"],
+                            key=f"btn_qa_thr_t_{t_idx}_{thr['id']}",
+                            type="primary" if is_act else "secondary",
+                            width="stretch",
+                        ):
+                            _save_active_thread()
+                            st.session_state["ai_qa_active_id"] = thr["id"]
+                            st.session_state["ai_qa_messages"] = list(thr["messages"])
+                            st.rerun()
+                if older_threads:
+                    st.markdown('<div class="gem-hist-hdr">Previous</div>', unsafe_allow_html=True)
+                    for t_idx, thr in enumerate(older_threads):
+                        is_act = thr["id"] == active_tid
+                        if st.button(
+                            thr["title"],
+                            key=f"btn_qa_thr_o_{t_idx}_{thr['id']}",
+                            type="primary" if is_act else "secondary",
+                            width="stretch",
+                        ):
+                            _save_active_thread()
+                            st.session_state["ai_qa_active_id"] = thr["id"]
+                            st.session_state["ai_qa_messages"] = list(thr["messages"])
+                            st.rerun()
 
-    for msg in st.session_state["ai_qa_messages"]:
-        with st.chat_message(msg["role"], avatar="✦" if msg["role"] == "assistant" else None):
-            st.markdown(msg["content"])
-            refs = msg.get("sources") or []
-            if refs:
-                with st.expander(f"Sources ({len(refs)})", expanded=False):
-                    for idx_r, r_it in enumerate(refs, 1):
-                        r_hl = r_it.get("headline_en") or r_it.get("title") or "Source"
-                        r_lk = r_it.get("link") or ""
-                        r_tn = r_it.get("sentiment") or "Neutral"
-                        if r_lk:
-                            st.markdown(f"**[{idx_r}]** [{r_hl}]({r_lk}) — *{r_it.get('source', '')}* ({r_it.get('stream', '')} · `{r_tn}`)")
-                        else:
-                            st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}* (`{r_tn}`)")
+            with st.container(key="ana_ws_dock"):
+                st.markdown('<div class="gem-hist-hdr">Workspaces</div>', unsafe_allow_html=True)
+                _ws_links = [
+                    ("Live Feed", "Stream", ":material/newspaper:"),
+                    ("Nepali Media", "Portals", ":material/landscape:"),
+                    ("Indian Press", "Outlets", ":material/public:"),
+                    ("Social Media", "Social", ":material/forum:"),
+                    ("Export", "Export", ":material/ios_share:"),
+                    ("Settings", "Settings", ":material/settings:"),
+                ]
+                for _wk, _wl, _wi in _ws_links:
+                    if st.button(_wl, icon=_wi, key=f"btn_ana_ws_{_wl.lower()}", width="stretch"):
+                        _select_workspace(_wk)
+                        st.rerun()
 
-    prompt = st.chat_input(
-        "Ask anything…",
-        submit_mode="stop",
-        disabled=not ai_usable,
-        key="ana_qa_chat_input",
-    )
+    with col_chat:
+        with st.container(key="ana_qa_main"):
+            scope_pick = st.session_state.get("ai_qa_scope") or "All Streams"
+            scoped_pool = _filter_qa_scope(all_recs, scope_pick)
 
-    if not has_msgs and not prompt:
-        _, _mid_btn, _ = st.columns([1.4, 1.2, 1.4])
-        with _mid_btn:
-            if st.button("What can you do?", key="btn_ana_what_can_do", disabled=not ai_usable, width="stretch"):
-                prompt = "What can you do? Give a concise briefing on the key Nepal & regional developments right now."
-        st.markdown(
-            f'<div class="gem-hero__foot"><span class="{eng_dot_cls}"></span><span>{html.escape(eng_badge_txt)} · {len(scoped_pool):,} monitored items</span></div>',
-            unsafe_allow_html=True,
-        )
+            has_msgs = bool(st.session_state["ai_qa_messages"])
+            hero_slot = st.empty()
+            chat_msg_slot = st.container()
 
-    if prompt:
-        st.session_state["ai_qa_messages"].append({"role": "user", "content": prompt})
-        with st.chat_message("user"):
-            st.markdown(prompt)
-
-        with st.chat_message("assistant"):
-            pool_for_q = scoped_pool if scoped_pool else all_recs
-            qa_meta: Dict[str, Any] = {}
-            pre_target = (
-                f"✨ Tier 1 · {gpu_health.get('model', LOCAL_AI_MODEL_LABEL)}"
-                if (is_online and not is_ai_circuit_open())
-                else ("☁️ Tier 2 · Cloudflare Workers AI (Gemma 4 26B)" if cf_ready else "Offline")
-            )
-            with st.status(f":shimmer[{_busy('ai', 'Retrieving grounded evidence…')}]", type="compact") as st_box:
-                matched_items = _select_qa_evidence_items(prompt, pool_for_q, max_items=12)
-                st_box.update(label=f"Grounded on {len(matched_items)} monitored items ({scope_pick}) · Routing to {pre_target}", state="complete")
-            answer_txt = st.write_stream(
-                stream_ask_the_monitor(
-                    question=prompt,
-                    context_items=matched_items,
-                    timeframe_label=tf_lbl,
-                    user=cur_u,
-                    out_meta=qa_meta,
+            if not has_msgs:
+                hero_slot.markdown(
+                    '<div class="gem-hero">'
+                    '<div class="gem-hero__title"><span class="gem-grad">Where should we begin?</span></div>'
+                    '<div class="gem-hero__sub">Ask anything grounded in Nepali portals, Indian outlets &amp; X</div>'
+                    '</div>',
+                    unsafe_allow_html=True,
                 )
+
+            with chat_msg_slot:
+                for msg in st.session_state["ai_qa_messages"]:
+                    with st.chat_message(msg["role"], avatar=":material/auto_awesome:" if msg["role"] == "assistant" else None):
+                        st.markdown(msg["content"])
+                        tb_hist = str(msg.get("tier_badge") or "").strip()
+                        if tb_hist:
+                            st.caption(f"{_tier_icon_prefix(tb_hist)} Answered by **{tb_hist}**")
+                        refs = msg.get("sources") or []
+                        if refs:
+                            with st.expander(f"Sources ({len(refs)})", expanded=False):
+                                for idx_r, r_it in enumerate(refs, 1):
+                                    r_hl = r_it.get("headline_en") or r_it.get("title") or "Source"
+                                    r_lk = r_it.get("link") or ""
+                                    r_tn = r_it.get("sentiment") or "Neutral"
+                                    if r_lk:
+                                        st.markdown(f"**[{idx_r}]** [{r_hl}]({r_lk}) — *{r_it.get('source', '')}* ({r_it.get('stream', '')} · `{r_tn}`)")
+                                    else:
+                                        st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}* (`{r_tn}`)")
+
+            queued_skill = st.session_state.pop("_ana_queued_skill", None)
+            if not has_msgs and not queued_skill and not st.session_state.get("_ana_queued_prompt"):
+                with st.container(key="ana_hero_chips"):
+                    _hc = st.columns(4, gap="small")
+                    _quick_starters = [
+                        ("morning_sitrep", "Morning Digest", ":material/wb_sunny:"),
+                        ("news_trends", "News Trends", ":material/trending_up:"),
+                        ("social_trends", "Social Trends", ":material/forum:"),
+                        ("press_vs_x", "Press vs X", ":material/compare_arrows:"),
+                    ]
+                    for _hi, (_hsid, _hslbl, _hsico) in enumerate(_quick_starters):
+                        with _hc[_hi]:
+                            if st.button(_hslbl, icon=_hsico, key=f"btn_ana_hero_q_{_hi}", width="stretch"):
+                                queued_skill = (_hsid, _hslbl)
+
+            chat_placeholder = "Ask anything about Nepal news & social…" if ai_usable else "Ask for an instant No-AI SitRep or brief…"
+            _m_stream_map = {
+                "All Streams": ("All", False),
+                "Nepali Portals": ("Nepali", True),
+                "Indian Outlets": ("Indian", True),
+                "Social Media": ("Social", True),
+            }
+            _ms_lbl, _ms_act = _m_stream_map.get(st.session_state.get("ai_qa_scope", "All Streams"), ("All", False))
+            _raw_cat = str(st.session_state.get("ai_qa_cat_filter", CAT_FILTER_ALL_UNFILTERED) or "")
+            _mc_act = bool(_raw_cat and _raw_cat != CAT_FILTER_ALL_UNFILTERED)
+            _mc_lbl = (_raw_cat.split(" ", 1)[1] if " " in _raw_cat else _raw_cat).split(" ")[0][:10] if _mc_act else "Topic"
+            _tf_sel = str(st.session_state.get("timeframe_selection", "12h") or "12h")
+            _mt_lbl = "All" if _tf_sel == "All" else ("Custom" if _tf_sel == "Custom" else _tf_sel[:8])
+            _mt_act = _tf_sel not in ("12h", "All")
+            _s_bg, _s_fg, _s_bd = ("transparent", "#0066CC", "transparent") if _ms_act else ("transparent", "#334155", "transparent")
+            _c_bg, _c_fg, _c_bd = ("transparent", "#0066CC", "transparent") if _mc_act else ("transparent", "#334155", "transparent")
+            _t_bg, _t_fg, _t_bd = ("transparent", "#0066CC", "transparent") if _mt_act else ("transparent", "#334155", "transparent")
+            st.markdown(
+                "<style>"
+                ".st-key-ana_composer_box{"
+                f'--mob-stream-lbl:"{re.sub(r"[^A-Za-z0-9 &+._-]", "", _ms_lbl)}";'
+                f'--mob-stream-bg:{_s_bg};--mob-stream-fg:{_s_fg};--mob-stream-bd:{_s_bd};'
+                f'--mob-topic-lbl:"{re.sub(r"[^A-Za-z0-9 &+._-]", "", _mc_lbl)}";'
+                f'--mob-topic-bg:{_c_bg};--mob-topic-fg:{_c_fg};--mob-topic-bd:{_c_bd};'
+                f'--mob-time-lbl:"{re.sub(r"[^A-Za-z0-9 &+._-]", "", _mt_lbl)}";'
+                f'--mob-time-bg:{_t_bg};--mob-time-fg:{_t_fg};--mob-time-bd:{_t_bd};'
+                "}"
+                "</style>",
+                unsafe_allow_html=True,
             )
-            actual_qa_tier = str(qa_meta.get("tier_badge") or "").strip()
-            if actual_qa_tier:
-                st.caption(f"{_tier_icon_prefix(actual_qa_tier)} Answered by **{actual_qa_tier}**")
-            if matched_items:
-                with st.expander(f"Referenced sources ({len(matched_items)})", expanded=False):
-                    for idx_r, r_it in enumerate(matched_items, 1):
-                        r_hl = r_it.get("headline_en") or r_it.get("title") or "Source"
-                        r_lk = r_it.get("link") or ""
-                        r_tn = r_it.get("sentiment") or "Neutral"
-                        if r_lk:
-                            st.markdown(f"**[{idx_r}]** [{r_hl}]({r_lk}) — *{r_it.get('source', '')}* ({r_it.get('stream', '')} · `{r_tn}`)")
-                        else:
-                            st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}* (`{r_tn}`)")
+            with st.container(key="ana_composer_box", width="stretch"):
+                prompt = st.chat_input(
+                    chat_placeholder,
+                    submit_mode="stop",
+                    key="ana_qa_chat_input",
+                )
+                _f_stream, _f_topic, _f_time, _f_gpu = st.columns([0.92, 1.08, 1.25, 0.95], gap="small", vertical_alignment="center")
+                with _f_stream:
+                    st.selectbox("Stream", ["All Streams", "Nepali Portals", "Indian Outlets", "Social Media"], key="ai_qa_scope", label_visibility="collapsed")
+                with _f_topic:
+                    st.selectbox(
+                        "Topic",
+                        CATEGORY_FILTER_OPTIONS,
+                        format_func=lambda o: o.replace(" ", "\u00A0 ", 1) if " " in o else o,
+                        key="ai_qa_cat_filter",
+                        label_visibility="collapsed",
+                    )
+                with _f_time:
+                    _render_time_capsule("ai_prompt")
+                with _f_gpu:
+                    _eng_short = "Local GPU" if (bool(access.get("allowed")) and is_online and not cb_open) else ("Cloud AI" if (bool(access.get("allowed")) and cf_ready) else "Offline")
+                    st.markdown(
+                        '<div class="ana-gpu-inline">'
+                        f'<span class="{eng_dot_cls}"></span>'
+                        f'<span>{html.escape(_eng_short)} · {len(scoped_pool):,}<span class="ana-gpu-unit"> items</span></span>'
+                        '</div>',
+                        unsafe_allow_html=True,
+                    )
+            if not prompt and st.session_state.get("_ana_queued_prompt"):
+                prompt = st.session_state.pop("_ana_queued_prompt")
+
+    if queued_skill or prompt:
+        hero_slot.empty()
+        if queued_skill:
+            _sk_id, _sk_lbl = queued_skill
+            user_disp = f"{_sk_lbl} · {scope_pick}"
+        else:
+            _sk_id = ""
+            user_disp = prompt
+
+        prior_history = list(st.session_state["ai_qa_messages"])
+        st.session_state["ai_qa_messages"].append({"role": "user", "content": user_disp})
+        is_greet = (not _sk_id) and _is_casual_greeting(prompt)
+        with chat_msg_slot:
+            with st.chat_message("user"):
+                st.markdown(user_disp)
+
+            with st.chat_message("assistant", avatar=":material/auto_awesome:"):
+                pool_for_q = scoped_pool if scoped_pool else all_recs
+                qa_meta: Dict[str, Any] = {}
+                if _sk_id:
+                    matched_items = []
+                    answer_txt = st.write_stream(
+                        stream_diplomatic_skill(
+                            skill_id=_sk_id,
+                            pool_items=pool_for_q,
+                            snap=snap,
+                            scope_label=scope_pick,
+                            timeframe_label=tf_lbl,
+                            user=cur_u,
+                            out_meta=qa_meta,
+                            out_items=matched_items,
+                        )
+                    )
+                else:
+                    matched_items = [] if is_greet else _select_qa_evidence_items(prompt, pool_for_q, max_items=12)
+                    snap_sum = "" if is_greet else format_metrics_summary_for_prompt(snap, pool_for_q)
+                    answer_txt = st.write_stream(
+                        stream_ask_the_monitor(
+                            question=prompt,
+                            context_items=matched_items,
+                            timeframe_label=tf_lbl,
+                            user=cur_u,
+                            out_meta=qa_meta,
+                            snap=snap,
+                            snap_summary=snap_sum,
+                            chat_history=prior_history,
+                        )
+                    )
+                actual_qa_tier = str(qa_meta.get("tier_badge") or "").strip()
+                if actual_qa_tier:
+                    st.caption(f"{_tier_icon_prefix(actual_qa_tier)} Answered by **{actual_qa_tier}**")
+                if matched_items:
+                    with st.expander(f"Referenced sources ({len(matched_items)})", expanded=False):
+                        for idx_r, r_it in enumerate(matched_items, 1):
+                            r_hl = r_it.get("headline_en") or r_it.get("title") or "Source"
+                            r_lk = r_it.get("link") or ""
+                            r_tn = r_it.get("sentiment") or "Neutral"
+                            if r_lk:
+                                st.markdown(f"**[{idx_r}]** [{r_hl}]({r_lk}) — *{r_it.get('source', '')}* ({r_it.get('stream', '')} · `{r_tn}`)")
+                            else:
+                                st.markdown(f"**[{idx_r}]** {r_hl} — *{r_it.get('source', '')}* (`{r_tn}`)")
 
         st.session_state.pop("_user_ai_cfg_cache", None)
         st.session_state["ai_qa_messages"].append({
@@ -7343,6 +7745,107 @@ def _render_custom_queries_view(
             "sources": matched_items,
             "tier_badge": actual_qa_tier,
         })
+        _save_active_thread()
+        st.rerun()
+
+
+def _render_analysis_snapshot_view(snap: Dict[str, Any]) -> None:
+    """Renders the First Secretary Diplomatic Media & Social Media Analytics dashboard."""
+    import pandas as pd
+
+    _ah_l, _ah_r = st.columns([3.5, 1.0], vertical_alignment="center")
+    with _ah_l:
+        st.caption("Embassy Media & Social Media Intelligence · Quantitative Radar (Zero-AI)")
+    with _ah_r:
+        if st.button("Switch to Chat", icon=":material/chat_bubble:", key="btn_ana_to_qa", width="stretch"):
+            st.session_state["ana_mode"] = "Chat"
+            st.rerun()
+
+    recs = snap.get("records") or []
+    if not recs:
+        render_empty_state("📊", "No records in current filter", "Adjust Timeframe to inspect analytics.")
+        return
+
+    total_n = int(snap.get("total_count") or len(recs))
+    india_n = int(snap.get("india_count") or 0)
+    china_n = int(snap.get("china_count") or 0)
+    m_idx = int(snap.get("media_sentiment_index") or 0)
+    s_idx = int(snap.get("social_sentiment_index") or 0)
+    div = s_idx - m_idx
+
+    k1, k2, k3, k4, k5 = st.columns(5, gap="small")
+    k1.metric("Total Monitored", f"{total_n:,}", border=True, height="stretch")
+    k2.metric(
+        "India in Nepal",
+        f"{india_n:,}",
+        delta=f"{round((india_n / total_n) * 100, 1) if total_n else 0}% share",
+        border=True,
+        height="stretch",
+    )
+    k3.metric("China in Nepal", f"{china_n:,}", delta=f"{int(snap.get('external_count') or 0)} external", border=True, height="stretch")
+    k4.metric("Media vs Social Tone", f"{m_idx:+d} / {s_idx:+d}", delta=f"Δ {div:+d} divergence", border=True, height="stretch")
+    k5.metric("Alert / Critical", f"{int(snap.get('alert_count') or 0):,}", border=True, height="stretch")
+
+    c_left, c_right = st.columns([1.05, 1.0], gap="medium")
+    with c_left:
+        with st.container(border=True):
+            st.caption("Geopolitical Share of Voice")
+            cat_counts = snap.get("category_counts") or {}
+            if cat_counts:
+                df_cat = pd.Series(cat_counts).sort_values(ascending=True)
+                st.bar_chart(df_cat, horizontal=True, height=260, alt="Category breakdown across monitored items")
+            else:
+                st.caption("No category data available.")
+
+    with c_right:
+        with st.container(border=True):
+            st.caption("Strategic Theme Radar")
+            theme_counts = snap.get("theme_counts") or {}
+            if theme_counts:
+                df_th = pd.Series(theme_counts).sort_values(ascending=True)
+                st.bar_chart(df_th, horizontal=True, height=260, alt="Strategic geopolitical themes detected")
+            else:
+                st.caption("No strategic themes detected.")
+
+    m_left, m_right = st.columns([1.05, 1.0], gap="medium")
+    with m_left:
+        with st.container(border=True):
+            st.caption("Top Sources / Outlets")
+            src_counts = pd.Series([r.get("source") for r in recs if r.get("source")]).value_counts().head(10)
+            if not src_counts.empty:
+                st.bar_chart(src_counts, horizontal=True, height=250, alt="Top 10 media outlets and social accounts")
+            else:
+                st.caption("No source data available.")
+
+    with m_right:
+        with st.container(border=True):
+            st.caption("Stream & Sentiment Breakdown")
+            sent_rows = []
+            for s_name in ("Nepali Media", "Indian Press", "Social Media"):
+                s_items = [r for r in recs if r.get("stream") == s_name]
+                sent_rows.append({
+                    "Stream": s_name,
+                    "Total": len(s_items),
+                    "Positive": sum(1 for r in s_items if r.get("sentiment") == "Positive"),
+                    "Neutral": sum(1 for r in s_items if r.get("sentiment") == "Neutral"),
+                    "Negative": sum(1 for r in s_items if r.get("sentiment") == "Negative"),
+                    "Alert": sum(1 for r in s_items if r.get("sentiment") == "Alert / Critical"),
+                })
+            st.dataframe(pd.DataFrame(sent_rows), hide_index=True, width="stretch", alt="Breakdown by stream and sentiment")
+
+    with st.container(border=True):
+        st.caption("Hourly Publishing Momentum by Stream")
+        time_rows = []
+        for r in recs:
+            pdt = r.get("published_dt")
+            if isinstance(pdt, datetime.datetime):
+                time_rows.append({"Hour": pdt.replace(minute=0, second=0, microsecond=0), "Stream": r.get("stream", "Other")})
+        if time_rows:
+            df_t = pd.DataFrame(time_rows)
+            pivot = df_t.groupby(["Hour", "Stream"]).size().unstack(fill_value=0)
+            st.area_chart(pivot, height=210, alt="Hourly volume of stories grouped by stream")
+        else:
+            st.caption("No timestamps available in current window.")
 
 
 @st.fragment
@@ -7351,7 +7854,7 @@ def render_ai_analysis_section() -> None:
     from nepal_ai import check_local_ai_server_health, check_user_ai_access
     from nepal_analytics import build_analytics_snapshot
 
-    _toolbar_columns("ai", {}, only_theme=True, show_timeframe=True)
+    _toolbar_columns("ai", {}, only_theme=True)
 
     cur_u = _get_current_user()
     access = check_user_ai_access(cur_u, feature="qa")
@@ -7368,15 +7871,18 @@ def render_ai_analysis_section() -> None:
     )
     snap = build_analytics_snapshot(_ana_bundle)
 
-    with st.container(key="ana_view_qa"):
-        _render_custom_queries_view(
-            snap,
-            tf_lbl=tf_lbl,
-            gpu_health=gpu_health,
-            access=access,
-            ai_cfg=ai_cfg,
-            cur_u=cur_u,
-        )
+    if st.session_state.get("ana_mode", "Chat") == "Analysis":
+        _render_analysis_snapshot_view(snap)
+    else:
+        with st.container(key="ana_view_qa"):
+            _render_custom_queries_view(
+                snap,
+                tf_lbl=tf_lbl,
+                gpu_health=gpu_health,
+                access=access,
+                ai_cfg=ai_cfg,
+                cur_u=cur_u,
+            )
 
 
 if selected_nav in ("Social Media", "X"):
@@ -7800,8 +8306,8 @@ def render_system_health_section() -> None:
 
 
 if selected_nav == "System Health":
-    _toolbar_columns("hl", {}, only_theme=True)
-    render_system_health_section()
+    _select_workspace("Settings")
+    st.rerun()
 
 
 def _render_change_password_form(uid: int, key_prefix: str) -> None:
@@ -7891,7 +8397,7 @@ def render_settings_section() -> None:
     )
 
     if not is_admin:
-        u_tab_ai, u_tab_ga, u_tab_pwd = st.tabs(["AI Access", "Green API", "Change Password"])
+        u_tab_ai, u_tab_ga, u_tab_pwd, u_tab_health = st.tabs(["AI Access", "Green API", "Change Password", "System Health"])
         with u_tab_ai:
             if my_ai_cfg.get("ai_enabled"):
                 _lim_txt = "Unlimited" if int(my_ai_cfg.get("daily_request_limit") or 0) == 0 else str(my_ai_cfg.get("daily_request_limit"))
@@ -7925,6 +8431,8 @@ def render_settings_section() -> None:
                 )
         with u_tab_pwd:
             _render_change_password_form(uid, "user")
+        with u_tab_health:
+            render_system_health_section()
         return
 
     # Admin view: structured workspace for User Approvals, User Management, Local AI Engine, and Green API Assignments
@@ -7960,7 +8468,7 @@ def render_settings_section() -> None:
     m5.metric("Green API Ready", sum(1 for u in approved_users if u.get("id_instance") and u.get("sending_enabled")))
 
     pending_lbl = f"Pending Approvals ({len(pending_users)})" if pending_users else "Pending Approvals"
-    tab_pending, tab_users, tab_ai_eng, tab_sm, tab_mine, tab_chpwd, tab_notif = st.tabs([
+    tab_pending, tab_users, tab_ai_eng, tab_sm, tab_mine, tab_chpwd, tab_notif, tab_health = st.tabs([
         pending_lbl,
         f"All Users ({len(users)})",
         "Local AI Engine",
@@ -7968,7 +8476,11 @@ def render_settings_section() -> None:
         "Green API",
         "Change Password",
         "Mobile Alerts (ntfy)",
+        "System Health",
     ])
+
+    with tab_health:
+        render_system_health_section()
 
     with tab_notif:
         import secrets
@@ -8096,22 +8608,21 @@ def render_settings_section() -> None:
             ai_lim_lbl = "∞" if u_ai_lim == 0 else str(u_ai_lim)
             ai_txt = f"AI On · {u_ai_used}/{ai_lim_lbl} (24h)" if u_ai_on else "AI Off"
 
-            with st.container(border=True):
-                if u_id == uid:
-                    c1, c_ai, c4 = st.columns([3.8, 1.1, 1.1], vertical_alignment="center")
-                else:
-                    c1, c_ai, c2, c3, c4 = st.columns([2.9, 1.0, 0.9, 0.95, 1.05], vertical_alignment="center")
-
-                c1.markdown(
+            with st.container(key=f"usr_mgmt_card_{u_id}", border=True):
+                st.markdown(
                     f"""
-                    <div style="display:flex;flex-direction:column;gap:5px;">
-                        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
-                            <span style="font-size:0.96rem;font-weight:700;color:var(--label, #1D1D1F);">{u_dname}</span>
-                            <span style="font-size:0.8rem;color:var(--label-3, #6E6E73);">@{u_uname}</span>
-                            <span style="font-size:0.7rem;font-weight:700;padding:2px 8px;border-radius:999px;background:{role_bg};color:{role_fg};text-transform:uppercase;">{html.escape(urole)}</span>
-                            <span style="font-size:0.7rem;font-weight:600;padding:2px 8px;border-radius:999px;background:{st_bg};color:{st_fg};">{st_txt}</span>
+                    <div style="display:flex;flex-direction:column;gap:6px;padding-bottom:10px;border-bottom:1px solid rgba(15,23,42,0.06);margin-bottom:2px;">
+                        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+                            <div style="display:flex;align-items:baseline;flex-wrap:wrap;gap:6px;">
+                                <span style="font-size:0.96rem;font-weight:700;color:var(--label, #1D1D1F);">{u_dname}</span>
+                                <span style="font-size:0.8rem;color:var(--label-3, #6E6E73);">@{u_uname}</span>
+                            </div>
+                            <div style="display:inline-flex;align-items:center;gap:6px;">
+                                <span style="font-size:0.68rem;font-weight:700;padding:2px 8px;border-radius:999px;background:{role_bg};color:{role_fg};text-transform:uppercase;">{html.escape(urole)}</span>
+                                <span style="font-size:0.68rem;font-weight:600;padding:2px 8px;border-radius:999px;background:{st_bg};color:{st_fg};">{st_txt}</span>
+                            </div>
                         </div>
-                        <div style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:12px;font-size:0.78rem;color:var(--label-3, #6E6E73);">
+                        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;font-size:0.78rem;color:var(--label-3, #6E6E73);">
                             <span style="display:inline-flex;align-items:center;gap:5px;">
                                 <span style="width:7px;height:7px;border-radius:50%;background:{ai_dot};display:inline-block;"></span>
                                 <span>{html.escape(ai_txt)}</span>
@@ -8125,55 +8636,63 @@ def render_settings_section() -> None:
                     """,
                     unsafe_allow_html=True,
                 )
-                with c_ai.popover("AI Access", icon=":material/auto_awesome:", width="stretch"):
-                    with st.form(f"user_ai_access_form_{u_id}", clear_on_submit=False):
-                        f_ai_en = st.checkbox("Enable Local GPU AI", value=u_ai_on, key=f"chk_ai_en_{u_id}")
-                        f_ai_lim = st.number_input(
-                            "24h Request Limit (0 = Unlimited)",
-                            min_value=0,
-                            max_value=5000,
-                            value=u_ai_lim,
-                            step=25,
-                            key=f"num_ai_lim_{u_id}",
-                        )
-                        f_ai_br = st.checkbox("AI Executive Briefs & Social Translation", value=bool(u.get("ai_allow_briefs", True)), key=f"chk_ai_br_{u_id}")
-                        f_ai_qa = st.checkbox("Ask the Monitor Q&A (Analysis tab)", value=bool(u.get("ai_allow_qa", True)), key=f"chk_ai_qa_{u_id}")
-                        f_ai_dg = st.checkbox("Digest Trending Synthesis", value=bool(u.get("ai_allow_digest", True)), key=f"chk_ai_dg_{u_id}")
-                        if st.form_submit_button("Save AI Access", type="primary", width="stretch"):
-                            upsert_user_ai_config(
-                                user_id=u_id,
-                                ai_enabled=bool(f_ai_en),
-                                daily_request_limit=int(f_ai_lim),
-                                allow_briefs=bool(f_ai_br),
-                                allow_qa=bool(f_ai_qa),
-                                allow_digest=bool(f_ai_dg),
-                                admin_id=uid,
-                            )
-                            st.session_state.pop("_user_ai_cfg_cache", None)
-                            st.toast(f"Updated AI access for @{u['username']}", icon=":material/check_circle:")
-                            st.rerun()
 
-                if u_id != uid:
-                    if ustatus != "approved":
-                        if c2.button("Approve", key=f"set_en_{u_id}", type="primary", width="stretch"):
-                            update_user_status(u_id, "approved", uid)
-                            st.rerun()
+                with st.container(key=f"usr_mgmt_acts_{u_id}"):
+                    if u_id == uid:
+                        c_ai, c4 = st.columns(2, gap="small")
                     else:
-                        if c2.button("Disable", key=f"set_dis_{u_id}", width="stretch"):
-                            update_user_status(u_id, "disabled", uid)
-                            st.rerun()
-                    nxt_role = "admin" if urole == "user" else "user"
-                    if c3.button(f"Make {nxt_role}", key=f"set_role_{u_id}", width="stretch"):
-                        update_user_role(u_id, nxt_role)
-                        st.rerun()
-                with c4.popover("Reset Pwd", width="stretch"):
-                    new_p = st.text_input("New password", type="password", key=f"set_npwd_{u_id}")
-                    if st.button("Save Password", key=f"set_spwd_{u_id}", type="primary", width="stretch"):
-                        ok_p, msg_p = reset_user_password(u_id, new_p)
-                        if ok_p:
-                            st.success(msg_p)
+                        c_ai, c2, c3, c4 = st.columns(4, gap="small")
+
+                    with c_ai.popover("AI Access", icon=":material/auto_awesome:", width="stretch"):
+                        with st.form(f"user_ai_access_form_{u_id}", clear_on_submit=False):
+                            f_ai_en = st.checkbox("Enable Local GPU AI", value=u_ai_on, key=f"chk_ai_en_{u_id}")
+                            f_ai_lim = st.number_input(
+                                "24h Request Limit (0 = Unlimited)",
+                                min_value=0,
+                                max_value=5000,
+                                value=u_ai_lim,
+                                step=25,
+                                key=f"num_ai_lim_{u_id}",
+                            )
+                            f_ai_br = st.checkbox("AI Executive Briefs & Social Translation", value=bool(u.get("ai_allow_briefs", True)), key=f"chk_ai_br_{u_id}")
+                            f_ai_qa = st.checkbox("Ask the Monitor Q&A (Analysis tab)", value=bool(u.get("ai_allow_qa", True)), key=f"chk_ai_qa_{u_id}")
+                            f_ai_dg = st.checkbox("Digest Trending Synthesis", value=bool(u.get("ai_allow_digest", True)), key=f"chk_ai_dg_{u_id}")
+                            if st.form_submit_button("Save AI Access", type="primary", width="stretch"):
+                                upsert_user_ai_config(
+                                    user_id=u_id,
+                                    ai_enabled=bool(f_ai_en),
+                                    daily_request_limit=int(f_ai_lim),
+                                    allow_briefs=bool(f_ai_br),
+                                    allow_qa=bool(f_ai_qa),
+                                    allow_digest=bool(f_ai_dg),
+                                    admin_id=uid,
+                                )
+                                st.session_state.pop("_user_ai_cfg_cache", None)
+                                st.toast(f"Updated AI access for @{u['username']}", icon=":material/check_circle:")
+                                st.rerun()
+
+                    if u_id != uid:
+                        if ustatus != "approved":
+                            if c2.button("Approve", key=f"set_en_{u_id}", type="primary", width="stretch"):
+                                update_user_status(u_id, "approved", uid)
+                                st.rerun()
                         else:
-                            st.error(msg_p)
+                            if c2.button("Disable", key=f"set_dis_{u_id}", width="stretch"):
+                                update_user_status(u_id, "disabled", uid)
+                                st.rerun()
+                        nxt_role = "admin" if urole == "user" else "user"
+                        nxt_lbl = "Make Admin" if nxt_role == "admin" else "Make User"
+                        if c3.button(nxt_lbl, key=f"set_role_{u_id}", width="stretch"):
+                            update_user_role(u_id, nxt_role)
+                            st.rerun()
+                    with c4.popover("Reset Pwd", icon=":material/key:", width="stretch"):
+                        new_p = st.text_input("New password", type="password", key=f"set_npwd_{u_id}")
+                        if st.button("Save Password", key=f"set_spwd_{u_id}", type="primary", width="stretch"):
+                            ok_p, msg_p = reset_user_password(u_id, new_p)
+                            if ok_p:
+                                st.success(msg_p)
+                            else:
+                                st.error(msg_p)
 
     with tab_ai_eng:
         from nepal_ai import (

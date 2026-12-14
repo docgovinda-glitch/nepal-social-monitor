@@ -1475,59 +1475,652 @@ def generate_ai_social_translation(
     }
 
 
-def stream_ask_the_monitor(
+_CHAT_THREADS_ENSURED = False
+
+
+def _ensure_chat_threads_table() -> None:
+    """Creates the ai_chat_threads table in Supabase if it does not exist yet."""
+    global _CHAT_THREADS_ENSURED
+    if _CHAT_THREADS_ENSURED:
+        return
+    try:
+        from nepal_news_store import query_supabase
+        if hasattr(query_supabase, "_mock_name"):
+            return
+        query_supabase(
+            """
+            CREATE TABLE IF NOT EXISTS ai_chat_threads (
+                thread_id TEXT PRIMARY KEY,
+                username TEXT NOT NULL DEFAULT '',
+                title TEXT NOT NULL DEFAULT 'New chat',
+                messages_json TEXT NOT NULL DEFAULT '[]',
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE INDEX IF NOT EXISTS idx_ai_chat_threads_user_upd
+                ON ai_chat_threads (username, updated_at DESC);
+            """
+        )
+        _CHAT_THREADS_ENSURED = True
+    except Exception:
+        pass
+
+
+def load_user_chat_threads(username: str, limit: int = 25) -> List[Dict[str, Any]]:
+    """Loads persisted chat threads for `username` ordered newest-first."""
+    uname = (username or "").strip().lower()
+    if not uname:
+        return []
+    try:
+        _ensure_chat_threads_table()
+        from nepal_news_store import esc_sql, query_supabase
+        if hasattr(query_supabase, "_mock_name"):
+            return []
+        rows = query_supabase(
+            f"""
+            SELECT thread_id, title, messages_json,
+                   TO_CHAR(updated_at AT TIME ZONE 'Asia/Kathmandu', 'YYYY-MM-DD') AS day_npt
+            FROM ai_chat_threads
+            WHERE LOWER(username) = {esc_sql(uname)}
+            ORDER BY updated_at DESC
+            LIMIT {int(limit)}
+            """
+        ) or []
+        out: List[Dict[str, Any]] = []
+        for r in rows:
+            try:
+                msgs = json.loads(r.get("messages_json") or "[]")
+            except Exception:
+                msgs = []
+            if not isinstance(msgs, list):
+                msgs = []
+            out.append({
+                "id": str(r.get("thread_id") or ""),
+                "title": str(r.get("title") or "Chat"),
+                "messages": msgs,
+                "date": str(r.get("day_npt") or ""),
+            })
+        return out
+    except Exception:
+        return []
+
+
+def save_user_chat_thread(
+    thread_id: str,
+    username: str,
+    title: str,
+    messages: List[Dict[str, Any]],
+) -> bool:
+    """Upserts a conversation thread into Supabase `ai_chat_threads`."""
+    tid = (thread_id or "").strip()
+    uname = (username or "").strip().lower()
+    if not tid or not uname or not messages:
+        return False
+    try:
+        _ensure_chat_threads_table()
+        from nepal_news_store import esc_sql, query_supabase
+        if hasattr(query_supabase, "_mock_name"):
+            return False
+        # Trim bulky full_content fields in archived sources before JSON serialization
+        compact_msgs: List[Dict[str, Any]] = []
+        for m in messages:
+            cm = {
+                "role": m.get("role", "user"),
+                "content": str(m.get("content") or ""),
+            }
+            if m.get("tier_badge"):
+                cm["tier_badge"] = str(m["tier_badge"])
+            if m.get("sources"):
+                cm["sources"] = [
+                    {
+                        "headline_en": s.get("headline_en") or "",
+                        "title": s.get("title") or "",
+                        "link": s.get("link") or "",
+                        "source": s.get("source") or "",
+                        "stream": s.get("stream") or "",
+                        "sentiment": s.get("sentiment") or "Neutral",
+                    }
+                    for s in (m.get("sources") or [])[:12]
+                ]
+            compact_msgs.append(cm)
+        msg_json = json.dumps(compact_msgs, ensure_ascii=False, default=str)
+        query_supabase(
+            f"""
+            INSERT INTO ai_chat_threads (thread_id, username, title, messages_json, updated_at)
+            VALUES ({esc_sql(tid)}, {esc_sql(uname)}, {esc_sql(title[:80])}, {esc_sql(msg_json)}, NOW())
+            ON CONFLICT (thread_id) DO UPDATE SET
+                title = EXCLUDED.title,
+                messages_json = EXCLUDED.messages_json,
+                updated_at = NOW();
+            """
+        )
+        return True
+    except Exception:
+        return False
+
+
+def _is_casual_greeting(text: str) -> bool:
+    s = re.sub(r"[!?.🙏,]+", "", (text or "").strip().lower()).strip()
+    return s in {
+        "hi", "hello", "hey", "namaste", "namaskar",
+        "good morning", "good afternoon", "good evening",
+        "hi there", "hello there",
+    }
+
+
+def stream_deterministic_embassy_brief(
     question: str,
     context_items: List[Dict[str, Any]],
+    snap: Optional[Dict[str, Any]] = None,
     timeframe_label: str = "",
-    user: Optional[Dict[str, Any]] = None,
     out_meta: Optional[Dict[str, Any]] = None,
 ) -> Generator[str, None, None]:
     """
-    Streams an executive answer grounded strictly in `context_items` for `st.write_stream`.
-    Cites numbered items `[1]`, `[2]`, etc.
+    Zero-AI deterministic intelligence responder for the Indian Embassy Media & Social Media desk.
+    Synthesizes quantitative metrics from `snap` and categorized evidence from `context_items`
+    into a structured diplomatic SitRep, narrative divergence scan, or talking-points brief.
     """
-    access = check_user_ai_access(user, feature="qa")
-    if not access["allowed"]:
-        reason = access["reason"]
-        if reason == "daily_limit_reached":
-            yield "Your 24-hour AI request quota has been reached. Ask an administrator to adjust your limit in Settings."
-        else:
-            yield "AI Analysis is not enabled for your account. Contact an administrator to request access."
+    if isinstance(out_meta, dict):
+        out_meta["ok"] = True
+        out_meta["engine_label"] = "Deterministic Engine"
+        out_meta["tier_number"] = 0
+        out_meta["tier_badge"] = "Deterministic Intelligence Engine (No-AI Mode)"
+
+    q_low = (question or "").lower()
+    snap = snap or {}
+    total_n = int(snap.get("total_count") or len(context_items))
+    india_n = int(snap.get("india_count") or 0)
+    china_n = int(snap.get("china_count") or 0)
+    ext_n = int(snap.get("external_count") or 0)
+    m_idx = int(snap.get("media_sentiment_index") or 0)
+    s_idx = int(snap.get("social_sentiment_index") or 0)
+    div = s_idx - m_idx
+    alerts_n = int(snap.get("alert_count") or 0)
+    themes = snap.get("theme_counts") or {}
+
+    if _is_casual_greeting(question):
+        yield (
+            f"Namaste. I am ready to assist the **Media & Social Media Desk** across **{total_n:,} monitored items**"
+            + (f" ({timeframe_label}).\n\n" if timeframe_label else ".\n\n")
+            + "Ask me for a **Morning Digest**, **Evening Digest**, **News Trends**, **Social Media Trends**, **Press vs X Divergence**, or **talking points** on any topic."
+        )
         return
+
+    if any(k in q_low for k in ("rebut", "clarif", "hostile", "alert", "risk", "crisis")):
+        skill_title = "Alert, Risk & Rebuttal Readiness Scan"
+    elif any(k in q_low for k in ("talking point", "press note", "draft", "statement", "respond")):
+        skill_title = "Diplomatic Talking Points & Response Frame"
+    elif any(k in q_low for k in ("china", "bri", "beijing", "kerung", "pokhara")):
+        skill_title = "India vs China / BRI Comparative Share of Voice"
+    elif any(k in q_low for k in ("diverg", "social", "twitter", "x ", "tone", "sentiment")):
+        skill_title = "Press vs Social Media Sentiment & Divergence"
+    elif any(k in q_low for k in ("india", "border", "kalapani", "lipulekh", "hydropower", "arun")):
+        skill_title = "India-in-Nepal & Bilateral Project Watch"
+    else:
+        skill_title = "First Secretary Morning Digest"
+
+    lines: List[str] = [f"### {skill_title}"]
+    if timeframe_label:
+        lines.append(f"*Active Window: {timeframe_label} · Monitored Pool: {total_n:,} items*")
+
+    if snap:
+        div_lbl = (
+            "Social more critical than press" if div <= -10
+            else ("Social more positive than press" if div >= 10 else "Press and social broadly aligned")
+        )
+        lines.append(
+            "\n**Quantitative Diplomatic Pulse**\n"
+            f"- **Geopolitical Share:** India in Nepal `{india_n}` · China in Nepal `{china_n}` · Nepal-External `{ext_n}`\n"
+            f"- **Tone & Divergence:** Media Index `{m_idx:+d}` vs Social Index `{s_idx:+d}` (*{div_lbl}*, Δ `{div:+d}`)\n"
+            f"- **Alert / Critical Signals:** `{alerts_n}` flagged items across monitored streams"
+        )
+        if themes:
+            top_th = ", ".join(f"{k} ({v})" for k, v in sorted(themes.items(), key=lambda x: -x[1])[:4])
+            lines.append(f"- **Active Strategic Themes:** {top_th}")
 
     if not context_items:
-        yield "No matching monitored stories or social posts were found in the active timeframe to answer this question."
+        lines.append("\nNo matching items were found in the selected scope/window. Try widening the timeframe or switching to **All Streams**.")
+        yield "\n".join(lines)
         return
 
-    ctx_lines: List[str] = []
-    for idx, it in enumerate(context_items[:7], 1):
+    alert_items = [it for it in context_items if str(it.get("sentiment") or "").startswith("Alert") or str(it.get("sentiment") or "") == "Negative"]
+    press_items = [it for it in context_items if it.get("stream") in ("Nepali Media", "Indian Press")]
+    social_items = [it for it in context_items if it.get("stream") == "Social Media"]
+
+    lines.append("\n**Key Evidence & Monitored Developments**")
+    for idx, it in enumerate(context_items[:8], 1):
         stream_lbl = str(it.get("stream") or "News")
-        src = str(it.get("source") or "")
+        src = str(it.get("source") or "Source")
         cat = str(it.get("category") or "")
-        ts = str(it.get("timestamp") or "")
+        tone = str(it.get("sentiment") or "Neutral")
+        hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()[:130]
+        lines.append(f"- **[{idx}]** {hl} — *{src}* (`{stream_lbl}` · {cat} · `{tone}`)")
+
+    lines.append("\n**Embassy Action & Talking-Point Frame**")
+    if alert_items:
+        lines.append(f"- **Watch / Rebuttal Trigger:** `{len(alert_items)}` of `{len(context_items[:8])}` matched items carry Negative/Alert tone — review top flagged links before deciding on a clarification.")
+    else:
+        lines.append("- **Tone Assessment:** No acute hostile spike detected in the matched sample; routine monitoring recommended.")
+    lines.append(f"- **Channel Split:** `{len(press_items)}` mainstream press vs `{len(social_items)}` social media signals in top evidence.")
+    lines.append("- **Recommended Next Step:** Open **Analysis** (rail toggle) for theme breakdown or **Export** to generate a formatted Word brief.")
+
+    yield "\n".join(lines)
+
+
+_SKILL_STOPWORDS = {
+    "what", "when", "where", "which", "who", "whom", "whose", "why", "how",
+    "the", "and", "for", "with", "from", "about", "into", "over", "this",
+    "that", "these", "those", "have", "has", "had", "were", "was", "are",
+    "will", "been", "being", "their", "there", "they", "them", "than", "then",
+    "nepal", "nepali", "news", "today", "says", "said", "amid", "after",
+    "before", "during", "under", "more", "most", "some", "also", "only",
+    "सरकार", "नेपाल", "नेपाली", "भएको", "गरेको", "गर्न", "लागि", "रहेको",
+    "पनि", "तथा", "माथि", "भन्दै", "अनुसार", "बारे", "आज", "यस्तो",
+}
+
+
+def _extract_topic_clusters(items: List[Dict[str, Any]], min_outlets: int = 2, top_n: int = 6) -> List[Tuple[str, int, List[Dict[str, Any]]]]:
+    """Groups items by recurring headline tokens across distinct outlets/accounts."""
+    tok_items: Dict[str, List[Dict[str, Any]]] = {}
+    tok_sources: Dict[str, set] = {}
+    for it in items:
+        txt = str(it.get("headline_en") or it.get("title") or "").lower()
+        src = str(it.get("source") or "")
+        seen_in_item = set()
+        for tok in re.findall(r"[\u0900-\u097Fa-z]{4,}", txt):
+            if tok in _SKILL_STOPWORDS or tok in seen_in_item:
+                continue
+            seen_in_item.add(tok)
+            tok_items.setdefault(tok, []).append(it)
+            tok_sources.setdefault(tok, set()).add(src)
+    ranked = [
+        (tok, len(tok_sources[tok]), tok_items[tok])
+        for tok in tok_items
+        if len(tok_sources[tok]) >= min_outlets
+    ]
+    ranked.sort(key=lambda x: (-x[1], -len(x[2]), x[0]))
+    return ranked[:top_n]
+
+
+def _build_skill_bundle(
+    skill_id: str,
+    pool_items: List[Dict[str, Any]],
+    snap: Optional[Dict[str, Any]] = None,
+    scope_label: str = "All Streams",
+    timeframe_label: str = "",
+) -> Tuple[str, str, List[Dict[str, Any]], str]:
+    """
+    Computes specialized quantitative + evidence intelligence for one of the 4 First Secretary skills:
+    returns (system_prompt, user_context_prompt, selected_evidence_items, deterministic_markdown).
+    """
+    from collections import Counter
+    from nepal_analytics import compute_net_sentiment_index, detect_geopolitical_themes
+
+    snap = snap or {}
+    items = list(pool_items or [])
+    press_all = [r for r in items if not r.get("is_social")]
+    social_all = [r for r in items if r.get("is_social")]
+
+    if skill_id == "news_trends":
+        work = press_all or items
+        clusters = _extract_topic_clusters(work, min_outlets=2, top_n=6)
+        outlet_cnt = Counter(str(r.get("source") or "Outlet") for r in work)
+        cat_cnt = Counter(str(r.get("category") or "Other") for r in work)
+        nep_n = sum(1 for r in work if r.get("stream") == "Nepali Media")
+        ind_n = sum(1 for r in work if r.get("stream") == "Indian Press")
+        tone_cnt = Counter(str(r.get("sentiment") or "Neutral") for r in work)
+        press_idx = compute_net_sentiment_index(dict(tone_cnt))
+
+        # Select representative items from top clusters first, then latest breaking press
+        selected: List[Dict[str, Any]] = []
+        seen_links = set()
+        for _tok, _sc, cl_items in clusters:
+            for it in cl_items[:2]:
+                lk = it.get("link") or it.get("title")
+                if lk not in seen_links:
+                    seen_links.add(lk)
+                    selected.append(it)
+                if len(selected) >= 10:
+                    break
+            if len(selected) >= 10:
+                break
+        for it in work:
+            if len(selected) >= 12:
+                break
+            lk = it.get("link") or it.get("title")
+            if lk not in seen_links:
+                seen_links.add(lk)
+                selected.append(it)
+
+        cluster_summary = ", ".join(f"{t} ({sc} outlets / {len(ci)} items)" for t, sc, ci in clusters) or "Scattered single-outlet items"
+        outlet_summary = ", ".join(f"{k} ({v})" for k, v in outlet_cnt.most_common(6))
+        cat_summary = ", ".join(f"{k}: {v}" for k, v in cat_cnt.most_common(5))
+
+        det_lines = [
+            f"### News Trends · {scope_label}",
+            f"*Window: {timeframe_label or 'Active'} · Press Pool: {len(work):,} articles (Nepali Media `{nep_n}`, Indian Press `{ind_n}`) · Net Press Tone `{press_idx:+d}`*",
+            "\n**Multi-Outlet Recurring Storylines**",
+        ]
+        if clusters:
+            for tok, sc, ci in clusters[:5]:
+                sample_hl = re.sub(r"\s+", " ", str(ci[0].get("headline_en") or ci[0].get("title") or "")).strip()[:100]
+                det_lines.append(f"- **`{tok}`** — covered by **{sc} outlets** ({len(ci)} stories) · e.g. *{sample_hl}*")
+        else:
+            det_lines.append("- Coverage is fragmented across single outlets without a dominant multi-outlet cluster.")
+        det_lines.append(f"\n**Most Active Outlets:** {outlet_summary or 'N/A'}")
+        det_lines.append(f"**Category Mix:** {cat_summary or 'N/A'}")
+        det_lines.append("\n**Top Press Headlines**")
+        for i, it in enumerate(selected[:8], 1):
+            hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()[:130]
+            det_lines.append(f"- **[{i}]** {hl} — *{it.get('source', '')}* (`{it.get('stream', '')}` · `{it.get('sentiment', 'Neutral')}`)")
+
+        sys_p = (
+            "You are the Media Analyst advising the First Secretary (Press & Information) at the Indian Embassy in Kathmandu. "
+            "Synthesize the top **News Trends** from the clustered press data below. Organize cleanly into:\n"
+            "1) **Dominant Multi-Outlet Storylines** (cite [1], [2], etc.)\n"
+            "2) **Nepali Media vs Indian Press Framing & Tone**\n"
+            "3) **Editorial Angles to Watch Today**"
+        )
+        usr_ctx = (
+            f"Scope: {scope_label} | Window: {timeframe_label} | Press Articles: {len(work)} (Nepali: {nep_n}, Indian: {ind_n}) | Net Tone: {press_idx:+d}\n"
+            f"Recurring Clusters: {cluster_summary}\n"
+            f"Top Outlets: {outlet_summary}\n"
+            f"Categories: {cat_summary}"
+        )
+        return sys_p, usr_ctx, selected, "\n".join(det_lines)
+
+    if skill_id == "social_trends":
+        work = social_all or items
+        tag_cnt: Counter = Counter()
+        voice_cnt: Counter = Counter()
+        voice_alerts: Counter = Counter()
+        tone_cnt = Counter(str(r.get("sentiment") or "Neutral") for r in work)
+        soc_idx = compute_net_sentiment_index(dict(tone_cnt))
+
+        for r in work:
+            src = str(r.get("source") or "Account")
+            voice_cnt[src] += 1
+            if str(r.get("sentiment") or "") in ("Alert / Critical", "Negative"):
+                voice_alerts[src] += 1
+            txt = str(r.get("summary") or r.get("title") or "")
+            for tg in re.findall(r"(#[A-Za-z0-9_\u0900-\u097F]{2,}|@[A-Za-z0-9_]{2,})", txt):
+                tag_cnt[tg.lower()] += 1
+
+        clusters = _extract_topic_clusters(work, min_outlets=2, top_n=5)
+        # Prioritize Alert/Negative & India-related social posts
+        ranked_soc = sorted(
+            work,
+            key=lambda r: (
+                0 if r.get("sentiment") == "Alert / Critical" else (1 if r.get("sentiment") == "Negative" else 2),
+                0 if r.get("category") == "India in Nepal" else 1,
+            ),
+        )
+        selected = ranked_soc[:12]
+
+        tags_str = ", ".join(f"`{k}` ({v})" for k, v in tag_cnt.most_common(6)) or "No dominant hashtags detected"
+        voices_str = ", ".join(
+            f"{k} ({v} posts" + (f", {voice_alerts[k]} alert/neg" if voice_alerts[k] else "") + ")"
+            for k, v in voice_cnt.most_common(6)
+        ) or "N/A"
+        cluster_str = ", ".join(f"{t} ({sc} voices)" for t, sc, _ in clusters) or "Scattered posts"
+
+        det_lines = [
+            f"### Social Media Trends · {scope_label}",
+            f"*Window: {timeframe_label or 'Active'} · Social Posts: {len(work):,} · Social Sentiment Index `{soc_idx:+d}` · Alert `{tone_cnt.get('Alert / Critical', 0)}` / Neg `{tone_cnt.get('Negative', 0)}` / Pos `{tone_cnt.get('Positive', 0)}`*",
+            f"\n**Trending Tags & Mentions:** {tags_str}",
+            f"**Recurring Discussion Topics:** {cluster_str}",
+            f"**Most Vocal Accounts:** {voices_str}",
+            "\n**High-Signal Social Posts**",
+        ]
+        for i, it in enumerate(selected[:8], 1):
+            hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()[:130]
+            det_lines.append(f"- **[{i}]** {hl} — *{it.get('source', '')}* (`{it.get('category', '')}` · `{it.get('sentiment', 'Neutral')}`)")
+
+        sys_p = (
+            "You are the Digital & Social Media Analyst advising the First Secretary at the Indian Embassy in Kathmandu. "
+            "Analyze the **Social Media Trends** below. Structure cleanly into:\n"
+            "1) **Viral Narratives & Trending Discussions** (cite [1], [2], etc.)\n"
+            "2) **Key Voices & Sentiment Drivers**\n"
+            "3) **Amplification Risk & Monitoring Priority**"
+        )
+        usr_ctx = (
+            f"Scope: {scope_label} | Window: {timeframe_label} | Social Posts: {len(work)} | Net Tone: {soc_idx:+d}\n"
+            f"Tone Mix: Alert={tone_cnt.get('Alert / Critical', 0)}, Neg={tone_cnt.get('Negative', 0)}, Pos={tone_cnt.get('Positive', 0)}\n"
+            f"Trending Tags: {tags_str}\n"
+            f"Recurring Topics: {cluster_str}\n"
+            f"Vocal Accounts: {voices_str}"
+        )
+        return sys_p, usr_ctx, selected, "\n".join(det_lines)
+
+    if skill_id == "press_vs_x":
+        p_cnt = Counter(str(r.get("sentiment") or "Neutral") for r in press_all)
+        s_cnt = Counter(str(r.get("sentiment") or "Neutral") for r in social_all)
+        p_idx = compute_net_sentiment_index(dict(p_cnt))
+        s_idx = compute_net_sentiment_index(dict(s_cnt))
+        div = s_idx - p_idx
+
+        p_cats = Counter(str(r.get("category") or "Other") for r in press_all)
+        s_cats = Counter(str(r.get("category") or "Other") for r in social_all)
+        p_tot = max(1, len(press_all))
+        s_tot = max(1, len(social_all))
+
+        p_clusters = {t for t, _, _ in _extract_topic_clusters(press_all, min_outlets=2, top_n=12)}
+        s_clusters = _extract_topic_clusters(social_all, min_outlets=2, top_n=10)
+        x_only = [(t, sc, ci) for t, sc, ci in s_clusters if t not in p_clusters]
+
+        # Interleave top divergent social alerts + top press items for comparison
+        soc_alerts = [r for r in social_all if r.get("sentiment") in ("Alert / Critical", "Negative")] or social_all
+        selected: List[Dict[str, Any]] = []
+        for idx_i in range(6):
+            if idx_i < len(soc_alerts):
+                selected.append(soc_alerts[idx_i])
+            if idx_i < len(press_all):
+                selected.append(press_all[idx_i])
+        selected = selected[:12]
+
+        div_lbl = "Social significantly more critical than Press" if div <= -10 else ("Social more upbeat than Press" if div >= 10 else "Press and Social broadly aligned")
+        x_only_str = ", ".join(f"`{t}` ({sc} X voices)" for t, sc, _ in x_only[:5]) or "None — X topics mirror press"
+
+        det_lines = [
+            f"### Press vs X Divergence · {scope_label}",
+            f"*Window: {timeframe_label or 'Active'} · Press: {len(press_all):,} (`{p_idx:+d}`) vs Social: {len(social_all):,} (`{s_idx:+d}`) · **Δ {div:+d}** ({div_lbl})*",
+            "\n**Attention Share Comparison (Press vs Social)**",
+        ]
+        for c_name in ("India in Nepal", "China in Nepal", "Nepal Internal", "Nepal External", "Economy"):
+            pp = round((p_cats.get(c_name, 0) / p_tot) * 100, 1)
+            sp = round((s_cats.get(c_name, 0) / s_tot) * 100, 1)
+            det_lines.append(f"- **{c_name}:** Press `{pp}%` ({p_cats.get(c_name, 0)}) vs Social `{sp}%` ({s_cats.get(c_name, 0)})")
+        det_lines.append(f"\n**X-Only Emerging Topics (Early Warning):** {x_only_str}")
+        det_lines.append("\n**Key Divergent Evidence**")
+        for i, it in enumerate(selected[:8], 1):
+            hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()[:125]
+            det_lines.append(f"- **[{i}]** {hl} — *{it.get('source', '')}* (`{it.get('stream', '')}` · `{it.get('sentiment', 'Neutral')}`)")
+
+        sys_p = (
+            "You are advising the First Secretary (Media & Social Media) at the Indian Embassy in Kathmandu on **Press vs X Narrative Divergence**. "
+            "Structure cleanly into:\n"
+            "1) **Tone & Attention Gap** (Mainstream Press vs X)\n"
+            "2) **X-Only Viral Narratives / Early Warnings** (cite [1], [2], etc.)\n"
+            "3) **Rebuttal / Clarification Assessment** (Monitor vs Proactive Press Clarification)"
+        )
+        usr_ctx = (
+            f"Scope: {scope_label} | Window: {timeframe_label}\n"
+            f"Press: {len(press_all)} items (Index {p_idx:+d}, Alert={p_cnt.get('Alert / Critical', 0)}, Neg={p_cnt.get('Negative', 0)})\n"
+            f"Social: {len(social_all)} items (Index {s_idx:+d}, Alert={s_cnt.get('Alert / Critical', 0)}, Neg={s_cnt.get('Negative', 0)}) | Delta={div:+d}\n"
+            f"X-Only Topics: {x_only_str}"
+        )
+        return sys_p, usr_ctx, selected, "\n".join(det_lines)
+
+    if skill_id == "evening_digest":
+        cat_cnt = Counter(str(r.get("category") or "Other") for r in items)
+        stream_cnt = Counter(str(r.get("stream") or "Other") for r in items)
+        hour_cnt = Counter(
+            r["hour"].strftime("%I %p").lstrip("0")
+            for r in items
+            if hasattr(r.get("hour"), "strftime")
+        )
+        peak_hr = hour_cnt.most_common(1)[0] if hour_cnt else ("N/A", 0)
+        p_idx = compute_net_sentiment_index(dict(Counter(str(r.get("sentiment") or "Neutral") for r in press_all)))
+        s_idx = compute_net_sentiment_index(dict(Counter(str(r.get("sentiment") or "Neutral") for r in social_all)))
+        unresolved = [r for r in items if r.get("sentiment") in ("Alert / Critical", "Negative")]
+
+        # Balanced wrap-up across key pillars: India in Nepal, Indian Press, China, Internal, Economy
+        selected: List[Dict[str, Any]] = []
+        seen_lk = set()
+        for bucket in (
+            [r for r in items if r.get("category") == "India in Nepal"][:3],
+            [r for r in items if r.get("stream") == "Indian Press"][:2],
+            [r for r in items if r.get("category") == "China in Nepal"][:2],
+            [r for r in items if r.get("category") == "Nepal Internal"][:2],
+            [r for r in items if r.get("category") == "Economy"][:2],
+            unresolved[:3],
+        ):
+            for it in bucket:
+                lk = it.get("link") or it.get("title")
+                if lk not in seen_lk:
+                    seen_lk.add(lk)
+                    selected.append(it)
+                if len(selected) >= 12:
+                    break
+            if len(selected) >= 12:
+                break
+
+        det_lines = [
+            f"### First Secretary Evening Digest · {scope_label}",
+            f"*Window: {timeframe_label or 'Active'} · Day Total: {len(items):,} items (Nepali `{stream_cnt.get('Nepali Media', 0)}`, Indian `{stream_cnt.get('Indian Press', 0)}`, Social `{stream_cnt.get('Social Media', 0)}`) · Peak Hour `{peak_hr[0]}` ({peak_hr[1]} items)*",
+            "\n**End-of-Day Pillar Wrap-Up**",
+            f"- **India in Nepal:** `{cat_cnt.get('India in Nepal', 0)}` · **China in Nepal:** `{cat_cnt.get('China in Nepal', 0)}` · **Nepal Internal:** `{cat_cnt.get('Nepal Internal', 0)}` · **Nepal External:** `{cat_cnt.get('Nepal-External', 0)}` · **Economy:** `{cat_cnt.get('Economy', 0)}`",
+            f"- **Closing Tone:** Press `{p_idx:+d}` vs Social `{s_idx:+d}` · Unresolved Alert/Negative `{len(unresolved)}` items",
+            "\n**Key Developments of the Day**",
+        ]
+        for i, it in enumerate(selected[:8], 1):
+            hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()[:130]
+            det_lines.append(f"- **[{i}]** {hl} — *{it.get('source', '')}* (`{it.get('category', '')}` · `{it.get('sentiment', 'Neutral')}`)")
+        det_lines.append("\n**Overnight Watch & Tomorrow's Follow-Up**")
+        det_lines.append(f"- **Carry-Over Risks:** `{len(unresolved)}` unresolved critical/negative items require overnight tracking for tomorrow's morning SitRep.")
+        det_lines.append("- **Cable / Export:** Use **Export** in the side rail to download the formatted end-of-day Word digest.")
+
+        sys_p = (
+            "You are drafting the **Evening Digest** for the First Secretary (Media & Social Media) at the Indian Embassy in Kathmandu "
+            "as an end-of-day diplomatic wrap-up. Use ONLY the quantitative pulse and numbered items below, citing [1], [2], etc. Structure into:\n"
+            "1) **Day's Main Takeaways Across Pillars** (India-Nepal, Internal, Economy, Regional)\n"
+            "2) **Closing Press vs Social Tone**\n"
+            "3) **Overnight Watch & Tomorrow's Follow-Up**"
+        )
+        usr_ctx = (
+            f"Scope: {scope_label} | Window: {timeframe_label} | Total: {len(items)} (Peak {peak_hr[0]}: {peak_hr[1]})\n"
+            f"Pillars: India={cat_cnt.get('India in Nepal', 0)}, China={cat_cnt.get('China in Nepal', 0)}, Internal={cat_cnt.get('Nepal Internal', 0)}, External={cat_cnt.get('Nepal-External', 0)}, Economy={cat_cnt.get('Economy', 0)}\n"
+            f"Closing Tone: Press={p_idx:+d}, Social={s_idx:+d} | Unresolved Alert/Neg={len(unresolved)}"
+        )
+        return sys_p, usr_ctx, selected, "\n".join(det_lines)
+
+    # Default / "morning_sitrep"
+    cat_cnt = Counter(str(r.get("category") or "Other") for r in items)
+    stream_cnt = Counter(str(r.get("stream") or "Other") for r in items)
+    theme_cnt: Counter = Counter()
+    for r in items:
+        for th in (r.get("themes") or detect_geopolitical_themes(f"{r.get('headline_en', '')} {r.get('summary', '')}")):
+            if th != "General Diplomacy & Policy":
+                theme_cnt[th] += 1
+
+    p_idx = compute_net_sentiment_index(dict(Counter(str(r.get("sentiment") or "Neutral") for r in press_all)))
+    s_idx = compute_net_sentiment_index(dict(Counter(str(r.get("sentiment") or "Neutral") for r in social_all)))
+    alerts = [r for r in items if r.get("sentiment") == "Alert / Critical"]
+    negs = [r for r in items if r.get("sentiment") == "Negative"]
+    india_items = [r for r in items if r.get("category") == "India in Nepal"]
+    pos_items = [r for r in items if r.get("sentiment") == "Positive"]
+
+    selected = []
+    seen_lk = set()
+    for bucket in (india_items[:4], alerts[:4], negs[:2], pos_items[:2], items[:6]):
+        for it in bucket:
+            lk = it.get("link") or it.get("title")
+            if lk not in seen_lk:
+                seen_lk.add(lk)
+                selected.append(it)
+            if len(selected) >= 12:
+                break
+        if len(selected) >= 12:
+            break
+
+    th_str = ", ".join(f"{k} ({v})" for k, v in theme_cnt.most_common(4)) or "General Diplomacy"
+    det_lines = [
+        f"### First Secretary Morning Digest · {scope_label}",
+        f"*Window: {timeframe_label or 'Active'} · Pool: {len(items):,} items (Nepali `{stream_cnt.get('Nepali Media', 0)}`, Indian `{stream_cnt.get('Indian Press', 0)}`, Social `{stream_cnt.get('Social Media', 0)}`)*",
+        "\n**Diplomatic Pulse**",
+        f"- **Geopolitical Share:** India in Nepal `{cat_cnt.get('India in Nepal', 0)}` · China in Nepal `{cat_cnt.get('China in Nepal', 0)}` · Nepal External `{cat_cnt.get('Nepal-External', 0)}` · Nepal Internal `{cat_cnt.get('Nepal Internal', 0)}` · Economy `{cat_cnt.get('Economy', 0)}`",
+        f"- **Tone & Alerts:** Press Index `{p_idx:+d}` vs Social Index `{s_idx:+d}` (Δ `{s_idx - p_idx:+d}`) · `{len(alerts)}` Alert / `{len(negs)}` Negative signals",
+        f"- **Strategic Themes:** {th_str}",
+        "\n**Priority Briefing Items**",
+    ]
+    for i, it in enumerate(selected[:8], 1):
+        hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()[:130]
+        det_lines.append(f"- **[{i}]** {hl} — *{it.get('source', '')}* (`{it.get('category', '')}` · `{it.get('sentiment', 'Neutral')}`)")
+    det_lines.append("\n**Embassy Action Checklist**")
+    det_lines.append(f"- **Rebuttal / Watch:** `{len(alerts) + len(negs)}` critical/negative items in scope — verify top flagged India-related stories before morning huddle.")
+    det_lines.append("- **Next Step:** Click **News Trends**, **Social Media Trends**, or **Press vs X Divergence** in the sidebar to drill deeper.")
+
+    sys_p = (
+        "You are drafting the **Morning Digest** for the First Secretary (Media & Social Media) at the Indian Embassy in Kathmandu "
+        "to brief the Ambassador / DCM. Use ONLY the quantitative pulse and numbered items below, citing [1], [2], etc. Structure into:\n"
+        "1) **Executive Flash (3 bullets)**\n"
+        "2) **India-Nepal & Geopolitical Signals**\n"
+        "3) **Alert Watch & Recommended Talking Points**"
+    )
+    usr_ctx = (
+        f"Scope: {scope_label} | Window: {timeframe_label} | Total: {len(items)} (Nepali={stream_cnt.get('Nepali Media', 0)}, Indian={stream_cnt.get('Indian Press', 0)}, Social={stream_cnt.get('Social Media', 0)})\n"
+        f"Categories: India={cat_cnt.get('India in Nepal', 0)}, China={cat_cnt.get('China in Nepal', 0)}, Internal={cat_cnt.get('Nepal Internal', 0)}, External={cat_cnt.get('Nepal-External', 0)}, Economy={cat_cnt.get('Economy', 0)}\n"
+        f"Tone: Press={p_idx:+d}, Social={s_idx:+d}, Alerts={len(alerts)}, Negative={len(negs)} | Themes: {th_str}"
+    )
+    return sys_p, usr_ctx, selected, "\n".join(det_lines)
+
+
+def stream_diplomatic_skill(
+    skill_id: str,
+    pool_items: List[Dict[str, Any]],
+    snap: Optional[Dict[str, Any]] = None,
+    scope_label: str = "All Streams",
+    timeframe_label: str = "",
+    user: Optional[Dict[str, Any]] = None,
+    out_meta: Optional[Dict[str, Any]] = None,
+    out_items: Optional[List[Dict[str, Any]]] = None,
+) -> Generator[str, None, None]:
+    """
+    Executes one of the 4 dedicated First Secretary skill workflows (`morning_sitrep`,
+    `news_trends`, `social_trends`, `press_vs_x`) using specialized clustering & metrics,
+    streaming via AI when online or outputting the full quantitative brief when offline.
+    """
+    sys_p, usr_ctx, selected, det_md = _build_skill_bundle(
+        skill_id, pool_items, snap=snap, scope_label=scope_label, timeframe_label=timeframe_label
+    )
+    if isinstance(out_items, list):
+        out_items.clear()
+        out_items.extend(selected)
+
+    def _emit_det() -> Generator[str, None, None]:
+        if isinstance(out_meta, dict):
+            out_meta["ok"] = True
+            out_meta["engine_label"] = "Deterministic Engine"
+            out_meta["tier_number"] = 0
+            out_meta["tier_badge"] = "Deterministic Intelligence Engine (No-AI Mode)"
+        yield det_md
+
+    access = check_user_ai_access(user, feature="qa")
+    if not access["allowed"] or not selected:
+        yield from _emit_det()
+        return
+
+    ctx_lines = []
+    for idx, it in enumerate(selected[:8], 1):
         hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()[:140]
-        snip = re.sub(r"\s+", " ", str(it.get("summary") or it.get("content") or "")).strip()[:170]
-        ctx_lines.append(f"[{idx}] ({stream_lbl} · {src} · {cat} · {ts}) {hl} — {snip}")
+        snip = re.sub(r"\s+", " ", str(it.get("summary") or it.get("content") or "")).strip()[:160]
+        ctx_lines.append(
+            f"[{idx}] ({it.get('stream', '')} · {it.get('source', '')} · {it.get('category', '')} · {it.get('sentiment', 'Neutral')} · {it.get('timestamp', '')}) {hl} — {snip}"
+        )
 
     messages = [
-        {
-            "role": "system",
-            "content": (
-                "You are the Nepal Media & Geopolitical Intelligence Analyst. Answer the user's question "
-                "concisely using ONLY the numbered monitored items below. Cite sources inline as [1], [2], etc. "
-                "Group key takeaways clearly in bullet points. If the provided items do not contain the answer, "
-                "state that clearly without guessing."
-            ),
-        },
-        {
-            "role": "user",
-            "content": (
-                (f"Active Window: {timeframe_label}\n" if timeframe_label else "")
-                + "Monitored Evidence:\n"
-                + "\n".join(ctx_lines)
-                + f"\n\nAnalyst Question: {question.strip()}"
-            ),
-        },
+        {"role": "system", "content": sys_p},
+        {"role": "user", "content": f"{usr_ctx}\n\nMonitored Evidence:\n" + "\n".join(ctx_lines)},
     ]
 
     def _set_qa_meta(eng_lbl: str, ok: bool = True) -> None:
@@ -1539,7 +2132,7 @@ def stream_ask_the_monitor(
 
     if is_ai_circuit_open():
         if _is_cf_ai_configured():
-            cf_res = _call_cf_workers_ai(messages, max_tokens=520, temperature=0.2)
+            cf_res = _call_cf_workers_ai(messages, max_tokens=600, temperature=0.2)
             if cf_res.get("ok") and cf_res.get("text"):
                 cf_lbl = _resolve_engine_label(cf_res)
                 _set_qa_meta(cf_lbl, ok=True)
@@ -1553,18 +2146,203 @@ def stream_ask_the_monitor(
                 )
                 yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is offline.)*"
                 return
-        _set_qa_meta("", ok=False)
         _log_ai_usage(user, feature="qa", fallback_used=True)
+        yield from _emit_det()
+        return
+
+    acquired = _GPU_SEMAPHORE.acquire(timeout=LOCAL_AI_QUEUE_TIMEOUT_SECS)
+    if not acquired:
+        if _is_cf_ai_configured():
+            cf_res = _call_cf_workers_ai(messages, max_tokens=600, temperature=0.2)
+            if cf_res.get("ok") and cf_res.get("text"):
+                cf_lbl = _resolve_engine_label(cf_res)
+                _set_qa_meta(cf_lbl, ok=True)
+                yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is busy.)*"
+                return
+        yield from _emit_det()
+        return
+
+    t0 = time.perf_counter()
+    approx_out_chars = 0
+    remote = is_local_ai_remote()
+    stream_timeout = httpx.Timeout(60.0, connect=(4.0 if remote else 10.0))
+    try:
+        payload = {
+            "model": "local-gpu-model",
+            "messages": messages,
+            "max_tokens": 520,
+            "temperature": 0.2,
+            "chat_template_kwargs": {"enable_thinking": False},
+            "stream": True,
+        }
+        with _http_client_session(stream_timeout) as client:
+            with client.stream(
+                "POST",
+                f"{_get_local_ai_base_url()}/chat/completions",
+                json=payload,
+                headers=_ai_request_headers(),
+                timeout=stream_timeout,
+            ) as resp:
+                resp.raise_for_status()
+                for raw_line in resp.iter_lines():
+                    if not raw_line:
+                        continue
+                    line_str = raw_line.decode("utf-8", errors="ignore") if isinstance(raw_line, bytes) else raw_line
+                    if not line_str.startswith("data:"):
+                        continue
+                    data_str = line_str[5:].strip()
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data_str)
+                        delta = (chunk.get("choices") or [{}])[0].get("delta", {}).get("content")
+                        if delta:
+                            approx_out_chars += len(delta)
+                            yield delta
+                    except Exception:
+                        continue
+        _record_ai_success()
+        _set_qa_meta(LOCAL_AI_MODEL_LABEL, ok=True)
+        _log_ai_usage(
+            user,
+            feature="qa",
+            prompt_tokens=sum(len(m["content"]) for m in messages) // 4,
+            completion_tokens=max(1, approx_out_chars // 4),
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+            model_name=LOCAL_AI_MODEL_LABEL,
+        )
+    except Exception as exc:
+        _record_ai_failure(type(exc).__name__)
+        if _is_cf_ai_configured():
+            cf_res = _call_cf_workers_ai(messages, max_tokens=600, temperature=0.2)
+            if cf_res.get("ok") and cf_res.get("text"):
+                cf_lbl = _resolve_engine_label(cf_res)
+                _set_qa_meta(cf_lbl, ok=True)
+                yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is offline.)*"
+                return
+        _log_ai_usage(user, feature="qa", fallback_used=True)
+        yield from _emit_det()
+    finally:
+        _GPU_SEMAPHORE.release()
+
+
+def stream_ask_the_monitor(
+    question: str,
+    context_items: List[Dict[str, Any]],
+    timeframe_label: str = "",
+    user: Optional[Dict[str, Any]] = None,
+    out_meta: Optional[Dict[str, Any]] = None,
+    snap: Optional[Dict[str, Any]] = None,
+    snap_summary: str = "",
+    chat_history: Optional[List[Dict[str, Any]]] = None,
+) -> Generator[str, None, None]:
+    """
+    Streams an executive diplomatic answer grounded strictly in `context_items` for `st.write_stream`.
+    Cites numbered items `[1]`, `[2]`, etc. Automatically falls back to deterministic intelligence
+    when AI is offline, restricted, or quota-limited.
+    """
+    access = check_user_ai_access(user, feature="qa")
+    if _is_casual_greeting(question):
+        total_n = int((snap or {}).get("total_count") or len(context_items))
+        if isinstance(out_meta, dict):
+            out_meta["ok"] = True
+            out_meta["tier_badge"] = ""
         yield (
-            "\n\n*(Local Vulkan GPU server is currently offline or unreachable. "
-            "An administrator can start it in **Settings → Local AI Engine** or via `./run_local_ai.sh`.)*"
+            f"Namaste. Ready to assist with **{total_n:,} monitored items**"
+            + (f" ({timeframe_label}). " if timeframe_label else ". ")
+            + "You can ask for a **Morning Digest**, **Evening Digest**, **News Trends**, **Social Media Trends**, **Press vs X Divergence**, or **talking points** on any breaking story."
+        )
+        return
+
+    if not access["allowed"]:
+        yield from stream_deterministic_embassy_brief(
+            question, context_items, snap=snap, timeframe_label=timeframe_label, out_meta=out_meta
+        )
+        return
+
+    if not context_items:
+        yield from stream_deterministic_embassy_brief(
+            question, context_items, snap=snap, timeframe_label=timeframe_label, out_meta=out_meta
+        )
+        return
+
+    ctx_lines: List[str] = []
+    for idx, it in enumerate(context_items[:8], 1):
+        stream_lbl = str(it.get("stream") or "News")
+        src = str(it.get("source") or "")
+        cat = str(it.get("category") or "")
+        tone = str(it.get("sentiment") or "Neutral")
+        ts = str(it.get("timestamp") or "")
+        hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()[:140]
+        snip = re.sub(r"\s+", " ", str(it.get("summary") or it.get("content") or "")).strip()[:170]
+        ctx_lines.append(f"[{idx}] ({stream_lbl} · {src} · {cat} · {tone} · {ts}) {hl} — {snip}")
+
+    hist_lines: List[str] = []
+    for hm in (chat_history or [])[-4:]:
+        h_role = "First Secretary" if hm.get("role") == "user" else "Assistant"
+        h_txt = re.sub(r"\s+", " ", str(hm.get("content") or "")).strip()[:240]
+        if h_txt:
+            hist_lines.append(f"{h_role}: {h_txt}")
+
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are advising the First Secretary (Media, Information & Social Media) at the Embassy of India in Kathmandu. "
+                "Answer concisely using ONLY the quantitative snapshot and numbered monitored items below. "
+                "Cite sources inline as [1], [2], etc. Structure your response clearly with: "
+                "1) **Key Takeaways** (grouped bullets), "
+                "2) **Press vs Social / Geopolitical Signal** (note tone, India vs China/external balance, or divergence), and "
+                "3) **Embassy Action / Talking Points** (practical diplomatic points or whether rebuttal/monitoring is needed). "
+                "Never invent facts outside the provided items."
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                (f"Active Window: {timeframe_label}\n" if timeframe_label else "")
+                + (f"Quantitative Snapshot: {snap_summary}\n" if snap_summary else "")
+                + (f"Recent Conversation:\n" + "\n".join(hist_lines) + "\n\n" if hist_lines else "")
+                + "Monitored Evidence:\n"
+                + "\n".join(ctx_lines)
+                + f"\n\nFirst Secretary Query: {question.strip()}"
+            ),
+        },
+    ]
+
+    def _set_qa_meta(eng_lbl: str, ok: bool = True) -> None:
+        if isinstance(out_meta, dict):
+            out_meta["ok"] = ok
+            out_meta["engine_label"] = eng_lbl
+            out_meta["tier_number"] = detect_engine_tier(eng_lbl)
+            out_meta["tier_badge"] = format_honest_tier_badge(eng_lbl)
+
+    if is_ai_circuit_open():
+        if _is_cf_ai_configured():
+            cf_res = _call_cf_workers_ai(messages, max_tokens=560, temperature=0.2)
+            if cf_res.get("ok") and cf_res.get("text"):
+                cf_lbl = _resolve_engine_label(cf_res)
+                _set_qa_meta(cf_lbl, ok=True)
+                _log_ai_usage(
+                    user,
+                    feature="qa",
+                    prompt_tokens=cf_res.get("prompt_tokens", 0),
+                    completion_tokens=cf_res.get("completion_tokens", 0),
+                    latency_ms=cf_res.get("latency_ms", 0),
+                    model_name=cf_lbl,
+                )
+                yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is offline.)*"
+                return
+        _log_ai_usage(user, feature="qa", fallback_used=True)
+        yield from stream_deterministic_embassy_brief(
+            question, context_items, snap=snap, timeframe_label=timeframe_label, out_meta=out_meta
         )
         return
 
     acquired = _GPU_SEMAPHORE.acquire(timeout=LOCAL_AI_QUEUE_TIMEOUT_SECS)
     if not acquired:
         if _is_cf_ai_configured():
-            cf_res = _call_cf_workers_ai(messages, max_tokens=520, temperature=0.2)
+            cf_res = _call_cf_workers_ai(messages, max_tokens=560, temperature=0.2)
             if cf_res.get("ok") and cf_res.get("text"):
                 cf_lbl = _resolve_engine_label(cf_res)
                 _set_qa_meta(cf_lbl, ok=True)
@@ -1578,8 +2356,9 @@ def stream_ask_the_monitor(
                 )
                 yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is busy.)*"
                 return
-        _set_qa_meta("", ok=False)
-        yield "The local GPU is currently busy serving other requests. Please try again in a few seconds."
+        yield from stream_deterministic_embassy_brief(
+            question, context_items, snap=snap, timeframe_label=timeframe_label, out_meta=out_meta
+        )
         return
 
     t0 = time.perf_counter()
@@ -1670,13 +2449,14 @@ def stream_ask_the_monitor(
                     )
                     yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is offline.)*"
                     return
-            _set_qa_meta("", ok=False)
             _log_ai_usage(user, feature="qa", fallback_used=True)
-            yield f"\n\n*(Local GPU server returned HTTP {code}. Please retry in a few seconds.)*"
+            yield from stream_deterministic_embassy_brief(
+                question, context_items, snap=snap, timeframe_label=timeframe_label, out_meta=out_meta
+            )
     except Exception as exc:
         _record_ai_failure(type(exc).__name__)
         if _is_cf_ai_configured():
-            cf_res = _call_cf_workers_ai(messages, max_tokens=520, temperature=0.2)
+            cf_res = _call_cf_workers_ai(messages, max_tokens=560, temperature=0.2)
             if cf_res.get("ok") and cf_res.get("text"):
                 cf_lbl = _resolve_engine_label(cf_res)
                 _set_qa_meta(cf_lbl, ok=True)
@@ -1690,11 +2470,9 @@ def stream_ask_the_monitor(
                 )
                 yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is offline.)*"
                 return
-        _set_qa_meta("", ok=False)
         _log_ai_usage(user, feature="qa", fallback_used=True)
-        yield (
-            "\n\n*(Local Vulkan GPU server is currently offline or unreachable. "
-            "An administrator can start it in **Settings → Local AI Engine** or via `./run_local_ai.sh`.)*"
+        yield from stream_deterministic_embassy_brief(
+            question, context_items, snap=snap, timeframe_label=timeframe_label, out_meta=out_meta
         )
     finally:
         _GPU_SEMAPHORE.release()
