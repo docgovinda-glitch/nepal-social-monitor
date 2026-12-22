@@ -582,6 +582,44 @@ class TestTranslationEngineAttribution(unittest.TestCase):
         proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
 
+    def test_indian_portal_google_news_url_resolved_or_stripped_in_brief(self):
+        """Ensures Google News wrapper URLs resolve to real portal URLs or are omitted from briefs."""
+        import nepal_fetcher as nf
+        import nepal_summarizer as summ
+
+        gnews_u = "https://news.google.com/rss/articles/CBMiAU_yqLTestToken123456?oc=5"
+        real_u = "https://www.thehindu.com/news/international/nepal-india-border-talks/article12345.ece"
+
+        with mock.patch("googlenewsdecoder.decoder.GoogleDecoder", side_effect=RuntimeError("blocked")), \
+             mock.patch("nepal_fetcher.requests.Session.get", side_effect=RuntimeError("blocked")), \
+             mock.patch("nepal_fetcher._resolve_via_bing_news_rss", return_value=real_u) as m_bing:
+            resolved = nf.resolve_google_news_url(
+                gnews_u,
+                title="Nepal India border talks resume",
+                domain="thehindu.com",
+            )
+        self.assertEqual(resolved, real_u)
+        m_bing.assert_called_once()
+
+        # Resolved URL is emitted in brief output
+        with mock.patch("nepal_fetcher.resolve_google_news_url", return_value=real_u):
+            formatted = summ.format_english_brief_payload(
+                headline="Nepal India border talks resume",
+                brief="Officials met in Kathmandu to review border infrastructure.",
+                source_url=gnews_u,
+            )
+        self.assertIn(real_u, formatted)
+        self.assertNotIn("news.google.com", formatted)
+
+        # Unresolved Google News URL is never emitted in brief output
+        with mock.patch("nepal_fetcher.resolve_google_news_url", return_value=gnews_u):
+            formatted_unresolved = summ.format_english_brief_payload(
+                headline="Nepal India border talks resume",
+                brief="Officials met in Kathmandu to review border infrastructure.",
+                source_url=gnews_u,
+            )
+        self.assertNotIn("news.google.com", formatted_unresolved)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2916,11 +2916,68 @@ def _build_indian_article_record(
     }
 
 
-def resolve_google_news_url(url: str, timeout: float = 6.0) -> str:
+def _resolve_via_bing_news_rss(title: str, domain: str = "", timeout: float = 6.0) -> str:
+    """Resolves a real publisher article URL via Bing News RSS when Google News decoding fails."""
+    clean_t = re.sub(r"\s+", " ", (title or "")).strip()
+    if len(clean_t) < 12 and not domain:
+        return ""
+    q_title = clean_t[:80].replace('"', "").strip()
+    dom_low = (domain or "").lower().lstrip("www.")
+    t_words = {w for w in re.findall(r"[a-z0-9\u0900-\u097f]{3,}", clean_t.lower())}
+    kw_list = re.findall(r"[a-zA-Z0-9\u0900-\u097f]{3,}", q_title)[:6]
+    candidate_queries = []
+    if domain and q_title:
+        candidate_queries.append(f'site:{domain} "{q_title}"')
+        if kw_list:
+            candidate_queries.append(f"site:{domain} {' '.join(kw_list)}")
+    elif domain:
+        candidate_queries.append(f"site:{domain}")
+    else:
+        candidate_queries.append(f'"{q_title}"')
+
+    try:
+        for q in candidate_queries:
+            b_url = f"https://www.bing.com/news/search?q={urllib.parse.quote(q)}&format=rss"
+            r = requests.get(
+                b_url,
+                headers={"User-Agent": DEFAULT_HEADERS.get("User-Agent", "Mozilla/5.0")},
+                verify=False,
+                timeout=timeout,
+            )
+            if r.status_code != 200 or not r.content:
+                continue
+            feed = feedparser.parse(r.content)
+            best_url = ""
+            best_score = -1.0
+            for e in (feed.entries or [])[:8]:
+                raw_lk = (getattr(e, "link", "") or "").strip()
+                if not raw_lk:
+                    continue
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(raw_lk).query)
+                cand = (qs.get("url", [raw_lk])[0] or "").strip()
+                if not cand.startswith("http") or "news.google.com" in cand.lower():
+                    continue
+                cand_host = urllib.parse.urlparse(cand).netloc.lower()
+                if dom_low and dom_low not in cand_host:
+                    continue
+                e_title = (getattr(e, "title", "") or "").lower()
+                e_words = {w for w in re.findall(r"[a-z0-9\u0900-\u097f]{3,}", e_title)}
+                overlap = (len(t_words & e_words) / max(1, len(t_words))) if t_words else 0.0
+                if overlap > best_score:
+                    best_score = overlap
+                    best_url = cand
+            if best_url and (not t_words or best_score >= 0.25):
+                return best_url
+    except Exception:
+        pass
+    return ""
+
+
+def resolve_google_news_url(url: str, timeout: float = 6.0, title: str = "", domain: str = "") -> str:
     """
     Resolves a news.google.com/rss/articles/... redirect URL to its canonical publisher article URL
-    via fast base64 protobuf decode (v1 tokens), GoogleDecoder, or Google News batchexecute (v2 AU_yqL tokens),
-    caching results in GNEWS_URL_CACHE. Falls back cleanly to the input URL if unresolved.
+    via fast base64 protobuf decode (v1 tokens), GoogleDecoder, Google News batchexecute (v2 AU_yqL tokens),
+    or Bing News RSS publisher-domain lookup, caching results in GNEWS_URL_CACHE.
     """
     import base64
 
@@ -3027,10 +3084,18 @@ def resolve_google_news_url(url: str, timeout: float = 6.0) -> str:
                 )
                 if r_b.status_code == 200 and r_b.text:
                     m_u = re.search(r'garturlres.*?["\\]+(https?://[^"\\\s]+)', r_b.text)
-                    if m_u and "news.google.com" not in m_u.group(1).lower():
-                        resolved = m_u.group(1)
+                    if m_u:
+                        cand_u = m_u.group(1).replace("\\/", "/").replace("\\u003d", "=").replace("\\u0026", "&")
+                        if "news.google.com" not in cand_u.lower():
+                            resolved = cand_u
         except Exception as exc:
             logger.debug(f"Direct Google News batchexecute fallback skipped for {art_id[:16]}: {format_exc(exc, 120)}")
+
+    # 4. Bing News RSS publisher-domain lookup fallback
+    if resolved == clean_u and (title or domain):
+        bing_u = _resolve_via_bing_news_rss(title=title, domain=domain, timeout=timeout)
+        if bing_u and "news.google.com" not in bing_u.lower():
+            resolved = bing_u
 
     if resolved and resolved != clean_u:
         GNEWS_URL_CACHE[clean_u] = resolved
@@ -3191,7 +3256,16 @@ def _fetch_batched_google_news_indian_media(
     resolved_map: Dict[str, str] = {}
     dec_pool = concurrent.futures.ThreadPoolExecutor(max_workers=10)
     try:
-        fut_to_raw = {dec_pool.submit(resolve_google_news_url, hit[5], 6.0): hit[5] for hit in to_decode}
+        fut_to_raw = {
+            dec_pool.submit(
+                resolve_google_news_url,
+                hit[5],
+                6.0,
+                hit[4],
+                hit[3].get("domain", ""),
+            ): hit[5]
+            for hit in to_decode
+        }
         for fut in concurrent.futures.as_completed(fut_to_raw, timeout=25.0):
             raw_lk = fut_to_raw[fut]
             try:
@@ -3199,7 +3273,7 @@ def _fetch_batched_google_news_indian_media(
             except Exception:
                 resolved_map[raw_lk] = raw_lk
     except concurrent.futures.TimeoutError:
-        logger.warning("Google News URL resolution hit 25s budget; keeping unresolved links as fallback.")
+        logger.warning("Google News URL resolution hit 25s budget; skipping unresolved wrapper links.")
     finally:
         dec_pool.shutdown(wait=False, cancel_futures=True)
 
@@ -3207,7 +3281,7 @@ def _fetch_batched_google_news_indian_media(
     seen_norm_urls = set()
     for pub_dt, rel_time, exact_time, src_cfg, clean_t, raw_lk, _pre_eval in to_decode:
         final_url = resolved_map.get(raw_lk, raw_lk)
-        if not final_url.startswith("http") or _is_excluded_nepali_domain(final_url):
+        if not final_url.startswith("http") or "news.google.com" in final_url.lower() or _is_excluded_nepali_domain(final_url):
             continue
         norm_u = normalize_canonical_url(final_url) or final_url
         if norm_u in seen_norm_urls:

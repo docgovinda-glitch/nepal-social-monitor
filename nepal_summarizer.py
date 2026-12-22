@@ -1977,6 +1977,32 @@ def _emit_progress(on_progress: Optional[Callable[[str, float], None]], msg: str
             pass
 
 
+def _resolve_direct_source_url(url: str, title: str = "", source: str = "") -> str:
+    """Resolves news.google.com wrapper URLs to real publisher URLs, returning '' if still unresolved."""
+    clean_u = (url or "").strip()
+    if not clean_u or "news.google.com" not in clean_u.lower():
+        return clean_u
+    domain = ""
+    if source:
+        try:
+            from nepal_config import TOP_INDIAN_MEDIA_SOURCES
+            src_low = source.strip().lower()
+            for cfg in TOP_INDIAN_MEDIA_SOURCES:
+                if (cfg.get("name") or "").strip().lower() == src_low:
+                    domain = cfg.get("domain", "")
+                    break
+        except Exception:
+            pass
+    try:
+        from nepal_fetcher import resolve_google_news_url
+        res_u = resolve_google_news_url(clean_u, title=title, domain=domain)
+        if res_u and "news.google.com" not in res_u.lower():
+            return res_u
+    except Exception:
+        pass
+    return ""
+
+
 def format_english_brief_payload(
     headline: str,
     brief: str,
@@ -1991,15 +2017,7 @@ def format_english_brief_payload(
     """
     hl = re.sub(r"\s+", " ", (headline or "").strip()).strip("*").strip()
     body = (brief or "").strip()
-    url = (source_url or "").strip()
-    if url and "news.google.com" in url.lower():
-        try:
-            from nepal_fetcher import resolve_google_news_url
-            res_u = resolve_google_news_url(url)
-            if res_u and "news.google.com" not in res_u.lower():
-                url = res_u
-        except Exception:
-            pass
+    url = _resolve_direct_source_url(source_url, title=hl)
 
     parts: List[str] = []
     if hl:
@@ -2889,15 +2907,7 @@ def format_reader_copy_payload(
     """
     hl = re.sub(r"\s+", " ", (headline or "").strip()).strip("*").strip()
     body = (full_body or "").strip()
-    url = (source_url or "").strip()
-    if url and "news.google.com" in url.lower():
-        try:
-            from nepal_fetcher import resolve_google_news_url
-            res_u = resolve_google_news_url(url)
-            if res_u and "news.google.com" not in res_u.lower():
-                url = res_u
-        except Exception:
-            pass
+    url = _resolve_direct_source_url(source_url, title=hl)
 
     parts: List[str] = []
     if hl:
@@ -2939,23 +2949,26 @@ def generate_on_demand_news_brief(
     source_url = (work.get("link") or "").strip()
     if source_url and "news.google.com" in source_url.lower() and not work.get("_gnews_checked"):
         work["_gnews_checked"] = True
-        try:
-            from nepal_fetcher import resolve_google_news_url
-            res_u = resolve_google_news_url(source_url)
-            if res_u and "news.google.com" not in res_u.lower():
-                source_url = res_u
-                work["link"] = res_u
-                try:
-                    from nepal_news_store import update_article_link
-                    update_article_link(
-                        old_link=item.get("link", ""),
-                        new_link=res_u,
-                        canonical_id=work.get("canonical_id", ""),
-                    )
-                except Exception:
-                    pass
-        except Exception:
-            pass
+        res_u = _resolve_direct_source_url(
+            source_url,
+            title=work.get("title", ""),
+            source=work.get("source", ""),
+        )
+        if res_u:
+            source_url = res_u
+            work["link"] = res_u
+            try:
+                from nepal_news_store import update_article_link
+                update_article_link(
+                    old_link=item.get("link", ""),
+                    new_link=res_u,
+                    canonical_id=work.get("canonical_id", ""),
+                )
+            except Exception:
+                pass
+        else:
+            source_url = ""
+            work["link"] = ""
 
     raw_title = (work.get("title") or "").strip()
     lang_code = detect_text_language(
@@ -3431,23 +3444,26 @@ def extract_on_demand_full_article(
     work = dict(item)
     source_url = (work.get("link") or "").strip()
     if source_url and "news.google.com" in source_url.lower():
-        try:
-            from nepal_fetcher import resolve_google_news_url
-            res_u = resolve_google_news_url(source_url)
-            if res_u and "news.google.com" not in res_u.lower():
-                source_url = res_u
-                work["link"] = res_u
-                try:
-                    from nepal_news_store import update_article_link
-                    update_article_link(
-                        old_link=item.get("link", ""),
-                        new_link=res_u,
-                        canonical_id=work.get("canonical_id", ""),
-                    )
-                except Exception:
-                    pass
-        except Exception:
-            pass
+        res_u = _resolve_direct_source_url(
+            source_url,
+            title=work.get("title", ""),
+            source=work.get("source", ""),
+        )
+        if res_u:
+            source_url = res_u
+            work["link"] = res_u
+            try:
+                from nepal_news_store import update_article_link
+                update_article_link(
+                    old_link=item.get("link", ""),
+                    new_link=res_u,
+                    canonical_id=work.get("canonical_id", ""),
+                )
+            except Exception:
+                pass
+        else:
+            source_url = ""
+            work["link"] = ""
 
     raw_title = (work.get("title") or "").strip()
 

@@ -882,6 +882,93 @@ class TestSocialMediaUnification(unittest.TestCase):
             self.assertEqual(store.save_x_posts([misattributed_fb]), 0)
         m_guard.assert_not_called()
 
+    def test_x_fxtwitter_oembed_and_jina_fallbacks(self):
+        """Verifies FxTwitter/oEmbed enrichment and r.jina.ai profile discovery fallbacks when X/CDN block."""
+        from types import SimpleNamespace
+        import nepal_x_scanner as xs
+
+        acc = {
+            "handle": "Online_khabar",
+            "name": "Onlinekhabar",
+            "category": "Media Houses and News Outlets",
+            "type": "Media Houses and News Outlets",
+            "role": "News Portal",
+            "avatar_bg": "#b91c1c",
+            "initials": "OK",
+            "platform": "x",
+        }
+        sid = "2135325695907950970"
+
+        # 1. Profile discovery falls back to r.jina.ai when x.com/{handle} returns an empty JS shell
+        def _fake_disc_get(url, **kwargs):
+            if url.startswith("https://x.com/"):
+                return SimpleNamespace(status_code=200, text="<html><body>empty shell</body></html>")
+            if url.startswith("https://r.jina.ai/https://x.com/"):
+                return SimpleNamespace(
+                    status_code=200,
+                    text=f"[post](https://x.com/Online_khabar/status/{sid})",
+                )
+            return SimpleNamespace(status_code=404, text="")
+
+        disc_sess = mock.MagicMock()
+        disc_sess.get.side_effect = _fake_disc_get
+        with mock.patch("nepal_x_scanner._get_x_http_session", return_value=disc_sess), \
+             mock.patch("nepal_x_scanner._get_account_by_handle_map", return_value={"online_khabar": acc}):
+            cands = xs._discover_profile_tweet_candidates([acc], timeout_secs=5.0)
+        self.assertIn(sid, cands)
+
+        # 2. Enrichment uses FxTwitter when syndication CDN is 403
+        def _fake_fx_get(url, **kwargs):
+            if "api.fxtwitter.com" in url:
+                return SimpleNamespace(
+                    status_code=200,
+                    json=lambda: {
+                        "code": 200,
+                        "tweet": {
+                            "text": "Nepal parliament discusses new budget and governance reform bill today.",
+                            "author": {"screen_name": "Online_khabar", "name": "Onlinekhabar"},
+                            "likes": 42,
+                            "retweets": 7,
+                            "replies": 3,
+                            "views": 1200,
+                            "created_at": "Tue Dec 22 10:44:52 +0000 2026",
+                        },
+                    },
+                )
+            return SimpleNamespace(status_code=403, json=lambda: {"error": "Forbidden."})
+
+        fx_sess = mock.MagicMock()
+        fx_sess.get.side_effect = _fake_fx_get
+        with mock.patch("nepal_x_scanner._get_x_http_session", return_value=fx_sess), \
+             mock.patch("nepal_x_scanner._get_account_by_handle_map", return_value={"online_khabar": acc}), \
+             mock.patch("nepal_x_scanner._get_portal_x_handle_set", return_value=set()):
+            enriched_fx = xs._enrich_tweet_by_id(sid, known_handle="Online_khabar", known_account=acc)
+        self.assertIsNotNone(enriched_fx)
+        self.assertEqual(enriched_fx["likes"], 42)
+        self.assertEqual(enriched_fx["retweets"], 7)
+
+        # 3. Enrichment falls back to publish.twitter.com/oembed when both FxTwitter and CDN fail
+        def _fake_oembed_get(url, **kwargs):
+            if "publish.twitter.com/oembed" in url:
+                return SimpleNamespace(
+                    status_code=200,
+                    json=lambda: {
+                        "author_name": "Onlinekhabar",
+                        "author_url": "https://x.com/Online_khabar",
+                        "html": '<blockquote class="twitter-tweet"><p lang="en" dir="ltr">Nepal supreme court reviews constitution and election commission policy.</p></blockquote>',
+                    },
+                )
+            return SimpleNamespace(status_code=403, json=lambda: {"error": "Forbidden."})
+
+        oe_sess = mock.MagicMock()
+        oe_sess.get.side_effect = _fake_oembed_get
+        with mock.patch("nepal_x_scanner._get_x_http_session", return_value=oe_sess), \
+             mock.patch("nepal_x_scanner._get_account_by_handle_map", return_value={"online_khabar": acc}), \
+             mock.patch("nepal_x_scanner._get_portal_x_handle_set", return_value=set()):
+            enriched_oe = xs._enrich_tweet_by_id(sid, known_handle="Online_khabar", known_account=acc)
+        self.assertIsNotNone(enriched_oe)
+        self.assertIn("Nepal supreme court", enriched_oe["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

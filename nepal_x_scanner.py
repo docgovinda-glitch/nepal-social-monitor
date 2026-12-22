@@ -23,6 +23,7 @@ import threading
 import datetime
 import zoneinfo
 import re
+import html
 import ssl
 import urllib.request
 import urllib.parse
@@ -349,6 +350,148 @@ def _is_substantive_unmapped_x_post(clean_text: str) -> bool:
         return True
 
 
+_JINA_LOCK = threading.Lock()
+_JINA_COOLDOWN_UNTIL: float = 0.0
+_JINA_PROFILE_CURSOR: int = 0
+
+
+def _normalize_fxtwitter_tweet(payload: Any) -> Optional[Dict[str, Any]]:
+    """Normalizes FxTwitter or legacy syndication JSON into a unified tweet dict."""
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("text"):
+        return payload
+    tw = payload.get("tweet")
+    if not isinstance(tw, dict) or not tw.get("text"):
+        return None
+    author = tw.get("author") if isinstance(tw.get("author"), dict) else {}
+    out: Dict[str, Any] = {
+        "text": tw.get("text", ""),
+        "user": {
+            "screen_name": author.get("screen_name", ""),
+            "name": author.get("name", ""),
+        },
+        "favorite_count": tw.get("likes", 0) or 0,
+        "retweet_count": tw.get("retweets", 0) or 0,
+        "reply_count": tw.get("replies", 0) or 0,
+        "views": {"count": tw.get("views", 0) or 0},
+        "created_at": tw.get("created_at", ""),
+    }
+    quote = tw.get("quote")
+    if isinstance(quote, dict) and quote.get("text"):
+        q_author = quote.get("author") if isinstance(quote.get("author"), dict) else {}
+        out["quoted_tweet"] = {
+            "text": quote.get("text", ""),
+            "user": {
+                "name": q_author.get("name", ""),
+                "screen_name": q_author.get("screen_name", ""),
+            },
+        }
+    return out
+
+
+def _fetch_tweet_json_via_fallbacks(
+    sess: requests.Session,
+    sid: str,
+    handle: str = "",
+) -> Optional[Dict[str, Any]]:
+    """
+    Fetches authentic tweet JSON for `sid` using FxTwitter, legacy syndication CDN,
+    and Twitter oEmbed as ordered fallbacks.
+    """
+    clean_h = (handle or "").lstrip("@").strip() or "i"
+    # 1. FxTwitter API (structured JSON with engagement counts & created_at)
+    try:
+        r = sess.get(
+            f"https://api.fxtwitter.com/{clean_h}/status/{sid}",
+            verify=False,
+            timeout=(4.0, 8.0),
+        )
+        if r.status_code == 200:
+            norm = _normalize_fxtwitter_tweet(r.json())
+            if norm and norm.get("text"):
+                return norm
+    except Exception:
+        pass
+
+    # 2. Legacy Twitter syndication CDN (also supports unit-test mocks)
+    try:
+        r = sess.get(
+            f"https://cdn.syndication.twimg.com/tweet-result?id={sid}&token=4",
+            verify=False,
+            timeout=(2.5, 4.0),
+        )
+        if r.status_code == 200:
+            norm = _normalize_fxtwitter_tweet(r.json())
+            if norm and norm.get("text"):
+                return norm
+    except Exception:
+        pass
+
+    # 3. Official Twitter oEmbed endpoint
+    try:
+        target_url = f"https://x.com/{clean_h}/status/{sid}"
+        r = sess.get(
+            f"https://publish.twitter.com/oembed?url={urllib.parse.quote(target_url, safe='')}",
+            verify=False,
+            timeout=(4.0, 8.0),
+        )
+        if r.status_code == 200:
+            oj = r.json()
+            raw_html = str(oj.get("html") or "")
+            m_p = re.search(r"<p[^>]*>(.*?)</p>", raw_html, re.IGNORECASE | re.DOTALL)
+            if m_p:
+                p_text = re.sub(r"<br\s*/?>", "\n", m_p.group(1), flags=re.IGNORECASE)
+                p_text = re.sub(r"<[^>]+>", " ", p_text)
+                p_text = html.unescape(re.sub(r"[ \t]+", " ", p_text)).strip()
+                if p_text:
+                    author_url = str(oj.get("author_url") or "")
+                    m_au = re.search(r"(?:x|twitter)\.com/([A-Za-z0-9_]+)", author_url, re.IGNORECASE)
+                    screen_name = m_au.group(1) if m_au else ("" if clean_h == "i" else clean_h)
+                    return {
+                        "text": p_text,
+                        "user": {
+                            "screen_name": screen_name,
+                            "name": str(oj.get("author_name") or screen_name),
+                        },
+                        "favorite_count": 0,
+                        "retweet_count": 0,
+                        "reply_count": 0,
+                        "views": {"count": 0},
+                        "created_at": "",
+                    }
+    except Exception:
+        pass
+
+    return None
+
+
+def _fetch_x_profile_markdown_via_jina(sess: requests.Session, handle: str) -> str:
+    """Fetches rendered X profile text via r.jina.ai with rate-limit cooldown."""
+    global _JINA_COOLDOWN_UNTIL
+    clean_h = (handle or "").lstrip("@").strip()
+    if not clean_h:
+        return ""
+    now_ts = time.time()
+    with _JINA_LOCK:
+        if now_ts < _JINA_COOLDOWN_UNTIL:
+            return ""
+    try:
+        r = sess.get(
+            f"https://r.jina.ai/https://x.com/{clean_h}",
+            verify=False,
+            timeout=(4.0, 8.0),
+        )
+        if r.status_code == 200:
+            return r.text or ""
+        if r.status_code in (429, 403):
+            with _JINA_LOCK:
+                _JINA_COOLDOWN_UNTIL = time.time() + 60.0
+    except Exception:
+        pass
+    return ""
+
+
 def _enrich_tweet_by_id(
     sid: str,
     fallback_title: str = "",
@@ -357,19 +500,14 @@ def _enrich_tweet_by_id(
     known_handle: str = None,
     known_account: Dict[str, Any] = None
 ) -> Dict[str, Any]:
-    """Fetches real tweet JSON via Twitter syndication CDN endpoint and dynamically classifies it."""
+    """Fetches real tweet JSON via FxTwitter / syndication / oEmbed and dynamically classifies it."""
     now_npt = datetime.datetime.now(NEPAL_TZ)
-    
-    tweet_json = None
-    url = f"https://cdn.syndication.twimg.com/tweet-result?id={sid}&token=4"
-    try:
-        r = _get_x_http_session().get(url, verify=False, timeout=(2.5, 4.0))
-        if r.status_code == 200:
-            tweet_json = r.json()
-    except Exception:
-        pass
 
-    # STRICT AUTHENTICITY: If Twitter CDN does not return genuine tweet, reject completely
+    sess = _get_x_http_session()
+    hint_handle = known_handle or (known_account.get("handle") if isinstance(known_account, dict) else "") or ""
+    tweet_json = _fetch_tweet_json_via_fallbacks(sess, sid, handle=hint_handle)
+
+    # STRICT AUTHENTICITY: If no endpoint returns genuine tweet text, reject completely
     if not tweet_json or not tweet_json.get("text"):
         return None
 
@@ -729,7 +867,8 @@ def _discover_profile_tweet_candidates(
     active_accounts: List[Dict[str, Any]],
     timeout_secs: float = 16.0,
 ) -> Dict[str, Dict[str, Any]]:
-    """Scrapes recent tweet IDs from verified Nepali account profiles via keep-alive HTTP."""
+    """Scrapes recent tweet IDs from verified Nepali account profiles via direct HTTP + r.jina.ai fallback."""
+    global _JINA_PROFILE_CURSOR
     active_by_handle = {
         a["handle"].lower().lstrip("@"): a
         for a in active_accounts
@@ -737,37 +876,52 @@ def _discover_profile_tweet_candidates(
     }
     acc_map = _get_account_by_handle_map()
 
+    # Select a rotating slice of up to 15 accounts eligible for r.jina.ai fallback per cycle
+    jina_handles: set = set()
+    if active_accounts:
+        slice_size = min(15, len(active_accounts))
+        with _JINA_LOCK:
+            start_idx = _JINA_PROFILE_CURSOR % len(active_accounts)
+            _JINA_PROFILE_CURSOR = (start_idx + slice_size) % len(active_accounts)
+        for offset in range(slice_size):
+            a = active_accounts[(start_idx + offset) % len(active_accounts)]
+            h_raw = str(a.get("handle") or "").lstrip("@").strip().lower()
+            if h_raw:
+                jina_handles.add(h_raw)
+
+    def _extract_sids(raw_text: str, acc: Dict[str, Any], h: str, h_low: str) -> Dict[str, Dict[str, Any]]:
+        own_ids = re.findall(rf"/{re.escape(h)}/status/(\d{{18,20}})", raw_text, re.IGNORECASE)
+        pairs = re.findall(r"([A-Za-z0-9_]+)/status/(\d{18,20})", raw_text)
+        by_sid: Dict[str, Dict[str, Any]] = {}
+        for sid in own_ids:
+            by_sid[sid] = acc
+        for author_h, sid in pairs:
+            alow = author_h.lower()
+            if alow == h_low:
+                by_sid[sid] = acc
+            elif alow in active_by_handle or alow in acc_map:
+                by_sid.setdefault(sid, active_by_handle.get(alow) or acc_map[alow])
+        return by_sid
+
     def _fetch_profile_ids(acc: Dict[str, Any]):
         h = acc["handle"].lstrip("@")
         h_low = h.lower()
         sess = _get_x_http_session()
-        for attempt in range(2):
-            try:
-                r = sess.get(f"https://x.com/{h}", timeout=(3.0, 5.0))
-                own_ids = re.findall(rf"/{re.escape(h)}/status/(\d{{18,20}})", r.text, re.IGNORECASE)
-                pairs = re.findall(r"([A-Za-z0-9_]+)/status/(\d{18,20})", r.text)
+        by_sid: Dict[str, Dict[str, Any]] = {}
+        try:
+            r = sess.get(f"https://x.com/{h}", timeout=(3.0, 5.0))
+            by_sid = _extract_sids(r.text, acc, h, h_low)
+        except Exception:
+            by_sid = {}
 
-                by_sid: Dict[str, Dict[str, Any]] = {}
-                for sid in own_ids:
-                    by_sid[sid] = acc
-                for author_h, sid in pairs:
-                    alow = author_h.lower()
-                    if alow == h_low:
-                        by_sid[sid] = acc
-                    elif alow in active_by_handle or alow in acc_map:
-                        by_sid.setdefault(sid, active_by_handle.get(alow) or acc_map[alow])
+        if not by_sid and h_low in jina_handles:
+            md_text = _fetch_x_profile_markdown_via_jina(sess, h)
+            if md_text:
+                by_sid = _extract_sids(md_text, acc, h, h_low)
 
-                if not by_sid and len(r.text) < 100000 and attempt == 0:
-                    time.sleep(0.25)
-                    continue
-
-                sorted_items = sorted(by_sid.items(), key=lambda kv: int(kv[0]), reverse=True)
-                return sorted_items[:12]
-            except Exception:
-                if attempt == 0:
-                    time.sleep(0.25)
-                    continue
-                return []
+        if by_sid:
+            sorted_items = sorted(by_sid.items(), key=lambda kv: int(kv[0]), reverse=True)
+            return sorted_items[:12]
         return []
 
     batches = _run_pool_bounded(_fetch_profile_ids, active_accounts, max_workers=20, timeout_secs=timeout_secs)

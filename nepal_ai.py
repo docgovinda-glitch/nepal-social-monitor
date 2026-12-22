@@ -2943,13 +2943,24 @@ def generate_whatsapp_roundup_draft(
     if not picked:
         return {"ok": False, "draft_text": "", "error": "No stories selected."}
 
+    def _clean_story_link(it: Dict[str, Any], hl: str) -> str:
+        lnk = str(it.get("link") or "").strip()
+        if lnk and "news.google.com" in lnk.lower():
+            try:
+                from nepal_fetcher import resolve_google_news_url
+                res_u = resolve_google_news_url(lnk, title=hl)
+                lnk = res_u if (res_u and "news.google.com" not in res_u.lower()) else ""
+            except Exception:
+                lnk = ""
+        return lnk
+
     def _deterministic_fallback() -> str:
         lines = [f"*🇳🇵 NEPAL {period_label.upper()} BRIEFING*", ""]
         for idx, it in enumerate(picked, 1):
             hl = re.sub(r"\s+", " ", str(it.get("headline_en") or it.get("title") or "")).strip()
             src = str(it.get("source") or "").strip()
             cat = str(it.get("app_category") or it.get("category") or "").strip()
-            lnk = str(it.get("link") or "").strip()
+            lnk = _clean_story_link(it, hl)
             lines.append(f"{idx}. *{hl}* ({src} · {cat})")
             if lnk:
                 lines.append(lnk)
@@ -2971,7 +2982,7 @@ def generate_whatsapp_roundup_draft(
         src = str(it.get("source") or "").strip()
         cat = str(it.get("app_category") or it.get("category") or "").strip()
         snip = re.sub(r"\s+", " ", str(it.get("content") or it.get("summary") or "")).strip()[:180]
-        lnk = str(it.get("link") or "").strip()
+        lnk = _clean_story_link(it, hl)
         story_lines.append(f"{idx}. [{cat} | {src}] {hl} — {snip} | URL: {lnk}")
 
     messages = [

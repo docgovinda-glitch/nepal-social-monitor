@@ -232,21 +232,28 @@ def _fetch_x_account_posts(acc: Dict[str, Any], hours_cutoff: int = 48) -> List[
     now_npt = datetime.datetime.now(NEPAL_TZ)
     cutoff_dt = now_npt - datetime.timedelta(hours=hours_cutoff)
 
-    # 1. Direct profile scrape for Snowflake IDs
+    # 1. Direct profile scrape for Snowflake IDs, with r.jina.ai fallback
     try:
-        r = sess.get(f"https://x.com/{handle}", timeout=(3.0, 5.0))
-        own_ids = re.findall(rf"/{re.escape(handle)}/status/(\d{{18,20}})", r.text, re.IGNORECASE)
-        for sid in set(own_ids[:5]):
+        from nepal_x_scanner import _fetch_tweet_json_via_fallbacks, _fetch_x_profile_markdown_via_jina
+        own_ids: List[str] = []
+        try:
+            r = sess.get(f"https://x.com/{handle}", timeout=(3.0, 5.0))
+            own_ids = re.findall(rf"/{re.escape(handle)}/status/(\d{{18,20}})", r.text, re.IGNORECASE)
+        except Exception:
+            own_ids = []
+        if not own_ids:
+            md_text = _fetch_x_profile_markdown_via_jina(sess, handle)
+            if md_text:
+                own_ids = re.findall(rf"/{re.escape(handle)}/status/(\d{{18,20}})", md_text, re.IGNORECASE)
+        for sid in list(dict.fromkeys(own_ids))[:5]:
             sid_dt = _decode_snowflake_dt(sid)
             if sid_dt and sid_dt < cutoff_dt:
                 continue
-            
-            # Enrich via Twitter CDN
+
+            # Enrich via FxTwitter / Twitter CDN / oEmbed
             try:
-                cdn_url = f"https://cdn.syndication.twimg.com/tweet-result?id={sid}&token=4"
-                tr = sess.get(cdn_url, timeout=(2.5, 4.0))
-                if tr.status_code == 200:
-                    tj = tr.json()
+                tj = _fetch_tweet_json_via_fallbacks(sess, sid, handle=handle)
+                if tj:
                     raw_t = (tj.get("text") or "").strip()
                     clean_t = _clean_syndication_text(raw_t)
                     is_news, _, cat = is_news_post(clean_t, "")
