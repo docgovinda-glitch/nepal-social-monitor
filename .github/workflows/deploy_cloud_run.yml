@@ -6,17 +6,13 @@ on:
       - main
     paths:
       - '**.py'
+      - '!retention_cleanup.py'
+      - '!tests/**'
       - 'requirements.txt'
       - 'Dockerfile'
       - '.dockerignore'
       - '.streamlit/**'
       - 'static/**'
-    paths-ignore:
-      - 'retention_cleanup.py'
-      - 'tests/**'
-      - 'cloudflare_cron/**'
-      - 'docs/**'
-      - '**.md'
   workflow_dispatch:
 
 concurrency:
