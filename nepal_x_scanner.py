@@ -354,6 +354,12 @@ _JINA_LOCK = threading.Lock()
 _JINA_COOLDOWN_UNTIL: float = 0.0
 _JINA_PROFILE_CURSOR: int = 0
 
+_FXTWITTER_LOCK = threading.Lock()
+_FXTWITTER_CONSECUTIVE_FAILS: int = 0
+_FXTWITTER_COOLDOWN_UNTIL: float = 0.0
+_FXTWITTER_FAIL_THRESHOLD: int = 3
+_FXTWITTER_COOLDOWN_SECS: float = 600.0
+
 
 def _normalize_fxtwitter_tweet(payload: Any) -> Optional[Dict[str, Any]]:
     """Normalizes FxTwitter or legacy syndication JSON into a unified tweet dict."""
@@ -390,29 +396,51 @@ def _normalize_fxtwitter_tweet(payload: Any) -> Optional[Dict[str, Any]]:
     return out
 
 
+def _is_fxtwitter_in_cooldown() -> bool:
+    with _FXTWITTER_LOCK:
+        return time.time() < _FXTWITTER_COOLDOWN_UNTIL
+
+
+def _record_fxtwitter_result(success: bool) -> None:
+    global _FXTWITTER_CONSECUTIVE_FAILS, _FXTWITTER_COOLDOWN_UNTIL
+    with _FXTWITTER_LOCK:
+        if success:
+            _FXTWITTER_CONSECUTIVE_FAILS = 0
+            return
+        _FXTWITTER_CONSECUTIVE_FAILS += 1
+        if _FXTWITTER_CONSECUTIVE_FAILS >= _FXTWITTER_FAIL_THRESHOLD:
+            _FXTWITTER_COOLDOWN_UNTIL = time.time() + _FXTWITTER_COOLDOWN_SECS
+            _FXTWITTER_CONSECUTIVE_FAILS = 0
+
+
 def _fetch_tweet_json_via_fallbacks(
     sess: requests.Session,
     sid: str,
     handle: str = "",
 ) -> Optional[Dict[str, Any]]:
     """
-    Fetches authentic tweet JSON for `sid` using FxTwitter, legacy syndication CDN,
-    and Twitter oEmbed as ordered fallbacks.
+    Fetches authentic tweet JSON for `sid` using FxTwitter (with circuit-breaker cooldown),
+    legacy syndication CDN, and Twitter oEmbed as ordered fallbacks.
     """
     clean_h = (handle or "").lstrip("@").strip() or "i"
     # 1. FxTwitter API (structured JSON with engagement counts & created_at)
-    try:
-        r = sess.get(
-            f"https://api.fxtwitter.com/{clean_h}/status/{sid}",
-            verify=False,
-            timeout=(4.0, 8.0),
-        )
-        if r.status_code == 200:
-            norm = _normalize_fxtwitter_tweet(r.json())
-            if norm and norm.get("text"):
-                return norm
-    except Exception:
-        pass
+    if not _is_fxtwitter_in_cooldown():
+        try:
+            r = sess.get(
+                f"https://api.fxtwitter.com/{clean_h}/status/{sid}",
+                verify=False,
+                timeout=(2.0, 3.0),
+            )
+            if r.status_code == 200:
+                norm = _normalize_fxtwitter_tweet(r.json())
+                if norm and norm.get("text"):
+                    _record_fxtwitter_result(True)
+                    return norm
+                _record_fxtwitter_result(False)
+            elif r.status_code in (429, 500, 502, 503, 504):
+                _record_fxtwitter_result(False)
+        except Exception:
+            _record_fxtwitter_result(False)
 
     # 2. Legacy Twitter syndication CDN (also supports unit-test mocks)
     try:
@@ -428,13 +456,13 @@ def _fetch_tweet_json_via_fallbacks(
     except Exception:
         pass
 
-    # 3. Official Twitter oEmbed endpoint
+    # 3. Official Twitter oEmbed endpoint (text + author only, no engagement metrics)
     try:
         target_url = f"https://x.com/{clean_h}/status/{sid}"
         r = sess.get(
             f"https://publish.twitter.com/oembed?url={urllib.parse.quote(target_url, safe='')}",
             verify=False,
-            timeout=(4.0, 8.0),
+            timeout=(3.0, 5.0),
         )
         if r.status_code == 200:
             oj = r.json()
@@ -459,6 +487,7 @@ def _fetch_tweet_json_via_fallbacks(
                         "reply_count": 0,
                         "views": {"count": 0},
                         "created_at": "",
+                        "_source_provider": "oembed",
                     }
     except Exception:
         pass
@@ -751,9 +780,11 @@ def _enrich_tweet_by_id(
 
     clean_sid = str(sid).strip()
     canon_id = clean_sid if clean_sid.startswith("x_") else f"x_{clean_sid}"
+    source_provider = str(tweet_json.get("_source_provider") or "").strip().lower()
+    is_real_api = not (source_provider == "oembed" and likes == 0 and retweets == 0 and replies == 0)
     return {
         "id": canon_id,
-        "is_real_api": True,
+        "is_real_api": is_real_api,
         "author_name": author_name,
         "handle": disp_handle,
         "raw_handle": clean_handle,
@@ -964,6 +995,118 @@ def _discover_bing_tweet_candidates(timeout_secs: float = 12.0) -> List[Tuple[st
     return out
 
 
+_GNEWS_X_SEARCH_QUERIES: List[str] = [
+    "site:x.com Nepal politics when:2d",
+    "site:x.com Nepal government when:2d",
+    "site:x.com Nepal parliament when:2d",
+    "site:x.com Nepal India when:2d",
+    "site:x.com Nepal China when:2d",
+    "site:x.com Nepal Pakistan OR Bangladesh when:2d",
+    "site:x.com Nepal economy OR budget OR NRB when:2d",
+    "site:x.com Nepal diplomacy OR foreign ministry when:2d",
+    'site:x.com "Balen Shah" OR "KP Oli" OR "Prachanda" when:2d',
+    'site:x.com "नेपाल" सरकार OR संसद OR राजनीति when:2d',
+    'site:x.com "नेपाल" "भारत" OR "चीन" when:2d',
+    'site:x.com "नेपाल" अर्थतन्त्र OR निर्वाचन when:2d',
+]
+
+
+def _discover_gnews_x_tweet_candidates(
+    timeout_secs: float = 16.0,
+    max_resolve: int = 45,
+) -> List[Tuple[str, str, str, str]]:
+    """
+    Discovers authentic Nepal X status IDs via Google News RSS (`site:x.com`) and
+    resolves wrapped `news.google.com/rss/articles/...` links to canonical `x.com/<handle>/status/<sid>` URLs.
+    """
+    def _fetch_gnews_entries(q: str) -> List[Tuple[str, str]]:
+        url = (
+            f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}"
+            "&hl=en-IN&gl=NP&ceid=NP:en"
+        )
+        try:
+            r = _get_x_http_session().get(url, verify=False, timeout=(3.0, 5.0))
+            if r.status_code != 200:
+                return []
+            f = feedparser.parse(r.content)
+            pairs: List[Tuple[str, str]] = []
+            for it in (f.entries or [])[:20]:
+                link = str(getattr(it, "link", "") or "").strip()
+                title = str(getattr(it, "title", "") or "").strip()
+                src_obj = getattr(it, "source", None)
+                src_title = (
+                    (src_obj.get("title", "") if isinstance(src_obj, dict) else getattr(src_obj, "title", "")) or ""
+                ).lower()
+                src_href = (
+                    (src_obj.get("href", "") if isinstance(src_obj, dict) else getattr(src_obj, "href", "")) or ""
+                ).lower()
+                if not link:
+                    continue
+                if "x.com" in link.lower() or "twitter.com" in link.lower():
+                    pairs.append((link, title))
+                elif "news.google.com/rss/articles/" in link.lower():
+                    if (
+                        src_title in ("x", "twitter", "x (formerly twitter)")
+                        or "x.com" in src_href
+                        or "twitter.com" in src_href
+                    ):
+                        pairs.append((link, title))
+            return pairs
+        except Exception:
+            return []
+
+    raw_batches = _run_pool_bounded(
+        _fetch_gnews_entries,
+        _GNEWS_X_SEARCH_QUERIES,
+        max_workers=8,
+        timeout_secs=min(8.0, timeout_secs),
+    )
+
+    seen_links = set()
+    to_resolve: List[Tuple[str, str]] = []
+    out: List[Tuple[str, str, str, str]] = []
+    status_re = re.compile(r"(?:x|twitter)\.com/([A-Za-z0-9_]+)/status/(\d{16,22})", re.IGNORECASE)
+
+    for batch in raw_batches:
+        for link, title in (batch or []):
+            if link in seen_links:
+                continue
+            seen_links.add(link)
+            m = status_re.search(link)
+            if m:
+                out.append((m.group(2), m.group(1), title, link))
+            elif len(to_resolve) < max_resolve:
+                to_resolve.append((link, title))
+
+    if not to_resolve:
+        return out
+
+    try:
+        from nepal_fetcher import resolve_google_news_url
+    except Exception:
+        return out
+
+    def _resolve_one(item: Tuple[str, str]) -> Optional[Tuple[str, str, str, str]]:
+        raw_link, title = item
+        try:
+            resolved = resolve_google_news_url(raw_link, timeout=4.0, title=title)
+            if not resolved:
+                return None
+            m = status_re.search(resolved)
+            if m:
+                return (m.group(2), m.group(1), title, resolved)
+        except Exception:
+            pass
+        return None
+
+    remaining_budget = max(4.0, timeout_secs - 4.0)
+    resolved_items = _run_pool_bounded(_resolve_one, to_resolve, max_workers=10, timeout_secs=remaining_budget)
+    for rec in resolved_items:
+        if rec:
+            out.append(rec)
+    return out
+
+
 def _select_tweet_ids_to_enrich(
     candidate_sids: List[str],
     existing_map: Optional[Dict[str, Any]] = None,
@@ -1151,13 +1294,15 @@ def scan_popular_nepal_x_posts(force_refresh: bool = False, on_progress=None) ->
         active_accounts = TOP_NEPAL_X_ACCOUNTS
     discovery_accounts = _with_portal_x_accounts(active_accounts)
 
-    # Run account profile harvesting and Bing RSS discovery concurrently
+    # Run account profile harvesting, Bing RSS, and Google News site:x.com discovery concurrently
     profile_candidates: Dict[str, Dict[str, Any]] = {}
     bing_candidates: List[Tuple[str, str, str, str]] = []
-    disc_pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+    gnews_x_candidates: List[Tuple[str, str, str, str]] = []
+    disc_pool = concurrent.futures.ThreadPoolExecutor(max_workers=3)
     try:
         f_profiles = disc_pool.submit(_discover_profile_tweet_candidates, discovery_accounts, 18.0)
         f_bing = disc_pool.submit(_discover_bing_tweet_candidates, 12.0)
+        f_gnews_x = disc_pool.submit(_discover_gnews_x_tweet_candidates, 16.0, 45)
         try:
             profile_candidates = f_profiles.result(timeout=26.0) or {}
         except Exception:
@@ -1166,10 +1311,14 @@ def scan_popular_nepal_x_posts(force_refresh: bool = False, on_progress=None) ->
             bing_candidates = f_bing.result(timeout=20.0) or []
         except Exception:
             bing_candidates = []
+        try:
+            gnews_x_candidates = f_gnews_x.result(timeout=24.0) or []
+        except Exception:
+            gnews_x_candidates = []
     finally:
         disc_pool.shutdown(wait=False, cancel_futures=True)
 
-    # Merge candidates with monitored account metadata taking precedence over Bing fallback
+    # Merge candidates with monitored account metadata taking precedence over RSS fallbacks
     merged_meta: Dict[str, Dict[str, Any]] = {}
     for sid, acc in profile_candidates.items():
         merged_meta[sid] = {
@@ -1179,7 +1328,7 @@ def scan_popular_nepal_x_posts(force_refresh: bool = False, on_progress=None) ->
             "fallback_title": "",
             "fallback_url": "",
         }
-    for sid, h, title, link in bing_candidates:
+    for sid, h, title, link in list(bing_candidates) + list(gnews_x_candidates):
         if sid not in merged_meta:
             merged_meta[sid] = {
                 "sid": sid,
@@ -1189,40 +1338,39 @@ def scan_popular_nepal_x_posts(force_refresh: bool = False, on_progress=None) ->
                 "fallback_url": link,
             }
 
-    if not merged_meta:
-        return []
-
-    existing_map = _load_existing_x_refresh_map(list(merged_meta.keys()))
-    target_sids = _select_tweet_ids_to_enrich(list(merged_meta.keys()), existing_map=existing_map, now_npt=now_npt)
-    enrich_items = [merged_meta[sid] for sid in target_sids if sid in merged_meta]
-
-    def _worker_enrich(meta: Dict[str, Any]):
-        return _enrich_tweet_by_id(
-            meta["sid"],
-            fallback_title=meta["fallback_title"],
-            fallback_url=meta["fallback_url"],
-            known_handle=meta["known_handle"],
-            known_account=meta["known_account"],
-        )
-
-    enriched = _run_pool_bounded(_worker_enrich, enrich_items, max_workers=24, timeout_secs=20.0, on_item=on_progress)
-
     all_posts: List[Dict[str, Any]] = []
     batch_signals: List[Dict[str, Any]] = []
     seen_ids = set()
     seen_texts = set()
-    for p in enriched:
-        if not p or not p.get("text"):
-            continue
-        sigs = p.pop("_discovery_signals", None)
-        if sigs:
-            batch_signals.extend(sigs)
-        sid = p.get("id")
-        norm = p["text"][:40].lower()
-        if sid and sid not in seen_ids and norm not in seen_texts:
-            seen_ids.add(sid)
-            seen_texts.add(norm)
-            all_posts.append(p)
+
+    if merged_meta:
+        existing_map = _load_existing_x_refresh_map(list(merged_meta.keys()))
+        target_sids = _select_tweet_ids_to_enrich(list(merged_meta.keys()), existing_map=existing_map, now_npt=now_npt)
+        enrich_items = [merged_meta[sid] for sid in target_sids if sid in merged_meta]
+
+        def _worker_enrich(meta: Dict[str, Any]):
+            return _enrich_tweet_by_id(
+                meta["sid"],
+                fallback_title=meta["fallback_title"],
+                fallback_url=meta["fallback_url"],
+                known_handle=meta["known_handle"],
+                known_account=meta["known_account"],
+            )
+
+        enriched = _run_pool_bounded(_worker_enrich, enrich_items, max_workers=24, timeout_secs=20.0, on_item=on_progress)
+
+        for p in enriched:
+            if not p or not p.get("text"):
+                continue
+            sigs = p.pop("_discovery_signals", None)
+            if sigs:
+                batch_signals.extend(sigs)
+            sid = p.get("id")
+            norm = p["text"][:40].lower()
+            if sid and sid not in seen_ids and norm not in seen_texts:
+                seen_ids.add(sid)
+                seen_texts.add(norm)
+                all_posts.append(p)
 
     if batch_signals:
         try:
@@ -1231,10 +1379,12 @@ def scan_popular_nepal_x_posts(force_refresh: bool = False, on_progress=None) ->
         except Exception:
             pass
 
-    # Advance the unified circular social loop (Facebook + X news posts)
+    # Advance the unified circular social loop (Facebook + X news posts) even if X candidate discovery returned empty
+    social_fb_cnt = 0
+    social_x_cnt = 0
     try:
         from nepal_social_scanner import scan_social_batch
-        social_posts, _ = scan_social_batch(batch_size=25)
+        social_posts, _ = scan_social_batch(batch_size=40)
         for sp in (social_posts or []):
             sid = sp.get("id")
             norm = sp.get("text", "")[:40].lower()
@@ -1242,8 +1392,18 @@ def scan_popular_nepal_x_posts(force_refresh: bool = False, on_progress=None) ->
                 seen_ids.add(sid)
                 seen_texts.add(norm)
                 all_posts.append(sp)
+                if str(sp.get("platform") or "").lower() == "facebook":
+                    social_fb_cnt += 1
+                else:
+                    social_x_cnt += 1
     except Exception:
         pass
+
+    print(
+        f"[SOCIAL_SCAN] profile_ids={len(profile_candidates)} bing_ids={len(bing_candidates)} "
+        f"gnews_x_ids={len(gnews_x_candidates)} merged={len(merged_meta)} "
+        f"social_batch_fb={social_fb_cnt} social_batch_x={social_x_cnt} total={len(all_posts)}"
+    )
 
     # Sort strictly descending by newest publication time
     all_posts.sort(key=lambda x: x["published_dt"], reverse=True)

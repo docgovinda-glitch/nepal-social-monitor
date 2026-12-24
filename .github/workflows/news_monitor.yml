@@ -91,3 +91,24 @@ jobs:
           GREEN_API_SENDING_ENABLED: "false"
         run: |
           python nepal_news_scheduler.py
+
+      - name: Optional Apify Facebook sync (budget-guarded free tier)
+        env:
+          APIFY_API_TOKEN: ${{ secrets.APIFY_API_TOKEN }}
+          APIFY_FB_MAX_PAGES_PER_RUN: "8"
+          APIFY_FB_RESULTS_LIMIT: "2"
+          APIFY_FB_INTERVAL_HOURS: "12"
+          APIFY_FB_LOOKBACK_HOURS: "24"
+          APIFY_FB_MONTHLY_BUDGET_USD: "4.50"
+          SUPABASE_MANAGEMENT_TOKEN: ${{ secrets.SUPABASE_MANAGEMENT_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_DB_USER: ${{ secrets.SUPABASE_DB_USER }}
+          SUPABASE_POOLER_HOST: ${{ secrets.SUPABASE_POOLER_HOST }}
+          SUPABASE_DB_PORT: ${{ secrets.SUPABASE_DB_PORT }}
+        run: |
+          if [ -n "$APIFY_API_TOKEN" ]; then
+            python nepal_social_scanner.py --apify-fb-sync --respect-schedule
+          else
+            echo "APIFY_API_TOKEN not configured; skipping optional Apify Facebook sync."
+          fi

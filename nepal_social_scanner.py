@@ -104,10 +104,12 @@ def is_news_post(title: str, text: str) -> Tuple[bool, float, str]:
     if len(full_text) < 15:
         return False, 0.0, "Uncategorized"
 
-    # 1. Check for pure greetings without policy substance
-    for pat in _GREETING_PATTERNS:
-        if re.search(pat, full_text, re.IGNORECASE) and len(full_text) < 120:
-            return False, 0.1, "Uncategorized"
+    # 1. Check for pure greetings without policy/news substance (exclude generic country name alone)
+    dev_sub = sum(1 for kw in _NEWS_KEYWORDS_DEV if kw != "नेपाल" and kw in full_text)
+    en_sub = sum(1 for kw in _NEWS_KEYWORDS_EN if kw != "nepal" and kw in full_text.lower())
+    has_greeting = any(re.search(pat, full_text, re.IGNORECASE) for pat in _GREETING_PATTERNS)
+    if has_greeting and (dev_sub + en_sub) == 0:
+        return False, 0.1, "Uncategorized"
 
     # 2. Score news relevance
     score = 0.0
@@ -438,6 +440,19 @@ def _is_matching_facebook_entry(link: str, title: str, acc: Dict[str, Any], sour
         return False
     if handle and re.search(rf"(?:^|[/?=&]){re.escape(handle)}(?:$|[/?&#])", norm_link):
         return True
+    # Reject Facebook groups and explicit foreign page slugs (e.g. fan pages mentioning the person in title)
+    if handle and not handle.isdigit():
+        m_path = re.search(r"(?:facebook|fb)\.com/([^/?#]+)", norm_link)
+        if m_path:
+            seg = m_path.group(1).lower()
+            reserved_segs = {
+                "permalink.php", "story.php", "photo.php", "profile.php",
+                "watch", "share", "reel", "reels", "videos", "photo", "events", "marketplace",
+            }
+            if seg == "groups":
+                return False
+            if seg not in reserved_segs and seg != handle:
+                return False
     if name and len(name) >= 3 and name in title_low:
         return True
     if any(al in title_low for al in nepali_aliases):
@@ -461,9 +476,22 @@ def _build_facebook_post_from_entry(
 
     raw_title = getattr(entry, "title", "")
     summary = getattr(entry, "summary", "")
-    link = getattr(entry, "link", f"https://www.facebook.com/{handle}")
+    raw_link = getattr(entry, "link", f"https://www.facebook.com/{handle}")
     src_obj = getattr(entry, "source", None)
     source_title = (src_obj.get("title", "") if isinstance(src_obj, dict) else getattr(src_obj, "title", "")) or ""
+
+    link = raw_link
+    if (
+        "news.google.com/rss/articles/" in (raw_link or "").lower()
+        and (not source_title or "facebook" in source_title.lower() or "fb.com" in source_title.lower())
+    ):
+        try:
+            from nepal_fetcher import resolve_google_news_url
+            resolved_link = resolve_google_news_url(raw_link, timeout=4.0, title=raw_title)
+            if resolved_link:
+                link = resolved_link
+        except Exception:
+            link = raw_link
 
     clean_title = _clean_syndication_text(raw_title)
     clean_summary = _clean_syndication_text(summary)
@@ -531,6 +559,11 @@ def _fetch_facebook_page_posts(acc: Dict[str, Any], hours_cutoff: int = 48) -> L
     q_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(g_query)}&hl=en-IN&gl=NP&ceid=NP:en"
     try:
         feed = feedparser.parse(q_url)
+        if not getattr(feed, "entries", None) and getattr(feed, "bozo", False):
+            sess = _get_social_http_session()
+            r = sess.get(q_url, verify=False, timeout=8)
+            if r.status_code == 200:
+                feed = feedparser.parse(r.content)
         for entry in feed.entries[:8]:
             post = _build_facebook_post_from_entry(entry, acc, now_npt, cutoff_dt, author_type)
             if post and post["id"] not in seen_pids:
@@ -845,4 +878,376 @@ def scan_popular_nepal_social_posts(force_refresh: bool = False, on_progress=Non
 
 # Backwards compatibility alias
 scan_popular_nepal_x_posts = scan_popular_nepal_social_posts
+
+
+# =====================================================================
+# Optional Tiered Apify Facebook Pages Provider ($5/mo Free-Tier Guard)
+# =====================================================================
+
+def _get_apify_config() -> Dict[str, Any]:
+    """Reads Apify Facebook scraper config from env/secrets without failing when unset."""
+    def _env(key: str, default: str = "") -> str:
+        val = (os.getenv(key) or "").strip()
+        if val:
+            return val
+        try:
+            from nepal_news_store import get_env_variable
+            return str(get_env_variable(key, default) or default).strip()
+        except Exception:
+            return default
+
+    def _int_env(key: str, default: int, lo: int, hi: int) -> int:
+        try:
+            return max(lo, min(hi, int(_env(key, str(default)))))
+        except Exception:
+            return default
+
+    def _float_env(key: str, default: float, lo: float, hi: float) -> float:
+        try:
+            return max(lo, min(hi, float(_env(key, str(default)))))
+        except Exception:
+            return default
+
+    return {
+        "token": _env("APIFY_API_TOKEN"),
+        "actor": _env("APIFY_FB_ACTOR", "apify/facebook-posts-scraper"),
+        "max_pages_per_run": _int_env("APIFY_FB_MAX_PAGES_PER_RUN", 8, 1, 58),
+        "results_limit": _int_env("APIFY_FB_RESULTS_LIMIT", 2, 1, 20),
+        "interval_hours": _int_env("APIFY_FB_INTERVAL_HOURS", 12, 1, 24),
+        "monthly_budget_usd": _float_env("APIFY_FB_MONTHLY_BUDGET_USD", 4.50, 0.10, 100.0),
+        "lookback_hours": _int_env("APIFY_FB_LOOKBACK_HOURS", 24, 6, 168),
+    }
+
+
+def _facebook_account_to_url(acc: Dict[str, Any]) -> str:
+    """Converts a monitored Facebook account dict to its canonical public page/profile URL."""
+    explicit_url = str(acc.get("url") or acc.get("profile_url") or "").strip()
+    if explicit_url and ("facebook.com" in explicit_url.lower() or "fb.com" in explicit_url.lower()):
+        return explicit_url
+    handle = str(acc.get("handle") or "").lstrip("@").strip()
+    if not handle:
+        return ""
+    if handle.isdigit():
+        return f"https://www.facebook.com/profile.php?id={handle}"
+    return f"https://www.facebook.com/{handle}/"
+
+
+def get_apify_monthly_usage(token: Optional[str] = None, timeout: float = 10.0) -> Dict[str, Any]:
+    """Queries Apify's free usage endpoint to track monthly credit spend against the $5 free tier."""
+    tok = (token or _get_apify_config()["token"] or "").strip()
+    if not tok:
+        return {"ok": False, "error": "APIFY_API_TOKEN is not configured.", "used_usd": 0.0, "cycle": {}}
+    sess = _get_social_http_session()
+    try:
+        r = sess.get(
+            "https://api.apify.com/v2/users/me/usage/monthly",
+            params={"token": tok},
+            timeout=timeout,
+        )
+        if r.status_code != 200:
+            return {
+                "ok": False,
+                "error": f"Apify usage API returned HTTP {r.status_code}.",
+                "used_usd": 0.0,
+                "cycle": {},
+            }
+        data = (r.json() or {}).get("data") or {}
+        used = data.get("totalUsageCreditsUsdAfterVolumeDiscount")
+        if used is None:
+            used = data.get("totalUsageCreditsUsdBeforeVolumeDiscount") or 0.0
+        return {
+            "ok": True,
+            "error": "",
+            "used_usd": round(float(used or 0.0), 4),
+            "cycle": data.get("usageCycle") or {},
+            "services": data.get("monthlyServiceUsage") or {},
+        }
+    except Exception as exc:
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "used_usd": 0.0, "cycle": {}}
+
+
+def _select_apify_fb_batch(
+    fb_accounts: List[Dict[str, Any]],
+    max_pages: int,
+    interval_hours: int = 6,
+    now_ts: Optional[float] = None,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Selects a time-slotted rotating batch of Facebook pages so all pages rotate evenly."""
+    if not fb_accounts:
+        return [], 0
+    size = max(1, min(max_pages, len(fb_accounts)))
+    slot_secs = max(3600, interval_hours * 3600)
+    slot = int((now_ts if now_ts is not None else time.time()) // slot_secs)
+    start_idx = (slot * size) % len(fb_accounts)
+    end_idx = start_idx + size
+    if end_idx <= len(fb_accounts):
+        return fb_accounts[start_idx:end_idx], start_idx
+    return fb_accounts[start_idx:] + fb_accounts[: end_idx % len(fb_accounts)], start_idx
+
+
+def estimate_apify_fb_run_plan() -> Dict[str, Any]:
+    """Returns a zero-cost dry-run summary of the next scheduled Apify Facebook batch."""
+    cfg = _get_apify_config()
+    fb_accounts = [a for a in get_monitored_social_accounts(enabled_only=True) if str(a.get("platform") or "").lower() == "facebook"]
+    batch, start_idx = _select_apify_fb_batch(fb_accounts, cfg["max_pages_per_run"], cfg["interval_hours"])
+    runs_per_month = (24 / cfg["interval_hours"]) * 30
+    max_posts_month = int(runs_per_month * len(batch) * cfg["results_limit"])
+    return {
+        "configured": bool(cfg["token"]),
+        "actor": cfg["actor"],
+        "total_fb_accounts": len(fb_accounts),
+        "batch_start_index": start_idx,
+        "batch_size": len(batch),
+        "batch_handles": [a.get("handle") for a in batch],
+        "results_limit": cfg["results_limit"],
+        "interval_hours": cfg["interval_hours"],
+        "monthly_budget_usd": cfg["monthly_budget_usd"],
+        "max_theoretical_posts_month": max_posts_month,
+    }
+
+
+def _match_apify_fb_account(item: Dict[str, Any], batch_accounts: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Matches an Apify dataset item back to its monitored account dict."""
+    candidates = [
+        str(item.get("facebookUrl") or ""),
+        str(item.get("url") or ""),
+        str((item.get("user") or {}).get("profileUrl") or "") if isinstance(item.get("user"), dict) else "",
+        str(item.get("pageName") or ""),
+    ]
+    joined = " ".join(candidates).lower()
+    for acc in batch_accounts:
+        h = str(acc.get("handle") or "").lstrip("@").strip().lower()
+        name = str(acc.get("name") or "").strip().lower()
+        if h and re.search(rf"(?:^|[/?=&\s]){re.escape(h)}(?:$|[/?&#\s])", joined):
+            return acc
+        if name and len(name) >= 3 and name in joined:
+            return acc
+    return None
+
+
+def _normalize_apify_fb_item(
+    item: Dict[str, Any],
+    batch_accounts: List[Dict[str, Any]],
+    now_npt: datetime.datetime,
+    cutoff_dt: datetime.datetime,
+) -> Optional[Dict[str, Any]]:
+    """Converts one `apify/facebook-posts-scraper` item into our canonical `x_posts` schema."""
+    if not isinstance(item, dict) or item.get("error"):
+        return None
+    acc = _match_apify_fb_account(item, batch_accounts)
+    if not acc:
+        return None
+
+    raw_text = str(item.get("text") or item.get("message") or "").strip()
+    if len(raw_text) < 15:
+        return None
+    clean_text = _clean_syndication_text(raw_text)
+    is_news, _, cat = is_news_post("", clean_text)
+    if not is_news:
+        return None
+
+    pub_dt: Optional[datetime.datetime] = None
+    ts_val = item.get("timestamp")
+    if ts_val is not None:
+        try:
+            pub_dt = datetime.datetime.fromtimestamp(float(ts_val), tz=datetime.timezone.utc).astimezone(NEPAL_TZ)
+        except Exception:
+            pub_dt = None
+    if pub_dt is None and item.get("time"):
+        try:
+            from dateutil import parser as dt_parser
+            pub_dt = dt_parser.parse(str(item["time"])).astimezone(NEPAL_TZ)
+        except Exception:
+            pub_dt = None
+    pub_dt = pub_dt or now_npt
+    if pub_dt < cutoff_dt or pub_dt > now_npt + datetime.timedelta(minutes=15):
+        return None
+
+    post_url = str(item.get("url") or item.get("topLevelUrl") or _facebook_account_to_url(acc)).strip()
+    raw_post_id = str(item.get("postId") or "").strip()
+    if raw_post_id.isdigit():
+        pid = f"fb_{raw_post_id}"
+    else:
+        pid = _deterministic_social_post_id("facebook", post_url, clean_text[:90])
+
+    likes = int(item.get("likes") or item.get("topReactionsCount") or item.get("reactionCount") or 0)
+    shares = int(item.get("shares") or item.get("sharesCount") or 0)
+    comments = int(item.get("comments") or item.get("commentsCount") or 0)
+
+    handle = str(acc.get("handle") or "").lstrip("@").strip()
+    name = str(acc.get("name") or item.get("pageName") or handle).strip()
+    return {
+        "id": pid,
+        "platform": "facebook",
+        "handle": handle,
+        "raw_handle": handle,
+        "author_name": name,
+        "author_type": acc.get("type") or acc.get("category") or "Politicians",
+        "role": acc.get("role", ""),
+        "avatar_bg": acc.get("avatar_bg", "#1877F2"),
+        "initials": acc.get("initials", "FB"),
+        "title": clean_text[:90],
+        "text": clean_text,
+        "headline_english": clean_text[:90],
+        "structured_category": cat,
+        "likes": max(0, likes),
+        "retweets": max(0, shares),
+        "replies": max(0, comments),
+        "impressions": 0,
+        "engagement_score": max(0, likes) + max(0, shares) * 2,
+        "published_dt": pub_dt,
+        "relative_time": _format_post_rel_time(pub_dt, now_npt),
+        "exact_time": pub_dt.strftime("%I:%M %p"),
+        "link": post_url,
+        "sentiment": "Neutral",
+        "is_real_api": True,
+        "ingested_at": now_npt,
+        "updated_at": now_npt,
+    }
+
+
+def fetch_facebook_posts_via_apify(
+    accounts: Optional[List[Dict[str, Any]]] = None,
+    max_pages: Optional[int] = None,
+    results_limit: Optional[int] = None,
+    monthly_budget_usd: Optional[float] = None,
+    save_to_db: bool = True,
+    timeout: float = 180.0,
+) -> Dict[str, Any]:
+    """
+    Runs one budget-guarded batch of `apify/facebook-posts-scraper` to harness Apify's
+    $5/month free credits safely. Checks live monthly usage before running and saves
+    only validated news posts through `save_x_posts()`.
+    """
+    cfg = _get_apify_config()
+    token = cfg["token"]
+    if not token:
+        return {"ok": False, "skipped": True, "reason": "no_token", "error": "APIFY_API_TOKEN is not set."}
+
+    budget = cfg["monthly_budget_usd"] if monthly_budget_usd is None else float(monthly_budget_usd)
+    usage = get_apify_monthly_usage(token=token)
+    if usage.get("ok") and usage.get("used_usd", 0.0) >= budget:
+        return {
+            "ok": False,
+            "skipped": True,
+            "reason": "budget_cap_reached",
+            "used_usd": usage["used_usd"],
+            "budget_usd": budget,
+            "error": f"Apify monthly spend (${usage['used_usd']:.2f}) reached cap (${budget:.2f}).",
+        }
+
+    source_accounts = accounts if accounts is not None else [
+        a for a in get_monitored_social_accounts(enabled_only=True)
+        if str(a.get("platform") or "").lower() == "facebook"
+    ]
+    batch_accounts, start_idx = _select_apify_fb_batch(
+        source_accounts,
+        max_pages or cfg["max_pages_per_run"],
+        cfg["interval_hours"],
+    )
+    start_urls = []
+    for acc in batch_accounts:
+        u = _facebook_account_to_url(acc)
+        if u:
+            start_urls.append({"url": u})
+    if not start_urls:
+        return {"ok": False, "skipped": True, "reason": "no_pages", "error": "No valid Facebook page URLs found."}
+
+    now_npt = datetime.datetime.now(NEPAL_TZ)
+    cutoff_dt = now_npt - datetime.timedelta(hours=cfg["lookback_hours"])
+    actor_slug = cfg["actor"].replace("/", "~")
+    endpoint = f"https://api.apify.com/v2/actors/{actor_slug}/run-sync-get-dataset-items"
+    payload = {
+        "startUrls": start_urls,
+        "resultsLimit": results_limit or cfg["results_limit"],
+        "onlyPostsNewerThan": cutoff_dt.strftime("%Y-%m-%d"),
+    }
+
+    sess = _get_social_http_session()
+    try:
+        r = sess.post(endpoint, params={"token": token}, json=payload, timeout=timeout)
+        if r.status_code not in (200, 201):
+            return {
+                "ok": False,
+                "skipped": False,
+                "reason": f"http_{r.status_code}",
+                "error": f"Apify actor returned HTTP {r.status_code}: {(r.text or '')[:240]}",
+            }
+        raw_items = r.json()
+        if not isinstance(raw_items, list):
+            return {
+                "ok": False,
+                "skipped": False,
+                "reason": "bad_payload",
+                "error": "Unexpected non-list dataset payload from Apify.",
+            }
+    except Exception as exc:
+        return {"ok": False, "skipped": False, "reason": "network_error", "error": f"{type(exc).__name__}: {exc}"}
+
+    posts: List[Dict[str, Any]] = []
+    seen_ids = set()
+    for it in raw_items:
+        norm = _normalize_apify_fb_item(it, batch_accounts, now_npt, cutoff_dt)
+        if norm and norm["id"] not in seen_ids:
+            seen_ids.add(norm["id"])
+            posts.append(norm)
+
+    saved_cnt = 0
+    if save_to_db and posts:
+        try:
+            from nepal_news_store import save_x_posts, _clear_x_caches
+            saved_cnt = save_x_posts(posts, batch_size=100)
+            _clear_x_caches()
+        except Exception:
+            saved_cnt = 0
+
+    return {
+        "ok": True,
+        "skipped": False,
+        "batch_start_index": start_idx,
+        "pages_queried": len(start_urls),
+        "raw_items": len(raw_items),
+        "news_posts": len(posts),
+        "saved_to_db": saved_cnt,
+        "used_usd_before": usage.get("used_usd", 0.0) if usage.get("ok") else None,
+        "budget_usd": budget,
+        "posts": posts,
+    }
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Nepal Social Media Scanner & Apify FB helper")
+    parser.add_argument("--apify-status", action="store_true", help="Show Apify monthly usage & dry-run batch plan")
+    parser.add_argument("--apify-fb-sync", action="store_true", help="Run one budget-guarded Apify Facebook batch")
+    parser.add_argument("--respect-schedule", action="store_true", help="Only run on UTC interval slot boundary")
+    parser.add_argument("--max-pages", type=int, default=None, help="Override APIFY_FB_MAX_PAGES_PER_RUN")
+    parser.add_argument("--results-limit", type=int, default=None, help="Override APIFY_FB_RESULTS_LIMIT")
+    parser.add_argument("--no-save", action="store_true", help="Fetch and normalize without writing to Supabase")
+    args = parser.parse_args()
+
+    if args.apify_status:
+        plan = estimate_apify_fb_run_plan()
+        usage = get_apify_monthly_usage() if plan["configured"] else {"ok": False, "error": "APIFY_API_TOKEN not set"}
+        print(json.dumps({"plan": plan, "usage": usage}, indent=2))
+    elif args.apify_fb_sync:
+        if args.respect_schedule:
+            cfg = _get_apify_config()
+            now_utc = datetime.datetime.now(datetime.timezone.utc)
+            if not (now_utc.hour % cfg["interval_hours"] == 0 and now_utc.minute < 15):
+                print(
+                    f"[APIFY_FB] Outside {cfg['interval_hours']}h UTC slot "
+                    f"(now={now_utc.strftime('%H:%M')} UTC); skipping."
+                )
+                raise SystemExit(0)
+        res = fetch_facebook_posts_via_apify(
+            max_pages=args.max_pages,
+            results_limit=args.results_limit,
+            save_to_db=not args.no_save,
+        )
+        summary = {k: v for k, v in res.items() if k != "posts"}
+        print("[APIFY_FB]", json.dumps(summary, indent=2))
+    else:
+        print(json.dumps(estimate_apify_fb_run_plan(), indent=2))
 
