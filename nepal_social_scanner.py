@@ -297,7 +297,8 @@ def _fetch_x_account_posts(acc: Dict[str, Any], hours_cutoff: int = 48) -> List[
     # 2. Google News Syndication RSS for recent 48h updates
     if not posts:
         name = acc.get("name", handle)
-        q_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(f'site:x.com \"{name}\" when:2d')}&hl=en-US&gl=US&ceid=US:en"
+        x_q = f'site:x.com "{name}" when:2d'
+        q_url = f"https://news.google.com/rss/search?q={urllib.parse.quote(x_q)}&hl=en-US&gl=US&ceid=US:en"
         try:
             feed = feedparser.parse(q_url)
             for entry in feed.entries[:5]:
