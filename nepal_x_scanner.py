@@ -996,18 +996,24 @@ def _discover_bing_tweet_candidates(timeout_secs: float = 12.0) -> List[Tuple[st
 
 
 _GNEWS_X_SEARCH_QUERIES: List[str] = [
-    "site:x.com Nepal politics when:2d",
-    "site:x.com Nepal government when:2d",
-    "site:x.com Nepal parliament when:2d",
-    "site:x.com Nepal India when:2d",
-    "site:x.com Nepal China when:2d",
-    "site:x.com Nepal Pakistan OR Bangladesh when:2d",
-    "site:x.com Nepal economy OR budget OR NRB when:2d",
-    "site:x.com Nepal diplomacy OR foreign ministry when:2d",
-    'site:x.com "Balen Shah" OR "KP Oli" OR "Prachanda" when:2d',
-    'site:x.com "नेपाल" सरकार OR संसद OR राजनीति when:2d',
-    'site:x.com "नेपाल" "भारत" OR "चीन" when:2d',
-    'site:x.com "नेपाल" अर्थतन्त्र OR निर्वाचन when:2d',
+    # India–Nepal
+    'site:x.com "India" "Nepal" when:2d',
+    'site:x.com "Nepal" (Kalapani OR Lipulekh OR Susta OR Jaishankar OR Modi) when:2d',
+    'site:x.com "नेपाल" "भारत" when:2d',
+    # China–Nepal
+    'site:x.com "China" "Nepal" when:2d',
+    'site:x.com "Nepal" (BRI OR Kerung OR Tatopani OR "Pokhara airport") China when:2d',
+    'site:x.com "नेपाल" "चीन" when:2d',
+    # Pakistan–Nepal
+    'site:x.com "Pakistan" "Nepal" when:2d',
+    'site:x.com "नेपाल" "पाकिस्तान" when:2d',
+    # Bangladesh–Nepal
+    'site:x.com "Bangladesh" "Nepal" when:2d',
+    'site:x.com "नेपाल" ("बंगलादेश" OR "बङ्गलादेश") when:2d',
+    # West (US, EU, UK) – Nepal
+    'site:x.com "Nepal" ("US Embassy" OR "United States" OR "USA" OR "MCC" OR "USAID") when:2d',
+    'site:x.com "Nepal" ("EU" OR "European Union" OR "UK" OR "British Embassy" OR "EU blacklist") when:2d',
+    'site:x.com "नेपाल" ("अमेरिका" OR "युरोपेली संघ" OR "एमसीसी" OR "हवाई कालोसूची") when:2d',
 ]
 
 

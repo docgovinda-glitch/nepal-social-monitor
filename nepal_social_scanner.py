@@ -1215,19 +1215,519 @@ def fetch_facebook_posts_via_apify(
     }
 
 
+# =====================================================================
+# Bilateral Geopolitical Monitoring (India, China, Pakistan, Bangladesh, West/US/EU)
+# =====================================================================
+
+BILATERAL_FB_SEARCH_QUERIES: List[Tuple[str, str]] = [
+    ("India in Nepal", "India Nepal"),
+    ("China in Nepal", "China Nepal"),
+    ("Bangladesh in Nepal", "Bangladesh Nepal"),
+    ("Pakistan in Nepal", "Pakistan Nepal"),
+    ("Nepal-External", "US Nepal"),
+    ("Nepal-External", "EU Nepal"),
+    ("India in Nepal", "नेपाल भारत"),
+    ("China in Nepal", "नेपाल चीन"),
+]
+
+BILATERAL_X_SEARCH_SPECS: List[Tuple[str, str]] = [
+    ("India in Nepal", '(India Nepal OR "नेपाल" "भारत" OR Kalapani OR Lipulekh) -filter:replies -filter:retweets'),
+    ("China in Nepal", '(China Nepal OR "नेपाल" "चीन" OR "BRI Nepal" OR Kerung OR Tatopani) -filter:replies -filter:retweets'),
+    ("Pakistan in Nepal", '(Pakistan Nepal OR "नेपाल" "पाकिस्तान") -filter:replies -filter:retweets'),
+    ("Bangladesh in Nepal", '(Bangladesh Nepal OR "नेपाल" "बंगलादेश" OR "नेपाल" "बङ्गलादेश") -filter:replies -filter:retweets'),
+    ("Nepal-External", '(("US" Nepal) OR ("USA" Nepal) OR ("EU" Nepal) OR ("MCC" Nepal) OR ("USAID" Nepal) OR ("UK" Nepal) OR ("अमेरिका" "नेपाल") OR ("युरोपेली संघ" "नेपाल")) -filter:replies -filter:retweets'),
+]
+
+_NEPAL_CORE_TERMS = ("nepal", "nepali", "kathmandu", "pokhara", "kalapani", "lipulekh", "limpiyadhura", "susta", "kerung", "tatopani", "नेपाल", "काठमाडौं", "काठमाडौँ")
+
+_BILATERAL_AXIS_KEYWORDS: List[Tuple[str, Tuple[str, ...]]] = [
+    ("India in Nepal", ("india", "indian", "delhi", "modi", "jaishankar", "susta", "kalapani", "lipulekh", "limpiyadhura", "भारत", "भारतीय", "दिल्ली", "मोदी", "कालापानी", "लिपुलेक", "सुस्ता")),
+    ("China in Nepal", ("china", "chinese", "beijing", "bri", "kerung", "tatopani", "korala", "xi jinping", "tibet", "चीन", "चिनियाँ", "बेइजिङ", "बिआरआई", "केरुङ", "तातोपानी")),
+    ("Pakistan in Nepal", ("pakistan", "pakistani", "islamabad", "पाकिस्तान", "पाकिस्तानी", "इस्लामाबाद")),
+    ("Bangladesh in Nepal", ("bangladesh", "dhaka", "hasina", "yunus", "chittagong", "mongla", "बंगलादेश", "बङ्गलादेश", "ढाका")),
+    ("Nepal-External", ("united states", "u.s.", "usa", "us embassy", "washington", "mcc", "usaid", "eu", "european union", "brussels", "uk", "britain", "british", "west", "western", "g7", "nato", "अमेरिका", "अमेरिकी", "एमसीसी", "युरोपेली संघ", "युरोप", "बेलायत", "पश्चिमा", "हवाई कालोसूची")),
+]
+
+
+def classify_bilateral_nepal_axis(text: str, default_cat: str = "") -> Tuple[bool, str]:
+    """
+    Returns (is_bilateral, canonical_category) if `text` discusses Nepal alongside
+    India, China, Pakistan, Bangladesh, or the West (US / EU / UK).
+    """
+    low = (text or "").lower()
+    if not low or not any(t in low for t in _NEPAL_CORE_TERMS):
+        return False, default_cat or "Uncategorized"
+    for cat, terms in _BILATERAL_AXIS_KEYWORDS:
+        for term in terms:
+            if len(term) <= 3 and term.isascii():
+                if re.search(rf"(?:^|[^a-z0-9]){re.escape(term)}(?:$|[^a-z0-9])", low):
+                    return True, cat
+            elif term in low:
+                return True, cat
+    return False, default_cat or "Uncategorized"
+
+
+def _get_apify_bilateral_config() -> Dict[str, Any]:
+    """Reads Apify bilateral X + Facebook search config from env/secrets."""
+    base = _get_apify_config()
+
+    def _env(key: str, default: str = "") -> str:
+        val = (os.getenv(key) or "").strip()
+        if val:
+            return val
+        try:
+            from nepal_news_store import get_env_variable
+            return str(get_env_variable(key, default) or default).strip()
+        except Exception:
+            return default
+
+    def _int_env(key: str, default: int, lo: int, hi: int) -> int:
+        try:
+            return max(lo, min(hi, int(_env(key, str(default)))))
+        except Exception:
+            return default
+
+    return {
+        **base,
+        "fb_search_actor": _env("APIFY_FB_SEARCH_ACTOR", "topapi/facebook-search-posts-scraper"),
+        "fb_queries_per_run": _int_env("APIFY_FB_QUERIES_PER_RUN", 3, 1, len(BILATERAL_FB_SEARCH_QUERIES)),
+        "fb_max_posts_per_query": _int_env("APIFY_FB_MAX_POSTS_PER_QUERY", 3, 1, 10),
+        "fb_lookback_days": _int_env("APIFY_FB_LOOKBACK_DAYS", 2, 1, 14),
+        "x_search_actor": _env("APIFY_X_SEARCH_ACTOR", "apidojo/tweet-scraper"),
+        "x_max_items": _int_env("APIFY_X_MAX_ITEMS", 35, 5, 150),
+        "x_lookback_days": _int_env("APIFY_X_LOOKBACK_DAYS", 2, 1, 7),
+    }
+
+
+def _select_bilateral_fb_queries(
+    queries_per_run: int = 3,
+    interval_hours: int = 12,
+    now_ts: Optional[float] = None,
+) -> Tuple[List[Tuple[str, str]], int]:
+    """Time-slotted rotation across all 8 bilateral Facebook search queries (covers all 5 axes every ~24–36h)."""
+    total = len(BILATERAL_FB_SEARCH_QUERIES)
+    size = max(1, min(queries_per_run, total))
+    slot_secs = max(3600, interval_hours * 3600)
+    slot = int((now_ts if now_ts is not None else time.time()) // slot_secs)
+    start_idx = (slot * size) % total
+    end_idx = start_idx + size
+    if end_idx <= total:
+        return BILATERAL_FB_SEARCH_QUERIES[start_idx:end_idx], start_idx
+    return BILATERAL_FB_SEARCH_QUERIES[start_idx:] + BILATERAL_FB_SEARCH_QUERIES[: end_idx % total], start_idx
+
+
+def _extract_fb_handle_from_url(url: str) -> str:
+    """Extracts a clean Facebook page slug from a canonical post URL for attribution."""
+    if not url:
+        return "nepal_social"
+    m = re.search(r"(?:facebook|fb)\.com/([^/?#]+)", url, re.IGNORECASE)
+    if not m:
+        return "nepal_social"
+    seg = m.group(1).strip()
+    if seg.lower() in {"groups", "permalink.php", "story.php", "photo.php", "profile.php", "watch", "share", "reel", "reels"}:
+        return "nepal_social"
+    return seg
+
+
+def _normalize_apify_fb_search_item(
+    item: Dict[str, Any],
+    query_to_cat: Dict[str, str],
+    now_npt: datetime.datetime,
+    cutoff_dt: datetime.datetime,
+) -> Optional[Dict[str, Any]]:
+    """Normalizes one `topapi/facebook-search-posts-scraper` result into canonical `x_posts` schema."""
+    if not isinstance(item, dict) or item.get("error"):
+        return None
+    raw_text = str(item.get("message") or item.get("text") or "").strip()
+    if len(raw_text) < 20:
+        return None
+    clean_text = _clean_syndication_text(raw_text)
+
+    sq = str(item.get("search_query") or "").strip()
+    default_cat = query_to_cat.get(sq, "")
+    is_bilateral, cat = classify_bilateral_nepal_axis(clean_text, default_cat=default_cat)
+    if not is_bilateral:
+        return None
+
+    pub_dt: Optional[datetime.datetime] = None
+    ts_val = item.get("timestamp")
+    if ts_val is not None:
+        try:
+            pub_dt = datetime.datetime.fromtimestamp(float(ts_val), tz=datetime.timezone.utc).astimezone(NEPAL_TZ)
+        except Exception:
+            pub_dt = None
+    if pub_dt is None and item.get("published_at"):
+        try:
+            from dateutil import parser as dt_parser
+            pub_dt = dt_parser.parse(str(item["published_at"])).astimezone(NEPAL_TZ)
+        except Exception:
+            pub_dt = None
+    pub_dt = pub_dt or now_npt
+    if pub_dt < cutoff_dt or pub_dt > now_npt + datetime.timedelta(minutes=15):
+        return None
+
+    post_url = str(item.get("url") or "").strip()
+    raw_pid = str(item.get("post_id") or "").strip()
+    pid = f"fb_{raw_pid}" if raw_pid.isdigit() else _deterministic_social_post_id("facebook", post_url, clean_text[:90])
+
+    author_obj = item.get("author") if isinstance(item.get("author"), dict) else {}
+    author_name = str(item.get("author_title") or author_obj.get("name") or "Facebook Public Post").strip()
+    raw_handle = _extract_fb_handle_from_url(post_url)
+
+    likes = int(item.get("reactions_count") or item.get("likes") or 0)
+    shares = int(item.get("reshare_count") or item.get("shares") or 0)
+    comments = int(item.get("comments_count") or item.get("comments") or 0)
+
+    return {
+        "id": pid,
+        "platform": "facebook",
+        "handle": raw_handle,
+        "raw_handle": raw_handle,
+        "author_name": author_name,
+        "author_type": "Civil Society and Public Voices",
+        "role": f"Bilateral Discussion / {cat}",
+        "avatar_bg": "#1877F2",
+        "initials": ("".join(w[0].upper() for w in author_name.split()[:2]) or "FB")[:2],
+        "title": clean_text[:90],
+        "text": clean_text,
+        "headline_english": clean_text[:90],
+        "structured_category": cat,
+        "likes": max(0, likes),
+        "retweets": max(0, shares),
+        "replies": max(0, comments),
+        "impressions": 0,
+        "engagement_score": max(0, likes) + max(0, shares) * 2,
+        "published_dt": pub_dt,
+        "relative_time": _format_post_rel_time(pub_dt, now_npt),
+        "exact_time": pub_dt.strftime("%I:%M %p"),
+        "link": post_url,
+        "sentiment": "Neutral",
+        "is_real_api": True,
+        "ingested_at": now_npt,
+        "updated_at": now_npt,
+    }
+
+
+def _normalize_apify_x_search_item(
+    item: Dict[str, Any],
+    now_npt: datetime.datetime,
+    cutoff_dt: datetime.datetime,
+) -> Optional[Dict[str, Any]]:
+    """Normalizes one `apidojo/tweet-scraper` result into canonical `x_posts` schema."""
+    if not isinstance(item, dict) or item.get("noResults") or item.get("error"):
+        return None
+    if item.get("isRetweet"):
+        return None
+    raw_sid = str(item.get("id") or "").strip()
+    if not raw_sid.isdigit():
+        return None
+
+    raw_text = str(item.get("fullText") or item.get("text") or "").strip()
+    if len(raw_text) < 20:
+        return None
+    clean_text = _clean_syndication_text(raw_text)
+
+    is_bilateral, cat = classify_bilateral_nepal_axis(clean_text)
+    if not is_bilateral:
+        return None
+
+    pub_dt = _decode_snowflake_dt(raw_sid)
+    if pub_dt is None and item.get("createdAt"):
+        try:
+            from dateutil import parser as dt_parser
+            pub_dt = dt_parser.parse(str(item["createdAt"])).astimezone(NEPAL_TZ)
+        except Exception:
+            pub_dt = None
+    pub_dt = pub_dt or now_npt
+    if pub_dt < cutoff_dt or pub_dt > now_npt + datetime.timedelta(minutes=15):
+        return None
+
+    author_obj = item.get("author") if isinstance(item.get("author"), dict) else {}
+    handle = str(author_obj.get("userName") or author_obj.get("screen_name") or "").lstrip("@").strip()
+    if not handle:
+        m_u = re.search(r"(?:x|twitter)\.com/([^/]+)/status/", str(item.get("url") or ""))
+        handle = m_u.group(1) if m_u else "x_public"
+    author_name = str(author_obj.get("name") or handle).strip()
+    known = DIRECTORY_BY_PLATFORM_HANDLE.get(f"x:{handle.lower()}")
+
+    likes = int(item.get("likeCount") or 0)
+    retweets = int(item.get("retweetCount") or 0)
+    replies = int(item.get("replyCount") or 0)
+    views = int(item.get("viewCount") or 0)
+    post_url = str(item.get("url") or f"https://x.com/{handle}/status/{raw_sid}").strip()
+
+    return {
+        "id": f"x_{raw_sid}",
+        "platform": "x",
+        "handle": handle,
+        "raw_handle": handle,
+        "author_name": (known or {}).get("name") or author_name,
+        "author_type": (known or {}).get("category") or "Public X Voice",
+        "role": (known or {}).get("role") or f"Bilateral Discussion / {cat}",
+        "avatar_bg": (known or {}).get("avatar_bg") or "#0284c7",
+        "initials": (known or {}).get("initials") or ("".join(w[0].upper() for w in author_name.split()[:2]) or "X")[:2],
+        "title": clean_text[:90],
+        "text": clean_text,
+        "headline_english": clean_text[:90],
+        "structured_category": cat,
+        "likes": max(0, likes),
+        "retweets": max(0, retweets),
+        "replies": max(0, replies),
+        "impressions": max(0, views),
+        "engagement_score": max(0, likes) + max(0, retweets) * 2,
+        "published_dt": pub_dt,
+        "relative_time": _format_post_rel_time(pub_dt, now_npt),
+        "exact_time": pub_dt.strftime("%I:%M %p"),
+        "link": post_url,
+        "sentiment": "Neutral",
+        "is_real_api": True,
+        "ingested_at": now_npt,
+        "updated_at": now_npt,
+    }
+
+
+def fetch_bilateral_fb_via_apify(
+    queries: Optional[List[Tuple[str, str]]] = None,
+    max_posts_per_query: Optional[int] = None,
+    save_to_db: bool = True,
+    timeout: float = 120.0,
+) -> Dict[str, Any]:
+    """Runs targeted bilateral Facebook keyword search (`topapi/facebook-search-posts-scraper`)."""
+    cfg = _get_apify_bilateral_config()
+    token = cfg["token"]
+    if not token:
+        return {"ok": False, "skipped": True, "reason": "no_token"}
+    if queries is None:
+        selected, start_idx = _select_bilateral_fb_queries(cfg["fb_queries_per_run"], cfg["interval_hours"])
+    else:
+        selected, start_idx = list(queries), 0
+
+    query_to_cat = {q: cat for cat, q in selected}
+    now_npt = datetime.datetime.now(NEPAL_TZ)
+    cutoff_dt = now_npt - datetime.timedelta(days=cfg["fb_lookback_days"])
+    actor_slug = cfg["fb_search_actor"].replace("/", "~")
+    per_q = max_posts_per_query or cfg["fb_max_posts_per_query"]
+    payload = {
+        "searchQueries": [q for _, q in selected],
+        "sortBy": "recent",
+        "startDate": f"{cfg['fb_lookback_days']} days",
+        "maxPagesPerSlice": 1,
+        "maxPostsPerQuery": per_q,
+        "maxItems": per_q * len(selected),
+    }
+
+    sess = _get_social_http_session()
+    try:
+        r = sess.post(
+            f"https://api.apify.com/v2/actors/{actor_slug}/run-sync-get-dataset-items",
+            params={"token": token},
+            json=payload,
+            timeout=timeout,
+        )
+        if r.status_code not in (200, 201):
+            return {"ok": False, "reason": f"http_{r.status_code}", "error": (r.text or "")[:240]}
+        raw_items = r.json()
+        if not isinstance(raw_items, list):
+            return {"ok": False, "reason": "bad_payload"}
+    except Exception as exc:
+        return {"ok": False, "reason": "network_error", "error": f"{type(exc).__name__}: {exc}"}
+
+    posts: List[Dict[str, Any]] = []
+    seen_ids = set()
+    for it in raw_items:
+        p = _normalize_apify_fb_search_item(it, query_to_cat, now_npt, cutoff_dt)
+        if p and p["id"] not in seen_ids:
+            seen_ids.add(p["id"])
+            posts.append(p)
+
+    saved_cnt = 0
+    if save_to_db and posts:
+        try:
+            from nepal_news_store import save_x_posts, _clear_x_caches
+            saved_cnt = save_x_posts(posts, batch_size=100)
+            _clear_x_caches()
+        except Exception:
+            saved_cnt = 0
+
+    by_axis: Dict[str, int] = {}
+    for p in posts:
+        by_axis[p["structured_category"]] = by_axis.get(p["structured_category"], 0) + 1
+    return {
+        "ok": True,
+        "actor": cfg["fb_search_actor"],
+        "batch_start_index": start_idx,
+        "queries": [q for _, q in selected],
+        "raw_items": len(raw_items),
+        "bilateral_posts": len(posts),
+        "saved_to_db": saved_cnt,
+        "by_axis": by_axis,
+        "posts": posts,
+    }
+
+
+def fetch_bilateral_x_via_apify(
+    max_items: Optional[int] = None,
+    save_to_db: bool = True,
+    timeout: float = 120.0,
+) -> Dict[str, Any]:
+    """Runs one batched 5-axis bilateral X/Twitter search (`apidojo/tweet-scraper`)."""
+    cfg = _get_apify_bilateral_config()
+    token = cfg["token"]
+    if not token:
+        return {"ok": False, "skipped": True, "reason": "no_token"}
+
+    now_npt = datetime.datetime.now(NEPAL_TZ)
+    cutoff_dt = now_npt - datetime.timedelta(days=cfg["x_lookback_days"])
+    since_str = cutoff_dt.strftime("%Y-%m-%d")
+    search_terms = [f"{q} since:{since_str}" for _, q in BILATERAL_X_SEARCH_SPECS]
+    actor_slug = cfg["x_search_actor"].replace("/", "~")
+    payload = {
+        "searchTerms": search_terms,
+        "sort": "Latest",
+        "maxItems": max_items or cfg["x_max_items"],
+        "includeSearchTerms": True,
+    }
+
+    sess = _get_social_http_session()
+    try:
+        r = sess.post(
+            f"https://api.apify.com/v2/actors/{actor_slug}/run-sync-get-dataset-items",
+            params={"token": token},
+            json=payload,
+            timeout=timeout,
+        )
+        if r.status_code not in (200, 201):
+            return {"ok": False, "reason": f"http_{r.status_code}", "error": (r.text or "")[:240]}
+        raw_items = r.json()
+        if not isinstance(raw_items, list):
+            return {"ok": False, "reason": "bad_payload"}
+    except Exception as exc:
+        return {"ok": False, "reason": "network_error", "error": f"{type(exc).__name__}: {exc}"}
+
+    posts: List[Dict[str, Any]] = []
+    seen_ids = set()
+    for it in raw_items:
+        p = _normalize_apify_x_search_item(it, now_npt, cutoff_dt)
+        if p and p["id"] not in seen_ids:
+            seen_ids.add(p["id"])
+            posts.append(p)
+
+    saved_cnt = 0
+    if save_to_db and posts:
+        try:
+            from nepal_news_store import save_x_posts, _clear_x_caches
+            saved_cnt = save_x_posts(posts, batch_size=100)
+            _clear_x_caches()
+        except Exception:
+            saved_cnt = 0
+
+    by_axis: Dict[str, int] = {}
+    for p in posts:
+        by_axis[p["structured_category"]] = by_axis.get(p["structured_category"], 0) + 1
+    return {
+        "ok": True,
+        "actor": cfg["x_search_actor"],
+        "since": since_str,
+        "raw_items": len(raw_items),
+        "bilateral_posts": len(posts),
+        "saved_to_db": saved_cnt,
+        "by_axis": by_axis,
+        "posts": posts,
+    }
+
+
+def estimate_bilateral_apify_plan() -> Dict[str, Any]:
+    """Zero-cost dry-run summary of the 5-axis bilateral Apify X + Facebook plan."""
+    cfg = _get_apify_bilateral_config()
+    fb_selected, fb_start = _select_bilateral_fb_queries(cfg["fb_queries_per_run"], cfg["interval_hours"])
+    return {
+        "configured": bool(cfg["token"]),
+        "monthly_budget_usd": cfg["monthly_budget_usd"],
+        "interval_hours": cfg["interval_hours"],
+        "axes": ["India in Nepal", "China in Nepal", "Pakistan in Nepal", "Bangladesh in Nepal", "Nepal-External (West: US/EU/UK)"],
+        "x_actor": cfg["x_search_actor"],
+        "x_max_items_per_run": cfg["x_max_items"],
+        "x_lookback_days": cfg["x_lookback_days"],
+        "fb_actor": cfg["fb_search_actor"],
+        "fb_next_batch_start": fb_start,
+        "fb_next_queries": [q for _, q in fb_selected],
+        "fb_max_posts_per_query": cfg["fb_max_posts_per_query"],
+        "fb_lookback_days": cfg["fb_lookback_days"],
+    }
+
+
+def run_bilateral_apify_sync(
+    x_max_items: Optional[int] = None,
+    fb_max_posts_per_query: Optional[int] = None,
+    save_to_db: bool = True,
+) -> Dict[str, Any]:
+    """Runs BOTH bilateral X and Facebook searches under one shared $4.50/mo Apify free-tier budget cap."""
+    cfg = _get_apify_bilateral_config()
+    token = cfg["token"]
+    if not token:
+        return {"ok": False, "skipped": True, "reason": "no_token"}
+    usage = get_apify_monthly_usage(token=token)
+    budget = cfg["monthly_budget_usd"]
+    if usage.get("ok") and usage.get("used_usd", 0.0) >= budget:
+        return {
+            "ok": False,
+            "skipped": True,
+            "reason": "budget_cap_reached",
+            "used_usd": usage["used_usd"],
+            "budget_usd": budget,
+        }
+
+    x_res = fetch_bilateral_x_via_apify(max_items=x_max_items, save_to_db=save_to_db)
+    fb_res = fetch_bilateral_fb_via_apify(max_posts_per_query=fb_max_posts_per_query, save_to_db=save_to_db)
+    usage_after = get_apify_monthly_usage(token=token)
+    return {
+        "ok": bool(x_res.get("ok") or fb_res.get("ok")),
+        "skipped": False,
+        "budget_usd": budget,
+        "used_usd_before": usage.get("used_usd", 0.0) if usage.get("ok") else None,
+        "used_usd_after": usage_after.get("used_usd", 0.0) if usage_after.get("ok") else None,
+        "x": {k: v for k, v in x_res.items() if k != "posts"},
+        "fb": {k: v for k, v in fb_res.items() if k != "posts"},
+    }
+
+
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Nepal Social Media Scanner & Apify FB helper")
-    parser.add_argument("--apify-status", action="store_true", help="Show Apify monthly usage & dry-run batch plan")
-    parser.add_argument("--apify-fb-sync", action="store_true", help="Run one budget-guarded Apify Facebook batch")
+    parser = argparse.ArgumentParser(description="Nepal Social Media Scanner & Apify Bilateral Helper")
+    parser.add_argument("--apify-status", action="store_true", help="Show Apify monthly usage & dry-run page batch plan")
+    parser.add_argument("--apify-fb-sync", action="store_true", help="Run one budget-guarded Apify Facebook page batch")
+    parser.add_argument("--apify-bilateral-status", action="store_true", help="Show Apify monthly usage & 5-axis bilateral plan")
+    parser.add_argument("--apify-bilateral-sync", action="store_true", help="Run budget-guarded 5-axis bilateral X + FB search")
     parser.add_argument("--respect-schedule", action="store_true", help="Only run on UTC interval slot boundary")
     parser.add_argument("--max-pages", type=int, default=None, help="Override APIFY_FB_MAX_PAGES_PER_RUN")
     parser.add_argument("--results-limit", type=int, default=None, help="Override APIFY_FB_RESULTS_LIMIT")
+    parser.add_argument("--x-max-items", type=int, default=None, help="Override APIFY_X_MAX_ITEMS")
+    parser.add_argument("--fb-max-per-query", type=int, default=None, help="Override APIFY_FB_MAX_POSTS_PER_QUERY")
     parser.add_argument("--no-save", action="store_true", help="Fetch and normalize without writing to Supabase")
     args = parser.parse_args()
 
-    if args.apify_status:
+    if args.apify_bilateral_status:
+        plan = estimate_bilateral_apify_plan()
+        usage = get_apify_monthly_usage() if plan["configured"] else {"ok": False, "error": "APIFY_API_TOKEN not set"}
+        print(json.dumps({"plan": plan, "usage": usage}, indent=2, ensure_ascii=False))
+    elif args.apify_bilateral_sync:
+        if args.respect_schedule:
+            cfg = _get_apify_bilateral_config()
+            now_utc = datetime.datetime.now(datetime.timezone.utc)
+            if not (now_utc.hour % cfg["interval_hours"] == 0 and now_utc.minute < 15):
+                print(
+                    f"[APIFY_BILATERAL] Outside {cfg['interval_hours']}h UTC slot "
+                    f"(now={now_utc.strftime('%H:%M')} UTC); skipping."
+                )
+                raise SystemExit(0)
+        res = run_bilateral_apify_sync(
+            x_max_items=args.x_max_items,
+            fb_max_posts_per_query=args.fb_max_per_query,
+            save_to_db=not args.no_save,
+        )
+        print("[APIFY_BILATERAL]", json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.apify_status:
         plan = estimate_apify_fb_run_plan()
         usage = get_apify_monthly_usage() if plan["configured"] else {"ok": False, "error": "APIFY_API_TOKEN not set"}
         print(json.dumps({"plan": plan, "usage": usage}, indent=2))
@@ -1249,5 +1749,5 @@ if __name__ == "__main__":
         summary = {k: v for k, v in res.items() if k != "posts"}
         print("[APIFY_FB]", json.dumps(summary, indent=2))
     else:
-        print(json.dumps(estimate_apify_fb_run_plan(), indent=2))
+        print(json.dumps(estimate_bilateral_apify_plan(), indent=2, ensure_ascii=False))
 
