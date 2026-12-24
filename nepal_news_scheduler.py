@@ -1131,13 +1131,18 @@ def run_single_cycle() -> Dict[str, Any]:
 if __name__ == "__main__":
     import sys
     res = run_single_cycle()
-    if res.get("status") == "skipped":
-        sys.exit(0)
-    errs = res.get("errors", {})
-    if any(errs.values()):
-        logger.warning(f"One or more pipelines encountered warnings/errors: {errs}")
-    # Always exit cleanly unless total unhandled failure
-    sys.exit(0)
+    if res.get("status") != "skipped":
+        errs = res.get("errors", {})
+        if any(errs.values()):
+            logger.warning(f"One or more pipelines encountered warnings/errors: {errs}")
+    # Force-exit ephemeral runner after flushing logs so abandoned worker threads cannot stall shutdown (~40s)
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        logging.shutdown()
+    except Exception:
+        pass
+    os._exit(0)
 
 
 

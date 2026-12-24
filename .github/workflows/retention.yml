@@ -35,8 +35,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install psycopg[binary] psycopg-pool requests python-dateutil tzdata
+          pip install --no-input --disable-pip-version-check psycopg[binary] psycopg-pool requests python-dateutil tzdata
 
       - name: Delete stories past the retention window
         env:

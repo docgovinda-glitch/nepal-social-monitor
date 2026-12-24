@@ -1,0 +1,16 @@
+name = "nepal-monitor-cron"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+GITHUB_REPO = "docgovinda-glitch/nepal-social-monitor"
+CLOUD_RUN_HEALTH_URL = "https://nepal-social-monitor-xbqjedjxpq-uc.a.run.app/_stcore/health"
+
+# Free Cloudflare Workers plan includes 5 Cron Triggers (we use 4!)
+[triggers]
+crons = [
+  "*/10 0-16 * * *",  # Cloud Run keep-warm (6 AM - 10 PM NPT)
+  "*/15 * * * *",     # Dispatch news_monitor.yml on exact 15-min schedule
+  "5 0,12 * * *",     # Dispatch apify_bilateral.yml twice daily (05:45 AM & PM NPT)
+  "37 20 * * *"       # Dispatch retention.yml nightly at 02:22 AM NPT
+]
