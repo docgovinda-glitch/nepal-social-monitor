@@ -7,11 +7,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install minimal system dependencies for lxml / psycopg / curl healthchecks
+# All Python dependencies ship prebuilt manylinux wheels on 3.12-slim;
+# curl is only needed for container healthchecks.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    libxml2-dev \
-    libxslt1-dev \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
