@@ -405,6 +405,44 @@ def register_user(username: str, display_name: str, password: str) -> Tuple[bool
     return True, f"Access request submitted for {dname}. Wait for an administrator to approve it."
 
 
+
+_LOGIN_FAILURES: Dict[str, List[float]] = {}
+_LOGIN_RATE_LOCK = threading.Lock()
+_MAX_FAILED_LOGINS = 5
+_LOGIN_FAILURE_WINDOW_SECS = 15 * 60.0
+_LOGIN_LOCKOUT_SECS = 10 * 60.0
+
+
+def login_lockout_remaining_secs(username: str) -> int:
+    """Returns seconds until the account unlocks after too many failed logins (0 = unlocked)."""
+    uname = (username or "").strip().lower()
+    if not uname:
+        return 0
+    now_ts = time.time()
+    with _LOGIN_RATE_LOCK:
+        fails = [t for t in _LOGIN_FAILURES.get(uname, []) if now_ts - t < _LOGIN_FAILURE_WINDOW_SECS]
+        if len(fails) < _MAX_FAILED_LOGINS:
+            return 0
+        return max(0, int(fails[-1] + _LOGIN_LOCKOUT_SECS - now_ts))
+
+
+def _record_failed_login(username: str) -> None:
+    uname = (username or "").strip().lower()
+    if not uname:
+        return
+    now_ts = time.time()
+    with _LOGIN_RATE_LOCK:
+        fails = [t for t in _LOGIN_FAILURES.get(uname, []) if now_ts - t < _LOGIN_FAILURE_WINDOW_SECS]
+        fails.append(now_ts)
+        _LOGIN_FAILURES[uname] = fails
+
+
+def _record_successful_login(username: str) -> None:
+    uname = (username or "").strip().lower()
+    with _LOGIN_RATE_LOCK:
+        _LOGIN_FAILURES.pop(uname, None)
+
+
 def authenticate_user(
     username: str,
     password: str,
@@ -418,6 +456,10 @@ def authenticate_user(
     pwd = (password or "").strip()
     if not uname or not pwd:
         return None, "Please enter both username and password."
+
+    lockout_secs = login_lockout_remaining_secs(uname)
+    if lockout_secs > 0:
+        return None, f"Too many failed attempts. Try again in {max(1, lockout_secs // 60)} minute(s)."
 
     try:
         rows = _run_with_table_retry(
@@ -438,6 +480,7 @@ def authenticate_user(
                     "status": "approved",
                 }, ""
         if not rows:
+            _record_failed_login(uname)
             return None, "Invalid first name or password."
 
         row = None
@@ -449,6 +492,7 @@ def authenticate_user(
                 row = cand
                 break
         if row is None:
+            _record_failed_login(uname)
             return None, "Invalid first name or password."
 
         status = str(row.get("status") or "pending").lower()
@@ -457,6 +501,7 @@ def authenticate_user(
         if status != "approved":
             return None, "Your account has been disabled. Contact an administrator."
 
+        _record_successful_login(uname)
         return {
             "id": int(row["id"]),
             "username": str(row["username"]),
