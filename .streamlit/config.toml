@@ -11,4 +11,5 @@ showErrorDetails = "none"
 
 
 [server]
+enableWebsocketCompression = true
 enableStaticServing = true

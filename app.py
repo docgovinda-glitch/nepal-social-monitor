@@ -20,9 +20,25 @@ import urllib.parse
 import html
 import re
 import os
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from apple_theme import AUTH_CSS, theme_override_css
+
+
+_THEME_STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def _static_theme_link(file_name: str, css: str) -> str:
+    """Serves theme CSS as a static file (browser-cacheable, no rerun payload); falls back to inline."""
+    try:
+        css_path = _THEME_STATIC_DIR / file_name
+        if not css_path.exists() or css_path.read_text(encoding="utf-8") != css:
+            css_path.parent.mkdir(parents=True, exist_ok=True)
+            css_path.write_text(css, encoding="utf-8")
+        return f'<link rel="stylesheet" href="/app/static/{file_name}">'
+    except Exception:
+        return f"<style>{css}</style>"
 
 
 def load_env():
@@ -386,7 +402,7 @@ def check_password() -> bool:
 
     app_pwd = _get_app_password()
     if not app_pwd:
-        st.markdown(AUTH_CSS + theme_override_css(_THEME_MODE), unsafe_allow_html=True)
+        st.markdown(_static_theme_link("auth_theme.css", AUTH_CSS) + theme_override_css(_THEME_MODE), unsafe_allow_html=True)
         st.error(
             "⚠️ **Authentication Configuration Error**: `APP_PASSWORD` is not configured in the environment "
             "or Streamlit secrets. Administrative access is locked to protect intelligence feeds."
@@ -420,7 +436,7 @@ def check_password() -> bool:
 
     auth_slot = st.empty()
     with auth_slot.container():
-        st.markdown(AUTH_CSS + theme_override_css(_THEME_MODE), unsafe_allow_html=True)
+        st.markdown(_static_theme_link("auth_theme.css", AUTH_CSS) + theme_override_css(_THEME_MODE), unsafe_allow_html=True)
         with st.container(key="auth_split_card"):
             c_left, c_right = st.columns([1.08, 1], gap=None)
         with c_left:
@@ -525,7 +541,7 @@ _sync_session_cookie_js()
 import streamlit.components.v1 as components
 from apple_theme import APPLE_DESIGN_SYSTEM_CSS, FEED_CARD_CSS
 
-st.markdown(APPLE_DESIGN_SYSTEM_CSS + theme_override_css(_THEME_MODE), unsafe_allow_html=True)
+st.markdown(_static_theme_link("app_theme.css", APPLE_DESIGN_SYSTEM_CSS) + theme_override_css(_THEME_MODE), unsafe_allow_html=True)
 
 # Home-screen install hints: icon, full-screen mode and status-bar colour (injected into the parent page head)
 components.html(
