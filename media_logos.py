@@ -15,7 +15,11 @@ Features:
 import html
 import os
 import re
-from typing import Any, Dict, Optional, Tuple
+from typing import (
+    Any,
+    Dict,
+    Tuple,
+)
 from urllib.parse import urlparse
 
 # Pre-scan available local logo files

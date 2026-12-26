@@ -9,6 +9,9 @@ from docx import Document
 from docx.shared import RGBColor
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+LIVE_SUPABASE_CONFIGURED = bool(os.environ.get("SUPABASE_DB_PASSWORD") or os.environ.get("SUPABASE_MANAGEMENT_TOKEN"))
+requires_live_supabase = unittest.skipUnless(LIVE_SUPABASE_CONFIGURED, "requires live Supabase credentials")
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -301,6 +304,7 @@ class ExecutiveDocxRedesignUnitTests(unittest.TestCase):
 
 
 class AnalyticsExportWorkbenchAppTest(unittest.TestCase):
+    @requires_live_supabase
     def test_organize_digest_filters_and_all_four_views(self):
         from unittest import mock
         from streamlit.testing.v1 import AppTest

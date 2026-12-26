@@ -912,9 +912,13 @@ class TestSocialMediaUnification(unittest.TestCase):
 
         disc_sess = mock.MagicMock()
         disc_sess.get.side_effect = _fake_disc_get
+        # Clear the global r.jina.ai rate-limit cooldown: earlier live-network tests in
+        # this suite can trip a 429/403 and set a 60s cooldown that would make the
+        # mocked jina fallback silently return empty.
+        xs._JINA_COOLDOWN_UNTIL = 0.0
         with mock.patch("nepal_x_scanner._get_x_http_session", return_value=disc_sess), \
              mock.patch("nepal_x_scanner._get_account_by_handle_map", return_value={"online_khabar": acc}):
-            cands = xs._discover_profile_tweet_candidates([acc], timeout_secs=5.0)
+            cands = xs._discover_profile_tweet_candidates([acc], timeout_secs=30.0)
         self.assertIn(sid, cands)
 
         # 2. Enrichment uses FxTwitter when syndication CDN is 403

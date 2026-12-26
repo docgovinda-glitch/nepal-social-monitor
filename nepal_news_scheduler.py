@@ -14,7 +14,7 @@ import datetime
 import zoneinfo
 import concurrent.futures
 from typing import List, Dict, Any, Optional, Tuple, Callable
-from nepal_config import _has_devanagari, format_exc
+from nepal_config import format_exc
 
 try:
     import streamlit as st
@@ -30,8 +30,6 @@ from nepal_news_store import (
     batch_upsert_articles,
     record_source_error,
     get_all_source_health,
-    set_source_enabled,
-    set_source_interval,
     register_portal_sources,
     query_supabase,
 )
@@ -247,53 +245,6 @@ def run_historical_backfill(
         "total_ingested": total_ingested,
         "details": results
     }
-
-def run_summary_enrichment_backfill(batch_size: int = 80) -> int:
-    """
-    Finds recent Nepali Media and Indian Press articles lacking clean English summaries
-    or English headlines, extracts full body text, and generates LexRank English briefs.
-    """
-    from nepal_fetcher import batch_fetch_full_content
-    from nepal_summarizer import _summary_needs_enrichment
-
-    needs_sql = (
-        "(summary IS NULL OR summary = '' OR summary = title OR summary LIKE '%...%' "
-        "OR summary ~ '[\u0900-\u097F]' OR summary LIKE 'Author %' OR summary LIKE 'By %' "
-        "OR summary LIKE 'Edited by %' OR summary LIKE 'Published:%' OR summary LIKE 'Updated:%' "
-        "OR summary LIKE 'Kathmandu [%' OR summary LIKE 'New Delhi [%' "
-        "OR summary LIKE 'Kathmandu/%' OR summary LIKE 'KATHMANDU/%' OR summary LIKE 'Nepalgunj - %' "
-        "OR summary LIKE '%Prabhat Khabar your favorite source%' OR summary LIKE '%preferred source on Google%' "
-        "OR summary LIKE '%appeared first on%' "
-        "OR headline_english IS NULL OR headline_english = '' OR headline_english ~ '[\u0900-\u097F]')"
-    )
-
-    np_rows = query_supabase(
-        "SELECT canonical_id, source, title, headline_english, link, summary, full_content, language "
-        f"FROM articles WHERE {needs_sql} ORDER BY published_dt DESC LIMIT {int(batch_size)};"
-    )
-    in_rows = query_supabase(
-        "SELECT canonical_id, source, title, headline_english, link, summary, full_content, language "
-        "FROM indian_media_articles WHERE relevance_status IN ('substantive', 'relevant') "
-        f"AND {needs_sql} ORDER BY published_dt DESC LIMIT {int(batch_size)};"
-    )
-
-    candidates: List[Dict[str, Any]] = []
-    for r in in_rows:
-        r["stream"] = "Indian Press"
-        if _summary_needs_enrichment(r):
-            candidates.append(r)
-    for r in np_rows:
-        r["stream"] = "Nepali Media"
-        if _summary_needs_enrichment(r):
-            candidates.append(r)
-
-    target_batch = candidates[:batch_size]
-    if not target_batch:
-        return 0
-
-    batch_fetch_full_content(target_batch, max_workers=12, summarize_english=False)
-    logger.info(f"Full-content backfill completed for {len(target_batch)} articles (on-demand AI briefs enabled).")
-    return len(target_batch)
 
 
 # Background Monitoring Worker Thread
@@ -1143,6 +1094,5 @@ if __name__ == "__main__":
     except Exception:
         pass
     os._exit(0)
-
 
 

@@ -23,4 +23,4 @@ COPY . .
 EXPOSE 8080
 
 # Cloud Run injects PORT (default 8080). Disable in-app scheduler so GitHub Actions / Cloud Scheduler handles scraping.
-CMD ["sh", "-c", "exec streamlit run app.py --server.port=${PORT:-8080} --server.address=0.0.0.0 --server.headless=true --server.enableCORS=false --server.enableXsrfProtection=false"]
+CMD ["sh", "-c", "exec streamlit run app.py --server.port=${PORT:-8080} --server.address=0.0.0.0 --server.headless=true --server.enableCORS=true --server.enableXsrfProtection=true"]

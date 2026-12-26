@@ -20,7 +20,6 @@ import urllib.parse
 import html
 import re
 import os
-import concurrent.futures
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from apple_theme import AUTH_CSS, theme_override_css
@@ -584,7 +583,6 @@ from nepal_config import (
     STRUCTURED_CATEGORIES,
     DIGEST_TO_DOCX_HEADING,
     CATEGORY_ICONS,
-    CATEGORY_ALIASES,
     canonical_category,
     TOP_NEPAL_NEWS_PORTALS,
     TOP_INDIAN_MEDIA_SOURCES,
@@ -613,13 +611,9 @@ from nepal_news_store import (
     set_source_interval,
     get_stored_articles,
     get_stored_indian_articles,
-    get_stored_counts_by_stream,
-    get_indian_media_audit_stats,
-    get_indian_borderline_bundle,
     get_login_bootstrap_bundle,
     get_indian_workspace_bootstrap,
     get_x_workspace_bootstrap,
-    batch_upsert_x_accounts,
     get_all_x_accounts,
     get_x_account_kpis,
     set_x_account_enabled,
@@ -628,26 +622,21 @@ from nepal_news_store import (
     delete_x_account,
     verify_x_profile_connectivity,
     normalize_x_handle,
-    save_x_posts,
     get_stored_x_posts,
-    get_stored_live_feed_page,
     get_filtered_feed_count,
     get_feed_page_with_count,
     get_dashboard_header_state,
     fetch_analytics_export_bundle,
-    SEARCH_EXPANSIONS,
-    expand_search_tokens,
-    CATEGORY_ALIASES,
-    DIGEST_7_CATEGORIES,
-    PREDEFINED_9_CATEGORIES,
-    CORE_8_CATEGORIES,
     update_story_category_in_db,
     record_whatsapp_sent,
     record_whatsapp_sent_batch,
     get_whatsapp_sent_map,
 )
 from components.infinite_feed import render_infinite_feed_component
-from media_logos import get_source_logo_html, get_x_author_avatar_html, resolve_media_domain
+from media_logos import (
+    get_source_logo_html,
+    get_x_author_avatar_html,
+)
 from nepal_news_scheduler import (
     start_monitoring_daemon,
     trigger_manual_sync_async,
@@ -1208,11 +1197,6 @@ def _get_cached_x_workspace_bootstrap(
         }
 
 
-def get_cached_stream_counts(start_dt: datetime.datetime, end_dt: datetime.datetime = None) -> Dict[str, int]:
-    """Retrieves fast aggregated counts across streams via unified header bundle."""
-    return get_cached_header_bundle(start_dt=start_dt, end_dt=end_dt, data_version=st.session_state.get("data_version", 0)).get("counts", {"nepali_count": 0, "indian_count": 0, "x_count": 0})
-
-
 @st.cache_data(ttl=120, show_spinner=False)
 def get_cached_analytics_bundle(start_iso: str, end_iso: str, limit: int = 500, data_version: int = 0) -> Dict[str, List[Dict[str, Any]]]:
     """Concurrently fetches Nepali, Indian, and X datasets for Analytics & Export."""
@@ -1322,8 +1306,6 @@ def get_badge_html(cat: str) -> str:
 
 def compact_number(n: int) -> str:
     return f"{n / 1000:.1f}K" if n >= 1000 else str(n)
-
-from media_logos import _source_initials
 
 
 _HL_ALERT_SVG = '<svg class="ico" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>'
@@ -1633,9 +1615,6 @@ def render_empty_state(icon: str, title: str, body: str) -> None:
         unsafe_allow_html=True,
     )
 
-def sidebar_section(title: str, badge: str = "") -> None:
-    badge_html = f'<span class="sb-section__badge">{html.escape(badge)}</span>' if badge else ""
-    st.markdown(f'<div class="sb-section"><span class="sb-section__title">{html.escape(title)}</span>{badge_html}</div>', unsafe_allow_html=True)
 
 def _render_copy_button(text_to_copy: str, uid: str, icon_only: bool = False, frosted: bool = False) -> None:
     """Renders a single-click browser clipboard button matching the Apple HIG button style."""
@@ -1814,10 +1793,6 @@ def _set_pending_dest(kind: str, cache_id: str, idx: int) -> None:
     st.session_state[f"pending_{kind}_dest"] = idx
 
 
-def _remember_wa_group(key: str) -> None:
-    st.session_state["wa_last_group"] = st.session_state.get(key)
-
-
 def _wa_dest_from_state(targets: List[Dict[str, Any]], key: str) -> str:
     names = [t["name"] for t in targets]
     cur = st.session_state.get(key)
@@ -1850,12 +1825,6 @@ def _generate_unified_item_content(
     if is_x:
         return generate_on_demand_x_content(item, on_progress=on_progress, user=cur_u)
     return generate_on_demand_news_brief(item, on_progress=on_progress, user=cur_u)
-
-
-@st.cache_data(ttl=300, show_spinner=False)
-def _get_cached_wa_dest() -> Dict[str, Any]:
-    from whatsapp_greenapi import get_destination_group as get_wa_destination_group
-    return get_wa_destination_group()
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -2064,30 +2033,7 @@ def _on_read_save(cache_id: str, ta_key: str = "", hl_key: str = "") -> None:
             pass
 
 
-def _on_read_discard_unsaved(cache_id: str) -> None:
-    d = st.session_state.get("read_translation_drafts", {}).get(cache_id)
-    if d:
-        d["draft_body"] = d.get("saved_body") or ""
-        d["draft_headline"] = d.get("saved_headline") or ""
-        d["unsaved_send_warn"] = False
-
-
-def _on_read_req_send(cache_id: str) -> None:
-    st.session_state["pending_read_send"] = cache_id
-
-
-def _on_read_req_close_guard(cache_id: str) -> None:
-    d = st.session_state.get("read_translation_drafts", {}).get(cache_id)
-    if d:
-        d["close_guard"] = True
-
-
 def _on_req_read_translate(cache_id: str) -> None:
-    st.session_state["pending_read_translate"] = cache_id
-    st.session_state["pending_read_translate_ai"] = True
-
-
-def _on_req_read_translate_ai(cache_id: str) -> None:
     st.session_state["pending_read_translate"] = cache_id
     st.session_state["pending_read_translate_ai"] = True
 
@@ -2822,16 +2768,6 @@ def _on_share_discard_unsaved(cache_id: str) -> None:
         d["unsaved_send_warn"] = False
 
 
-def _on_share_req_send(cache_id: str) -> None:
-    st.session_state["pending_share_send"] = cache_id
-
-
-def _on_share_req_close_guard(cache_id: str) -> None:
-    d = st.session_state.get("share_drafts", {}).get(cache_id)
-    if d:
-        d["close_guard"] = True
-
-
 def _render_share_send_fragment(
     cache_id: str,
     item_uid: str,
@@ -3378,149 +3314,6 @@ def _show_share_dialog() -> None:
             targets=_wa_targets if _multi_wa else None,
             is_x=is_x,
         )
-
-
-def render_feed_item_with_actions(
-    item: Dict[str, Any],
-    renderer: Callable[[Dict[str, Any]], str],
-    state_key: str,
-    item_uid: str,
-) -> None:
-    """Renders a compact, uniform feed card with three primary actions (Read in App, View Original, Share)."""
-    st.session_state.setdefault("active_modal", None)
-    st.session_state.setdefault("ondemand_generated", {})
-    st.session_state.setdefault("ondemand_fulltext", {})
-
-    is_indian, is_x = _resolve_item_flags(item, renderer)
-    cache_id = _compute_item_uid(item, "global")
-
-    item_link = (item.get("link") or "").strip()
-    if is_x and not item_link:
-        rh = (item.get("raw_handle") or item.get("handle") or "").lstrip("@").strip()
-        sid = str(item.get("id") or "").strip()
-        if rh and sid:
-            item_link = f"https://x.com/{rh}/status/{sid}"
-
-    with st.container(border=True):
-        st.markdown('<div class="feed-card-anchor"></div>', unsafe_allow_html=True)
-        if is_x:
-            st.markdown(renderer(item), unsafe_allow_html=True)
-        else:
-            st.markdown(render_apple_article_card(item, is_indian=is_indian, show_tags=True), unsafe_allow_html=True)
-
-        persisted_sent = _get_wa_sent_map().get(cache_id)
-        if persisted_sent:
-            sent_gname = html.escape(str(persisted_sent.get("group_name") or "WhatsApp"))
-            sent_ts = _format_wa_sent_time(persisted_sent.get("sent_at"))
-            sent_id = html.escape(str(persisted_sent.get("id_message") or ""))
-            ts_part = f" · {html.escape(sent_ts)}" if sent_ts else ""
-            st.markdown(
-                f'<div class="wa-already-sent-notice" title="Green API Message ID: {sent_id}">'
-                f'✓ Notice: Already sent to <strong>{sent_gname}</strong>{ts_part}'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-
-        st.markdown('<div class="feed-action-divider"></div>', unsafe_allow_html=True)
-
-        _ai_sent_verify = bool(
-            is_x
-            and str(item.get("sentiment") or "").strip() == "Alert / Critical"
-            and _is_user_ai_allowed("sentiment")
-        )
-        _verified_map = st.session_state.setdefault("ai_verified_x_sentiment", {})
-        _post_id_str = str(item.get("id") or "")
-
-        has_link = bool(item_link and item_link.startswith("http"))
-        n_cols = (1 if not is_x else 0) + (1 if has_link else 0) + (1 if _ai_sent_verify else 0) + 1
-        cols = st.columns(n_cols, gap="small")
-        ci = 0
-        if not is_x:
-            with cols[ci]:
-                if st.button(
-                    "Read in App",
-                    icon=":material/menu_book:",
-                    key=f"btn_ft_{item_uid}",
-                    help="Read complete article in a focused modal with optional English translation",
-                ):
-                    st.session_state["active_modal"] = {
-                        "mode": "read",
-                        "item": item,
-                        "is_x": False,
-                        "is_indian": is_indian,
-                        "cache_id": cache_id,
-                        "item_uid": item_uid,
-                        "item_link": item_link,
-                    }
-                    _show_read_in_app_dialog()
-            ci += 1
-        if has_link:
-            with cols[ci]:
-                st.link_button("View Original", item_link, icon=":material/open_in_new:")
-            ci += 1
-        if _ai_sent_verify:
-            with cols[ci]:
-                if st.button(
-                    "Verify Alert",
-                    icon=":material/verified_user:",
-                    key=f"btn_ai_senti_{item_uid}",
-                    help="Check with Local GPU AI if this is a genuine alert vs sarcasm/rhetoric",
-                    width="stretch",
-                ):
-                    with st.spinner(_busy("ai", "Verifying social alert on local GPU…")):
-                        from nepal_x_scanner import verify_x_post_sentiment_with_ai
-                        from nepal_news_store import update_x_post_sentiment_in_db
-                        v_res = verify_x_post_sentiment_with_ai(item, user=_get_current_user())
-                        st.session_state.pop("_user_ai_cfg_cache", None)
-                        if v_res.get("ok"):
-                            new_s = v_res["sentiment"]
-                            if _post_id_str and v_res.get("changed"):
-                                update_x_post_sentiment_in_db(_post_id_str, new_s)
-                                item["sentiment"] = new_s
-                            _verified_map[item_uid] = v_res
-                            _v_tier_lbl = _honest_tier_label(v_res.get("engine_label", ""))
-                            st.toast(
-                                f"Verified sentiment: {new_s}" + (f" ({_v_tier_lbl})" if _v_tier_lbl else ""),
-                                icon=":material/verified_user:",
-                            )
-                        else:
-                            st.warning("AI sentiment verifier is offline or busy (Tier 1 & Tier 2 unavailable).", icon=":material/memory:")
-            ci += 1
-        with cols[ci]:
-            if st.button(
-                "",
-                icon=":material/link:",
-                type="primary",
-                key=f"btn_gen_{item_uid}",
-                help="Share brief: review, copy, or send",
-                width="stretch",
-            ):
-                st.session_state["active_modal"] = {
-                    "mode": "share",
-                    "item": item,
-                    "is_x": is_x,
-                    "is_indian": is_indian,
-                    "cache_id": cache_id,
-                    "item_uid": item_uid,
-                    "item_link": item_link,
-                }
-                _show_share_dialog()
-
-        if item_uid in _verified_map:
-            _vr = _verified_map[item_uid]
-            _rhet_tag = " · Sarcasm/Rhetoric detected" if _vr.get("is_sarcasm_or_rhetoric") else ""
-            _vr_tier = _honest_tier_label(_vr.get("engine_label", ""))
-            _vr_tier_part = f" · {_vr_tier}" if _vr_tier else ""
-            st.caption(f":material/auto_awesome: **AI Alert Check ({_vr.get('sentiment')}{_rhet_tag}{_vr_tier_part}):** {_vr.get('reason', '')}")
-
-
-def _on_show_more_feed(state_key: str) -> None:
-    st.session_state[state_key] = st.session_state.get(state_key, PAGE_SIZE) + PAGE_SIZE
-
-
-def _on_load_more_db(fetch_limit_key: str, state_key: str) -> None:
-    st.session_state[fetch_limit_key] = st.session_state.get(fetch_limit_key, 500) + 500
-    st.session_state[state_key] = st.session_state.get(state_key, PAGE_SIZE) + PAGE_SIZE
 
 
 def _safe_http_url(raw_url: str) -> str:
@@ -4319,79 +4112,12 @@ def render_infinite_workspace_feed(
 # ==========================================
 # BILINGUAL & CROSS-LINGUAL SEARCH ENGINE (uses shared SEARCH_EXPANSIONS from nepal_news_store)
 # ==========================================
-def smart_search_match(item: Dict[str, Any], query: str) -> bool:
-    """
-    High-performance bilingual, multi-token matching function.
-    Searches across title, summary, translated headlines, source outlet,
-    author name, handle, role, category, and sentiment.
-    """
-    groups = expand_search_tokens(query or "")
-    if not groups:
-        return True
-
-    parts = [
-        item.get("title", ""),
-        item.get("headline_english", ""),
-        item.get("summary", ""),
-        item.get("text", ""),
-        item.get("source", ""),
-        item.get("author_name", ""),
-        item.get("handle", ""),
-        item.get("role", ""),
-        item.get("structured_category", ""),
-        item.get("language", ""),
-    ]
-    text_corpus = " ".join(str(p) for p in parts if p).lower()
-    return all(any(syn in text_corpus for syn in synonyms) for synonyms in groups)
 
 # ==========================================
 # UNIFIED GLOBAL FILTER PIPELINE
 # ==========================================
 UNASSIGNED_VALUES = {"", "uncategorized", "none", "null", "unassigned", "others", "nepal – others", "general"}
 
-def filter_items_by_category(items: list, selected_option: str, is_social: bool = False) -> list:
-    """
-    Editorial category filter shared by every feed:
-      • All Topics              → everything, regardless of category
-      • Digest Categories (7)   → items in any of the 7 daily digest categories
-      • A section               → items whose primary OR cross-listed section matches
-    """
-    if not items or not selected_option or selected_option == CAT_FILTER_ALL_UNFILTERED:
-        return items
-
-    def primary_of(it):
-        return canonical_category(str(it.get("primary_section") or it.get("structured_category") or it.get("category") or "").strip())
-
-    def in_sections(it):
-        return any(canonical_category(s) in DIGEST_7_CATEGORIES for s in it.get("sections", []))
-
-    if selected_option == CAT_FILTER_ALL_8 or selected_option == "📂 Classified Only":
-        return [
-            it for it in items
-            if primary_of(it) in DIGEST_7_CATEGORIES or (not is_social and in_sections(it))
-        ]
-
-    if selected_option == CAT_FILTER_UNCATEGORIZED or selected_option == "⚪ Unclassified Only":
-        res = []
-        for it in items:
-            cat = primary_of(it)
-            if cat == "Uncategorized" or cat.lower() in UNASSIGNED_VALUES:
-                res.append(it)
-            elif cat not in PREDEFINED_9_CATEGORIES and not in_sections(it):
-                res.append(it)
-        return res
-
-    target = canonical_category(selected_option.split(" ", 1)[1] if " " in selected_option else selected_option)
-    if target == "Uncategorized":
-        return [
-            it for it in items
-            if primary_of(it) == "Uncategorized" or primary_of(it).lower() in UNASSIGNED_VALUES
-            or (primary_of(it) not in PREDEFINED_9_CATEGORIES and not in_sections(it))
-        ]
-    return [
-        it for it in items
-        if primary_of(it) == target or target in {canonical_category(s) for s in (it.get("sections") or [])}
-    ]
 
 # ==========================================
 # 5. NAVIGATION & TOP BAR (Zero-Sidebar Gemini-Style Main Canvas)
@@ -4408,10 +4134,6 @@ NAV_ITEMS = [
 ]
 _NAV_ICON_MAP = dict(NAV_ITEMS)
 _NAV_ICON_MAP["X"] = "💬"
-
-
-def nav_label(name: str) -> str:
-    return f"{_NAV_ICON_MAP.get(name, '')}  {name}"
 
 
 def _resolve_nav_from_query_param() -> str:
@@ -4843,12 +4565,6 @@ def _render_brand_sync() -> None:
     )
 
 
-def _on_theme_change() -> None:
-    chosen = st.session_state.get("theme_seg") or "auto"
-    st.query_params["theme"] = chosen
-    st.session_state.pop("feed_sessions", None)
-
-
 def _cycle_theme() -> None:
     """One button: auto -> light -> dark -> auto."""
     order = ["auto", "light", "dark"]
@@ -4970,43 +4686,6 @@ with _nav_tabs:
         label_visibility="collapsed",
         width="stretch",
     )
-
-
-def _format_sync_age(finished_at: float) -> str:
-    age = max(0, int(time.time() - finished_at))
-    if age < 45:
-        return "just now"
-    if age < 3600:
-        return f"{max(1, age // 60)}m ago"
-    if age < 86400:
-        return f"{age // 3600}h ago"
-    return f"{age // 86400}d ago"
-
-
-def _apply_fresh_data_refresh(epoch: float) -> None:
-    """Drops cached feed data and per-session feed pages so the next rerun loads newly ingested rows."""
-    st.session_state["_seen_ingest_epoch"] = epoch
-    for fn in (
-        get_all_source_health, _latest_ingest_epoch, get_cached_header_bundle, get_cached_login_bootstrap,
-        _get_cached_feed_page_with_count, _get_cached_filtered_count, get_active_nepal_articles,
-        get_active_indian_articles, get_active_x_posts, _get_cached_indian_workspace_bootstrap,
-        _get_cached_x_workspace_bootstrap, _get_cached_indian_source_health, get_cached_analytics_bundle,
-    ):
-        try:
-            fn.clear()
-        except Exception:
-            pass
-    st.session_state.pop("_hdr_state_cache", None)
-    st.session_state.pop("x_posts", None)
-    sessions = st.session_state.get("feed_sessions")
-    if isinstance(sessions, dict):
-        sessions.clear()
-    vers = st.session_state.get("stream_versions")
-    if isinstance(vers, dict):
-        for k in ("nepali", "indian", "x"):
-            vers[k] = int(vers.get(k, 0)) + 1
-    st.session_state["data_version"] = int(st.session_state.get("data_version", 0)) + 1
-    st.session_state["last_sync_npt"] = datetime.datetime.now(NEPAL_TZ).strftime("%I:%M %p").lstrip("0")
 
 
 # Search query pills are rendered cleanly inside _render_active_filters_bar below the sticky header.
@@ -5240,31 +4919,6 @@ def _on_feed_scope_change(workspace: str) -> None:
         st.session_state[cat_key] = cat_f
     if workspace == "live":
         st.session_state["comb_stream_filter"] = stream_f
-
-
-def _render_feed_scope_bar(workspace: str) -> tuple[str, str]:
-    """Renders the shared horizontal Scope pill bar below the workspace header and returns (stream_filter, category_filter)."""
-    if st.session_state.pop("_pending_scope_nav_switch", False):
-        st.rerun()
-    scope_key = _WS_SCOPE_KEY[workspace]
-    if st.session_state.get(scope_key) not in _FEED_SCOPE_OPTIONS:
-        st.session_state[scope_key] = "All Streams"
-    with st.container(key=f"feed_scope_bar_{workspace}", width="stretch"):
-        picked = st.segmented_control(
-            "Scope",
-            options=_FEED_SCOPE_OPTIONS,
-            key=scope_key,
-            on_change=_on_feed_scope_change,
-            args=(workspace,),
-            label_visibility="collapsed",
-        ) or "All Streams"
-    stream_f, scope_cat_f = _resolve_scope_to_filters(workspace, picked)
-    cat_key = _WS_CAT_FILTER_KEY.get(workspace)
-    if picked == "All Streams" and cat_key:
-        stored_cat = st.session_state.get(cat_key, CAT_FILTER_ALL_UNFILTERED)
-        if stored_cat and stored_cat != CAT_FILTER_ALL_UNFILTERED and stored_cat not in _CAT_OPT_TO_SCOPE:
-            return stream_f, stored_cat
-    return stream_f, scope_cat_f
 
 
 @st.fragment

@@ -1051,12 +1051,6 @@ def _translate_batch_group_meta(items: List[str], sl_code: str, timeout: int = 1
     return left_out + right_out, (left_eng or right_eng)
 
 
-def _translate_batch_group(items: List[str], sl_code: str, timeout: int = 10) -> List[str]:
-    """Translates a small aligned batch via newline-delimited POST, or native batching when using local IndicTrans2."""
-    out, _ = _translate_batch_group_meta(items, sl_code=sl_code, timeout=timeout)
-    return out
-
-
 def _translate_batch_to_en(texts: List[str], source_lang: str = "ne", timeout: int = 10) -> List[str]:
     """Translates a list of Devanagari texts in batched POST requests with entity masking, updating _TRANSLATION_CACHE."""
     if not texts:
@@ -1767,14 +1761,6 @@ def generate_lexrank_english_summary(
     if len(summary) > max(max_chars, 500):
         summary = _trim_clean_sentence(summary, limit=max(max_chars, 500))
     return summary
-
-
-def enrich_single_article_english_summary(art: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Populates English `headline_english` and a complete 2-sentence LexRank `summary`
-    on a single article dictionary without altering native `title` or `full_content`.
-    """
-    return enrich_articles_with_english_summaries([art], max_workers=1)[0]
 
 
 def _summary_needs_enrichment(art: Dict[str, Any]) -> bool:

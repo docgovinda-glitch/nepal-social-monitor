@@ -9,7 +9,6 @@ import os
 import re
 import time
 import random
-import base64
 import hashlib
 import json
 import logging
@@ -17,12 +16,10 @@ import datetime
 import zoneinfo
 import threading
 import urllib.parse
-from concurrent.futures import ThreadPoolExecutor
 from typing import List, Dict, Any, Optional, Tuple
 from nepal_config import (
     CATEGORY_ALIASES,
     DIGEST_CATEGORIES,
-    NON_DIGEST_CATEGORIES,
     STRUCTURED_CATEGORIES,
     TOP_NEPAL_NEWS_PORTALS,
     canonical_category,
@@ -1877,53 +1874,6 @@ def update_x_post_sentiment_in_db(post_id: str, sentiment: str) -> bool:
         return False
 
 
-def heal_stored_google_news_links(batch_size: int = 150) -> int:
-    """
-    Finds stored articles in indian_media_articles and articles with Google News redirect URLs,
-    resolves them to their original publisher links, and updates the database.
-    Returns the count of successfully resolved links.
-    """
-    try:
-        from nepal_fetcher import resolve_google_news_url
-    except Exception:
-        return 0
-
-    healed_count = 0
-    for tbl in ("indian_media_articles", "articles"):
-        try:
-            rows = query_supabase(
-                f"SELECT canonical_id, link FROM {tbl} WHERE link LIKE '%news.google.com%' LIMIT {int(batch_size)};"
-            )
-            if not rows:
-                continue
-            stmts = []
-            for r in rows:
-                old_lk = str(r.get("link") or "").strip()
-                cid = str(r.get("canonical_id") or "").strip()
-                if not old_lk or "news.google.com" not in old_lk.lower():
-                    continue
-                new_lk = resolve_google_news_url(old_lk)
-                if new_lk and new_lk != old_lk and "news.google.com" not in new_lk.lower():
-                    if cid:
-                        stmts.append(
-                            f"UPDATE {tbl} SET link = {esc_sql(new_lk)} "
-                            f"WHERE canonical_id = {esc_sql(cid)} OR link = {esc_sql(old_lk)};"
-                        )
-                    else:
-                        stmts.append(
-                            f"UPDATE {tbl} SET link = {esc_sql(new_lk)} "
-                            f"WHERE link = {esc_sql(old_lk)};"
-                        )
-                    healed_count += 1
-            if stmts:
-                for i in range(0, len(stmts), 25):
-                    query_supabase("\n".join(stmts[i : i + 25]))
-        except Exception as exc:
-            logger.warning(f"heal_stored_google_news_links error on {tbl}: {exc}")
-
-    return healed_count
-
-
 _INDIAN_HEALTH_TABLE_READY = False
 _INDIAN_HEALTH_LOCK = threading.Lock()
 
@@ -2057,34 +2007,6 @@ def get_all_indian_source_health() -> List[Dict[str, Any]]:
     """
     return query_supabase(sql) or []
 
-def get_indian_media_audit_stats() -> Dict[str, int]:
-    """Returns volume stats for Indian media articles in Supabase."""
-    sql = """
-    SELECT 
-        COUNT(*) as total_discovered,
-        SUM(CASE WHEN relevance_status IN ('substantive', 'relevant') THEN 1 ELSE 0 END) as substantive,
-        SUM(CASE WHEN relevance_status IN ('borderline_review', 'borderline') THEN 1 ELSE 0 END) as borderline_review,
-        SUM(CASE WHEN relevance_status = 'excluded' THEN 1 ELSE 0 END) as excluded
-    FROM indian_media_articles;
-    """
-    rows = query_supabase(sql)
-    if rows:
-        r = rows[0]
-        total = int(r.get("total_discovered") or 0)
-        sub = int(r.get("substantive") or 0)
-        bord = int(r.get("borderline_review") or 0)
-        excl = int(r.get("excluded") or 0)
-        return {
-            "total": total,
-            "total_discovered": total,
-            "substantive": sub,
-            "relevant": sub,
-            "borderline_review": bord,
-            "borderline": bord,
-            "excluded": excl
-        }
-    return {"total": 0, "total_discovered": 0, "substantive": 0, "relevant": 0, "borderline_review": 0, "borderline": 0, "excluded": 0}
-
 
 def get_stored_indian_articles(
     relevance_status: Optional[str] = None,
@@ -2151,29 +2073,6 @@ def _build_stream_count_where(
         where_indian.append(f"published_dt <= '{dt_local_str}'")
         where_x.append(f"published_dt <= '{dt_utc_str}'")
     return " AND ".join(where_articles), " AND ".join(where_indian), " AND ".join(where_x)
-
-
-def get_stored_counts_by_stream(
-    start_dt: Optional[datetime.datetime] = None,
-    end_dt: Optional[datetime.datetime] = None,
-) -> Dict[str, int]:
-    """Lightweight aggregated counts for sidebar badges without pulling thousands of rows."""
-    w_np, w_in, w_x = _build_stream_count_where(start_dt=start_dt, end_dt=end_dt)
-    sql = f"""
-    SELECT
-        (SELECT COUNT(*) FROM articles WHERE {w_np}) as np_count,
-        (SELECT COUNT(*) FROM indian_media_articles WHERE {w_in}) as in_count,
-        (SELECT COUNT(*) FROM x_posts WHERE {w_x}) as x_count;
-    """
-    rows = query_supabase(sql)
-    if rows:
-        r = rows[0]
-        return {
-            "nepali_count": int(r.get("np_count") or 0),
-            "indian_count": int(r.get("in_count") or 0),
-            "x_count": int(r.get("x_count") or 0),
-        }
-    return {"nepali_count": 0, "indian_count": 0, "x_count": 0}
 
 
 def count_enabled_x_accounts() -> int:
@@ -2255,82 +2154,6 @@ def normalize_x_handle(raw_handle: str) -> str:
     if h.startswith("@"):
         h = h[1:]
     return h.lower().strip()
-
-
-def batch_upsert_x_accounts(accounts: List[Dict[str, Any]], batch_size: int = 50) -> int:
-    """
-    Batches upsert operations for researched and verified Nepal-related X accounts
-    into the Supabase PostgreSQL 'x_accounts' table.
-    Enforces normalized case-insensitive handle unique constraint and idempotency.
-    """
-    if not accounts:
-        return 0
-
-    inserted_or_updated = 0
-    total = len(accounts)
-
-    for i in range(0, total, batch_size):
-        chunk = accounts[i:i + batch_size]
-        values_rows = []
-
-        for acc in chunk:
-            h = normalize_x_handle(acc.get("handle", ""))
-            if not h:
-                continue
-            plat = (acc.get("platform") or ("facebook" if "facebook.com" in str(acc.get("profile_url", "")) else "x")).lower()
-            name = acc.get("name", h)
-            profile_url = acc.get("profile_url") or (f"https://www.facebook.com/{h}" if plat == "facebook" else f"https://x.com/{h}")
-            cat = acc.get("category", "Civil Society and Public Voices")
-            subcat = acc.get("subcategory", "General")
-            role = acc.get("role", "")
-            brief = (acc.get("profile_brief") or role or "").strip()
-            relevance = acc.get("relevance") or f"Monitored {plat.title()} voice: {name} ({role or 'Public Figure'})"
-            ver_status = acc.get("verification_status", "verified")
-            source_url = acc.get("source_url") or profile_url
-            followers = acc.get("followers", "N/A")
-            avatar_bg = acc.get("avatar_bg") or ("#1877f2" if plat == "facebook" else "#1d9bf0")
-            initials = acc.get("initials") or "".join([w[0].upper() for w in name.split()[:2]]) or "NP"
-            enabled = 1 if acc.get("enabled", 1) in (1, True, "1") else 0
-            conn_status = acc.get("connection_status", "connected")
-            last_ver = acc.get("last_verified_at") or datetime.datetime.now(NEPAL_TZ).isoformat()
-
-            val_str = f"({esc_sql(h)}, {esc_sql(name)}, {esc_sql(profile_url)}, {esc_sql(cat)}, {esc_sql(subcat)}, {esc_sql(role)}, {esc_sql(brief)}, {esc_sql(relevance)}, {esc_sql(ver_status)}, {esc_sql(source_url)}, {esc_sql(followers)}, {esc_sql(avatar_bg)}, {esc_sql(initials)}, {enabled}, {esc_sql(conn_status)}, {esc_sql(last_ver)}, {esc_sql(plat)}, NOW(), NOW())"
-            values_rows.append(val_str)
-
-        if not values_rows:
-            continue
-
-        sql = f"""
-        INSERT INTO x_accounts (
-            handle, name, profile_url, category, subcategory, role, profile_brief, relevance,
-            verification_status, source_url, followers, avatar_bg, initials,
-            enabled, connection_status, last_verified_at, platform, created_at, updated_at
-        ) VALUES
-        {", ".join(values_rows)}
-        ON CONFLICT (platform, handle) DO UPDATE SET
-            name = EXCLUDED.name,
-            profile_url = EXCLUDED.profile_url,
-            category = EXCLUDED.category,
-            subcategory = EXCLUDED.subcategory,
-            role = EXCLUDED.role,
-            profile_brief = COALESCE(NULLIF(EXCLUDED.profile_brief, ''), x_accounts.profile_brief, EXCLUDED.role),
-            relevance = EXCLUDED.relevance,
-            verification_status = EXCLUDED.verification_status,
-            source_url = EXCLUDED.source_url,
-            followers = EXCLUDED.followers,
-            avatar_bg = EXCLUDED.avatar_bg,
-            initials = EXCLUDED.initials,
-            enabled = EXCLUDED.enabled,
-            connection_status = EXCLUDED.connection_status,
-            last_verified_at = EXCLUDED.last_verified_at,
-            updated_at = NOW()
-        RETURNING handle;
-        """
-        res = query_supabase(sql)
-        inserted_or_updated += len(res) if res else len(values_rows)
-
-    logger.info(f"batch_upsert_x_accounts: Processed {inserted_or_updated}/{total} accounts into Supabase.")
-    return inserted_or_updated
 
 
 def get_all_x_accounts(
@@ -2729,8 +2552,6 @@ def is_candidate_handle_allowed(handle: str, name: str = "") -> bool:
     return True
 
 
-
-
 def _is_candidate_credible(
     followers_count: int = 0,
     is_blue_verified: bool = False,
@@ -2770,8 +2591,6 @@ def _is_candidate_credible(
         except Exception:
             pass
     return True
-
-
 
 
 def record_discovery_signals(signals: List[Dict[str, Any]]) -> int:
@@ -4202,52 +4021,6 @@ def get_dashboard_header_state(
     return {"counts": counts, "wa_sent_map": wa_sent_map}
 
 
-def get_indian_borderline_bundle(limit: int = 100, min_score: float = 0.40) -> Dict[str, Any]:
-    """Fetches Indian media audit stats + recent borderline/relevant candidates in 1 SQL round-trip."""
-    min_sc = float(min_score)
-    sql = f"""
-    WITH audit AS (
-        SELECT
-            COUNT(*) AS total_discovered,
-            SUM(CASE WHEN relevance_status IN ('substantive', 'relevant') THEN 1 ELSE 0 END) AS substantive,
-            SUM(CASE WHEN relevance_status IN ('borderline_review', 'borderline') THEN 1 ELSE 0 END) AS borderline_review,
-            SUM(CASE WHEN relevance_status = 'excluded' THEN 1 ELSE 0 END) AS excluded
-        FROM indian_media_articles
-    ),
-    recent_rows AS (
-        SELECT {INDIAN_FEED_COLUMNS}
-        FROM indian_media_articles
-        WHERE nepal_relevance_score >= {min_sc}
-        ORDER BY published_dt DESC, canonical_id DESC
-        LIMIT {int(limit)}
-    )
-    SELECT
-        audit.*,
-        COALESCE((SELECT json_agg(row_to_json(r)) FROM recent_rows r), '[]'::json) AS candidates_json
-    FROM audit;
-    """
-    rows = query_supabase(sql)
-    audit = {
-        "total": 0, "total_discovered": 0, "substantive": 0,
-        "relevant": 0, "borderline_review": 0, "borderline": 0, "excluded": 0,
-    }
-    candidates: List[Dict[str, Any]] = []
-    if rows:
-        r = rows[0]
-        total = int(r.get("total_discovered") or 0)
-        sub = int(r.get("substantive") or 0)
-        bord = int(r.get("borderline_review") or 0)
-        excl = int(r.get("excluded") or 0)
-        audit = {
-            "total": total, "total_discovered": total, "substantive": sub,
-            "relevant": sub, "borderline_review": bord, "borderline": bord, "excluded": excl,
-        }
-        raw_list = _parse_json_val(r.get("candidates_json"), default=[])
-        if isinstance(raw_list, list):
-            candidates = _hydrate_indian_rows(raw_list)
-    return {"audit": audit, "candidates": candidates}
-
-
 @_cache_data_if_available(ttl=120)
 def get_system_health_bundle() -> Dict[str, Any]:
     """Fetches global system KPIs AND per-source health table in ONE SQL CTE round-trip."""
@@ -4756,9 +4529,5 @@ def get_all_related_news_candidates(
         return filtered
     except Exception:
         return []
-
-
-
-
 
 

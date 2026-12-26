@@ -6,11 +6,9 @@ High-performance news & social media fetcher for Nepal.
 3. Dedicated monitoring of Nepal coverage across Top Indian Media (English & Hindi).
 """
 
-import os
 import time
 import logging
 import datetime
-import zoneinfo
 import urllib.request
 import urllib.parse
 import ssl
@@ -34,7 +32,6 @@ from nepal_news_store import (
     register_portal_sources,
     ingest_indian_articles_batch,
     get_stored_indian_articles,
-    get_indian_media_audit_stats,
     get_existing_indian_hydrated_ids,
     get_existing_article_urls,
     record_indian_source_health,
@@ -48,15 +45,12 @@ from nepal_config import (
     NEPAL_TZ,
     DEFAULT_NEPAL_RELEVANCE_THRESHOLD,
     BORDERLINE_NEPAL_RELEVANCE_FLOOR,
-    STRUCTURED_CATEGORIES,
     CATEGORY_ICONS,
     TOP_NEPAL_NEWS_PORTALS,
     TOP_INDIAN_MEDIA_SOURCES,
     parse_to_nepal_time,
     format_exc,
     DEFAULT_HEADERS,
-    _has_devanagari,
-    format_nepal_relative_time,
 )
 
 SSL_CTX = ssl._create_unverified_context()
@@ -1096,12 +1090,6 @@ def parse_snippet_to_datetime_with_meta(raw_text: str, now_npt: datetime.datetim
             except Exception:
                 pass
     return None, False
-
-
-def parse_snippet_to_datetime(raw_text: str, now_npt: datetime.datetime):
-    """Extracts a genuine datetime from a short text snippet, relative phrase, or Nepali byline."""
-    dt, _ = parse_snippet_to_datetime_with_meta(raw_text, now_npt)
-    return dt
 
 
 def _extract_intraday_dt_from_article_html(chunk: str, now_npt: datetime.datetime) -> Tuple[Optional[datetime.datetime], bool]:
