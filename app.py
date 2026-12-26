@@ -11,6 +11,7 @@ Includes:
 """
 
 import streamlit as st
+import logging
 import datetime
 import hashlib
 import hmac
@@ -24,6 +25,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from apple_theme import AUTH_CSS, theme_override_css
+
+logger = logging.getLogger("nsm_app")
 
 
 _THEME_STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -95,8 +98,8 @@ if os.getenv("DEV_HOT_RELOAD") == "1":
                 new_sched = sys.modules.get("nepal_news_scheduler")
                 if new_sched is not None and hasattr(new_sched, "start_monitoring_daemon"):
                     new_sched.start_monitoring_daemon()
-            except Exception:
-                pass
+            except Exception as _exc:
+                logger.warning(f"Ignored error in _ensure_reloaded_daemon_on_code_update: {type(_exc).__name__}: {_exc}")
 
     _ensure_reloaded_daemon_on_code_update()
 
@@ -130,15 +133,15 @@ def _get_app_password() -> str:
             s_val = str(st.secrets.get("APP_PASSWORD", "")).strip()
             if s_val:
                 return s_val
-    except Exception:
-        pass
+    except Exception as _exc:
+        logger.warning(f"Ignored error in _get_app_password: {type(_exc).__name__}: {_exc}")
     try:
         from nepal_news_store import _load_local_config_fast
         cfg_val = (_load_local_config_fast().get("APP_PASSWORD") or "").strip()
         if cfg_val:
             return cfg_val
-    except Exception:
-        pass
+    except Exception as _exc:
+        logger.warning(f"Ignored error in _get_app_password: {type(_exc).__name__}: {_exc}")
     return ""
 
 APP_PASSWORD = _get_app_password()
@@ -334,8 +337,8 @@ def _bootstrap_admin_session(app_pwd: str) -> Dict[str, Any]:
                 "role": "admin",
                 "status": "approved",
             }
-    except Exception:
-        pass
+    except Exception as _exc:
+        logger.warning(f"Ignored error in _bootstrap_admin_session: {type(_exc).__name__}: {_exc}")
     return {"id": 0, "username": "admin", "display_name": "Administrator", "role": "admin", "status": "approved"}
 
 
@@ -354,8 +357,8 @@ def _sync_session_cookie_js() -> None:
             safe_tok = str(pending_tok).replace('"', "").replace(";", "")
             js = f'<script>try{{var p=window.parent||window;var sec=(p.location&&p.location.protocol==="https:")?"; Secure":"";p.document.cookie="{SESSION_COOKIE_NAME}={safe_tok}; path=/; max-age={SESSION_TTL_SECONDS}; SameSite=Lax"+sec;}}catch(e){{document.cookie="{SESSION_COOKIE_NAME}={safe_tok}; path=/; max-age={SESSION_TTL_SECONDS}; SameSite=Lax";}}</script>'
         components.html(js, height=0, width=0)
-    except Exception:
-        pass
+    except Exception as _exc:
+        logger.warning(f"Ignored error in _sync_session_cookie_js: {type(_exc).__name__}: {_exc}")
 
 
 def _perform_logout() -> None:
@@ -369,8 +372,8 @@ def _perform_logout() -> None:
     st.session_state.pop("_pending_session_cookie", None)
     try:
         st.rerun()
-    except Exception:
-        pass
+    except Exception as _exc:
+        logger.warning(f"Ignored error in _perform_logout: {type(_exc).__name__}: {_exc}")
 
 
 def _get_current_user_first_name() -> str:
@@ -396,8 +399,8 @@ def check_password() -> bool:
                     _perform_logout()
                 else:
                     st.session_state["current_user"] = fresh_u
-            except Exception:
-                pass
+            except Exception as _exc:
+                logger.warning(f"Ignored error in check_password: {type(_exc).__name__}: {_exc}")
         return True
 
     app_pwd = _get_app_password()
@@ -431,8 +434,8 @@ def check_password() -> bool:
                         st.session_state["authenticated"] = True
                         st.session_state["current_user"] = restored_user
                         return True
-        except Exception:
-            pass
+        except Exception as _exc:
+            logger.warning(f"Ignored error in check_password: {type(_exc).__name__}: {_exc}")
 
     auth_slot = st.empty()
     with auth_slot.container():
@@ -663,8 +666,8 @@ from nepal_news_scheduler import (
 if not is_background_daemon_disabled():
     try:
         start_monitoring_daemon()
-    except Exception:
-        pass
+    except Exception as _exc:
+        logger.warning(f"Ignored error in <module>: {type(_exc).__name__}: {_exc}")
 
 # 3. Time Reference (single session-pinned timeframe clock shared strictly across sidebar, header, feeds, and export)
 _wall_now_npt = datetime.datetime.now(NEPAL_TZ)
@@ -2045,8 +2048,8 @@ def _on_read_save(cache_id: str, ta_key: str = "", hl_key: str = "") -> None:
                 edited_headline=str(d.get("saved_headline") or ""),
                 user=_get_current_user(),
             )
-        except Exception:
-            pass
+        except Exception as _exc:
+            logger.warning(f"Ignored error in _on_read_save: {type(_exc).__name__}: {_exc}")
 
 
 def _on_req_read_translate(cache_id: str) -> None:
@@ -2223,10 +2226,10 @@ def _show_read_in_app_dialog() -> None:
                         new_link=res_link,
                         canonical_id=cache_id,
                     )
-                except Exception:
-                    pass
-        except Exception:
-            pass
+                except Exception as _exc:
+                    logger.warning(f"Ignored error in _show_read_in_app_dialog: {type(_exc).__name__}: {_exc}")
+        except Exception as _exc:
+            logger.warning(f"Ignored error in _show_read_in_app_dialog: {type(_exc).__name__}: {_exc}")
 
     st.session_state.setdefault("ondemand_fulltext", {})
     st.session_state.setdefault("ondemand_fulltext_view", {})
@@ -2771,8 +2774,8 @@ def _on_share_save(cache_id: str, ta_key: str = "", hl_key: str = "") -> None:
                 edited_headline="" if is_x_it else str(d.get("saved_headline") or ""),
                 user=_get_current_user(),
             )
-        except Exception:
-            pass
+        except Exception as _exc:
+            logger.warning(f"Ignored error in _on_share_save: {type(_exc).__name__}: {_exc}")
 
 
 def _on_share_discard_unsaved(cache_id: str) -> None:
@@ -2942,8 +2945,8 @@ def _show_share_dialog() -> None:
                         new_link=res_link,
                         canonical_id=cache_id,
                     )
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    logger.warning(f"Ignored error in _show_share_dialog: {type(_exc).__name__}: {_exc}")
         except Exception:
             item["_gnews_checked"] = True
 
@@ -3028,8 +3031,8 @@ def _show_share_dialog() -> None:
                 if fresh_rels:
                     draft["related_links"] = fresh_rels
                     generated["related_links"] = fresh_rels
-            except Exception:
-                pass
+            except Exception as _exc:
+                logger.warning(f"Ignored error in _show_share_dialog: {type(_exc).__name__}: {_exc}")
             draft["_related_refreshed_ts"] = time.time()
         if not is_x and "news.google.com" in (draft.get("source_url") or "").lower():
             draft["source_url"] = src_url
@@ -3341,8 +3344,8 @@ def _safe_http_url(raw_url: str) -> str:
         parsed = urllib.parse.urlparse(u)
         if parsed.scheme.lower() in ("http", "https") and parsed.netloc:
             return u
-    except Exception:
-        pass
+    except Exception as _exc:
+        logger.warning(f"Ignored error in _safe_http_url: {type(_exc).__name__}: {_exc}")
     return ""
 
 
@@ -4106,8 +4109,8 @@ def render_infinite_workspace_feed(
                     "item_link": str(_sr.get("link") or ""),
                 }
                 st.session_state["_active_modal_opened"] = False
-        except Exception:
-            pass
+        except Exception as _exc:
+            logger.warning(f"Ignored error in render_infinite_workspace_feed: {type(_exc).__name__}: {_exc}")
 
     active_m = st.session_state.get("active_modal")
     if active_m and not st.session_state.get("_active_modal_opened"):
@@ -4677,8 +4680,8 @@ def _rail_health_dot_color() -> str:
             if mins < 60:
                 return "#FF9F0A"
             return "#FF453A"
-    except Exception:
-        pass
+    except Exception as _exc:
+        logger.warning(f"Ignored error in _rail_health_dot_color: {type(_exc).__name__}: {_exc}")
     return "#34C759" if total_combined_count > 0 else "#8E8E93"
 
 
@@ -5322,8 +5325,8 @@ def render_x_section() -> None:
                 try:
                     from nepal_social_scanner import scan_popular_nepal_social_posts
                     scan_popular_nepal_social_posts(force_refresh=True)
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    logger.warning(f"Ignored error in _fetch_x_now: {type(_exc).__name__}: {_exc}")
 
         render_infinite_workspace_feed(
             workspace="x",
@@ -5779,8 +5782,8 @@ def _group_related_export_items(
                 try:
                     if abs((dt_main - dt_cand).total_seconds()) > 24 * 3600:
                         continue
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    logger.warning(f"Ignored error in _group_related_export_items: {type(_exc).__name__}: {_exc}")
             t_cand, all_cand = feats_list[j]
             if len(t_cand) < 2 and len(all_cand) < 2:
                 continue
@@ -8463,8 +8466,8 @@ def render_settings_section() -> None:
                 if _ai_act_rows:
                     with st.expander("Last 24h AI Task Activity (by Feature & Actual Tier/Engine)", expanded=False):
                         st.dataframe(_ai_act_rows, width="stretch", hide_index=True)
-            except Exception:
-                pass
+            except Exception as _exc:
+                logger.warning(f"Ignored error in render_settings_section: {type(_exc).__name__}: {_exc}")
 
             with st.expander("AI Rule Improvement & Edit Learning", expanded=False):
                 st.caption(

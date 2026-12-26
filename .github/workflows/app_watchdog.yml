@@ -1,0 +1,66 @@
+name: App Watchdog
+
+# Browser-fidelity production check: health ping + real websocket session.
+# The plain health endpoint stayed green during the CORS-origin outage, so
+# this check also drives a full app session and fails if the app cannot render.
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  contents: read
+
+concurrency:
+  group: app-watchdog
+  cancel-in-progress: true
+
+env:
+  APP_HEALTH_URL: https://nepal-social-monitor-xbqjedjxpq-uc.a.run.app
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install websocket client
+        run: python -m pip install --quiet websockets
+
+      - name: Run browser-fidelity app check
+        id: check
+        run: python scripts/app_watchdog_check.py
+
+      - name: Open alert issue on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TITLE="🚨 App watchdog: production app is not rendering"
+          if gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title App watchdog" --json number --jq 'length' | grep -qv '^0$'; then
+            echo "An open watchdog alert issue already exists; leaving it as the tracking issue."
+            exit 0
+          fi
+          cat > /tmp/watchdog-issue.md <<'ISSUE_BODY'
+          ## Summary
+          - The scheduled browser-fidelity check failed against the production app.
+          - The plain health endpoint can stay green while browsers cannot render the app, so this alert fires on real render failures (websocket/session broken), not just on downtime.
+
+          ## Details
+          - Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          - Time (UTC): ${{ github.event.head_commit.timestamp || github.run_started_at }}
+          - Target: $APP_HEALTH_URL
+
+          ## Triage
+          - Check the run log for which step failed (health vs websocket session).
+          - Recent deploys: compare the failure time with the latest "Deploy to Google Cloud Run" runs.
+          ISSUE_BODY
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file /tmp/watchdog-issue.md --label "bug"
