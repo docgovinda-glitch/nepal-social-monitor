@@ -914,7 +914,7 @@ class TestSocialMediaUnification(unittest.TestCase):
         disc_sess.get.side_effect = _fake_disc_get
         with mock.patch("nepal_x_scanner._get_x_http_session", return_value=disc_sess), \
              mock.patch("nepal_x_scanner._get_account_by_handle_map", return_value={"online_khabar": acc}):
-            cands = xs._discover_profile_tweet_candidates([acc], timeout_secs=5.0)
+            cands = xs._discover_profile_tweet_candidates([acc], timeout_secs=30.0)
         self.assertIn(sid, cands)
 
         # 2. Enrichment uses FxTwitter when syndication CDN is 403

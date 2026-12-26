@@ -3,6 +3,13 @@ import sys
 import shutil
 import tempfile
 import unittest
+try:
+    import huggingface_hub  # noqa: F401
+    _HAS_HF_HUB = True
+except ImportError:
+    _HAS_HF_HUB = False
+_requires_hf_hub = unittest.skipUnless(_HAS_HF_HUB, "huggingface_hub not installed")
+
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -454,6 +461,7 @@ class TestIndicTrans2CloudRouting(unittest.TestCase):
         mock_nllb.assert_called_once_with("नेपालको समाचार", source_lang="ne")
         self.assertEqual(out, "NLLB Fallback Output")
 
+    @_requires_hf_hub
     def test_hf_token_forwarded_and_nested_ct2_vocab_discovered(self):
         tmp_dir = os.path.join(tempfile.gettempdir(), "test_it2_hf_tok")
         nested_ct2 = os.path.join(tmp_dir, "indic-en-200m-ct2", "ctranslate2_model")
