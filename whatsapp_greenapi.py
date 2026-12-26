@@ -106,60 +106,6 @@ def get_share_targets(is_x_post: bool = False) -> List[Dict[str, str]]:
     return [dict(SOCIAL_MEDIA_GROUP)] if is_x_post else [dict(g) for g in NEWS_SHARE_GROUPS]
 
 
-def get_destination_group(timeout: int = 10, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """
-    Resolves the configured destination WhatsApp group from GREEN_API_CHAT_ID
-    and retrieves its live group name via Green API getChats.
-    """
-    env_cid = get_env_suggested_chat_id().strip()
-    if not env_cid:
-        return {"ok": True, **NEWS_SHARE_GROUPS[0], "error": ""}
-    grps = list_whatsapp_groups(timeout=timeout, config=config)
-    if grps.get("ok"):
-        for g in grps.get("groups", []):
-            if g["id"] == env_cid:
-                return {"ok": True, "id": g["id"], "name": g["name"], "error": ""}
-    return {"ok": True, "id": env_cid, "name": NEWS_SHARE_GROUPS[0]["name"], "error": ""}
-
-
-def get_instance_status(timeout: int = 8, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Checks Green API instance authorization state without exposing credentials."""
-    cfg = _resolve_green_config(config)
-    if not (cfg["api_url"] and cfg["id_instance"] and cfg["token_instance"]):
-        return {
-            "configured": False,
-            "authorized": False,
-            "state": "not_configured",
-            "error": "Green API credentials are not configured.",
-        }
-    endpoint = f"{cfg['api_url']}/waInstance{cfg['id_instance']}/getStateInstance/{cfg['token_instance']}"
-    try:
-        resp = requests.get(endpoint, timeout=timeout)
-        if resp.status_code != 200:
-            return {
-                "configured": True,
-                "authorized": False,
-                "state": f"http_{resp.status_code}",
-                "error": f"Green API returned HTTP {resp.status_code} while checking instance state.",
-            }
-        data = resp.json()
-        state = str(data.get("stateInstance") or "unknown")
-        return {
-            "configured": True,
-            "authorized": state == "authorized",
-            "state": state,
-            "error": "" if state == "authorized" else f"Instance state is '{state}'.",
-        }
-    except Exception as exc:
-        logger.warning(f"Green API state check failed: {type(exc).__name__}")
-        return {
-            "configured": True,
-            "authorized": False,
-            "state": "unreachable",
-            "error": "Unable to reach Green API instance. Check network or instance URL.",
-        }
-
-
 def list_whatsapp_groups(timeout: int = 10, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Retrieves available WhatsApp groups (@g.us) from the connected Green API instance."""
     cfg = _resolve_green_config(config)

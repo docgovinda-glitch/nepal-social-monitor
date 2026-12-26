@@ -17,11 +17,9 @@ Each post is dynamically analyzed and organized into one of the 8 Structured Cat
 """
 
 import json
-import os
 import time
 import threading
 import datetime
-import zoneinfo
 import re
 import html
 import ssl
@@ -1248,32 +1246,6 @@ def _with_portal_x_accounts(accounts: List[Dict[str, Any]]) -> List[Dict[str, An
             merged.append(p_acc)
             seen.add(h_low)
     return merged
-
-
-def harvest_tweets_from_nepali_accounts() -> List[Dict[str, Any]]:
-    """
-    Directly harvests and enriches fresh, real-time live tweets across all
-    verified Nepali accounts in the monitored list. Each post is dynamically
-    classified and organized into the 8 sections based on content.
-    """
-    active_accounts = get_monitored_x_accounts(enabled_only=True)
-    if not active_accounts:
-        active_accounts = TOP_NEPAL_X_ACCOUNTS
-
-    dedup_items = _discover_profile_tweet_candidates(_with_portal_x_accounts(active_accounts), timeout_secs=16.0)
-    if not dedup_items:
-        return []
-
-    now_npt = datetime.datetime.now(NEPAL_TZ)
-    existing_map = _load_existing_x_refresh_map(list(dedup_items.keys()))
-    target_sids = _select_tweet_ids_to_enrich(list(dedup_items.keys()), existing_map=existing_map, now_npt=now_npt)
-    raw_items = [(sid, dedup_items[sid]) for sid in target_sids if sid in dedup_items]
-
-    def _worker(item):
-        sid, acc = item
-        return _enrich_tweet_by_id(sid, known_handle=acc["handle"], known_account=acc)
-
-    return _run_pool_bounded(_worker, raw_items, max_workers=24, timeout_secs=20.0)
 
 
 def scan_popular_nepal_x_posts(force_refresh: bool = False, on_progress=None) -> List[Dict[str, Any]]:

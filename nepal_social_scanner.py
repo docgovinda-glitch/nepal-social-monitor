@@ -20,10 +20,8 @@ import os
 import time
 import threading
 import datetime
-import zoneinfo
 import re
 import html
-import ssl
 import urllib.request
 import urllib.parse
 import concurrent.futures
@@ -35,7 +33,9 @@ from typing import List, Dict, Any, Tuple, Optional
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-from nepal_config import NEPAL_TZ, DEFAULT_HEADERS, format_nepal_relative_time as format_relative_time
+from nepal_config import (
+    NEPAL_TZ,
+)
 from nepal_social_directory import VERIFIED_NEPAL_SOCIAL_DIRECTORY, DIRECTORY_BY_PLATFORM_HANDLE
 
 _SOCIAL_HTTP_LOCAL = threading.local()

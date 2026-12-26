@@ -16,11 +16,8 @@ import os
 import io
 import re
 import html
-import json
 import datetime
 import zoneinfo
-import urllib.request
-import urllib.parse
 import concurrent.futures
 from typing import List, Dict, Any, Optional, Tuple
 
@@ -205,16 +202,6 @@ def classify_article_to_reference_section(article: Dict[str, Any]) -> str:
     if canon_cat and canon_cat in DIGEST_TO_DOCX_HEADING:
         return DIGEST_TO_DOCX_HEADING[canon_cat]
     return "NEPAL-INTERNAL"
-
-
-def _title_tokens(title: str) -> set:
-    stop = {
-        "the", "and", "for", "with", "that", "this", "from", "into", "over",
-        "after", "before", "under", "nepal", "nepali", "says", "said", "will",
-        "govt", "government", "minister", "prime", "news", "today", "amid",
-    }
-    words = re.findall(r"[a-z0-9]{3,}", (title or "").lower())
-    return {w for w in words if w not in stop}
 
 
 def deduplicate_and_cluster_articles(articles: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
