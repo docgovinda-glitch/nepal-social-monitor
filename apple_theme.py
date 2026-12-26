@@ -4932,7 +4932,6 @@ APPLE_DESIGN_SYSTEM_CSS = _append_css(APPLE_DESIGN_SYSTEM_CSS, _DIALOG_TIGHT_CSS
 
 _TYPE_CSS = """
     /* ===== Editorial Bilingual Typography: Plus Jakarta Sans + Inter + Noto Sans Devanagari ===== */
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
     @font-face { font-family: "NepaliLocal"; font-display: swap; unicode-range: U+0900-097F, U+1CD0-1CF9, U+A8E0-A8FF;
         src: local("Noto Sans Devanagari"), local("Kohinoor Devanagari"), local("Devanagari Sangam MN"), local("Mukta"), local("Nirmala UI"), local("Lohit Devanagari"); }
     html, body, .stApp {
