@@ -35,6 +35,9 @@ from nepal_news_store import (
 )
 
 logger = logging.getLogger("nepal_news_scheduler")
+
+DISCOVERY_CYCLE_TIMEOUT_SECS = float(os.getenv("NEWS_DISCOVERY_CYCLE_TIMEOUT_SECS", "180"))
+PIPELINE_TIMEOUT_SECS = float(os.getenv("NEWS_SYNC_PIPELINE_TIMEOUT_SECS", "240"))
 if not logger.handlers:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 
@@ -122,7 +125,7 @@ def _normalize_to_utc_dt(raw_val: Any) -> Optional[datetime.datetime]:
 def run_all_sources_discovery(
     parallel_workers: int = 15,
     force_all: bool = False,
-    cycle_timeout_secs: Optional[float] = 55.0,
+    cycle_timeout_secs: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Runs an ingestion cycle across all enabled Nepali media outlets.
@@ -130,6 +133,9 @@ def run_all_sources_discovery(
     """
     import concurrent.futures
     from nepal_fetcher import TOP_NEPAL_NEWS_PORTALS
+
+    if cycle_timeout_secs is None:
+        cycle_timeout_secs = DISCOVERY_CYCLE_TIMEOUT_SECS
 
     if len(TOP_NEPAL_NEWS_PORTALS) >= 10:
         try:
@@ -183,8 +189,15 @@ def run_all_sources_discovery(
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=parallel_workers)
     try:
         future_map = {executor.submit(run_single_source_discovery, p): p["name"] for p in portals_to_run}
-        try:
-            for future in concurrent.futures.as_completed(future_map, timeout=cycle_timeout_secs):
+        deadline = time.time() + (cycle_timeout_secs or 0.0)
+        pending = set(future_map)
+        while pending and time.time() < deadline:
+            done, pending = concurrent.futures.wait(
+                pending,
+                timeout=max(0.0, deadline - time.time()),
+                return_when=concurrent.futures.FIRST_COMPLETED,
+            )
+            for future in done:
                 src_name = future_map[future]
                 try:
                     res = future.result(timeout=1.0)
@@ -192,17 +205,16 @@ def run_all_sources_discovery(
                     total_ingested += res.get("ingested", 0)
                 except Exception as e:
                     results[src_name] = {"status": "ERROR", "error": format_exc(e)}
-        except concurrent.futures.TimeoutError:
-            timed_out = [name for name in future_map.values() if name not in results]
-            for name in timed_out:
-                results[name] = {
-                    "status": "TIMEOUT",
-                    "error": f"Discovery timed out after {int(cycle_timeout_secs or 0)}s",
-                }
-            if timed_out:
-                logger.warning(
-                    f"Scheduled discovery reached {cycle_timeout_secs}s budget; deferred {len(timed_out)} slow portal(s): {', '.join(timed_out[:6])}"
-                )
+        timed_out = [future_map[fut] for fut in pending]
+        for name in timed_out:
+            results[name] = {
+                "status": "TIMEOUT",
+                "error": f"Discovery timed out after {int(cycle_timeout_secs or 0)}s",
+            }
+        if timed_out:
+            logger.warning(
+                f"Scheduled discovery reached {cycle_timeout_secs}s budget; deferred {len(timed_out)} slow portal(s): {', '.join(timed_out[:6])}"
+            )
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
 
@@ -295,7 +307,7 @@ def _run_concurrent_ingest_pipelines(
     include_x: bool = True,
     nepali_workers: int = 12,
     indian_workers: int = 16,
-    pipeline_timeout_secs: float = 90.0,
+    pipeline_timeout_secs: Optional[float] = None,
     on_pipeline_done: Optional[Any] = None,
     on_pipeline_progress: Optional[Any] = None,
 ) -> Tuple[Dict[str, int], Dict[str, str]]:
@@ -303,6 +315,8 @@ def _run_concurrent_ingest_pipelines(
     Runs Nepali Media, Indian Press, and X ingestion pipelines concurrently with
     isolated error handling, per-pipeline completion callbacks, and hard timeouts.
     """
+    if pipeline_timeout_secs is None:
+        pipeline_timeout_secs = PIPELINE_TIMEOUT_SECS
     tasks: Dict[str, Any] = {}
     results: Dict[str, int] = {}
     errors: Dict[str, str] = {}
@@ -340,11 +354,16 @@ def _run_concurrent_ingest_pipelines(
             tasks["x"] = pool.submit(_run_x)
 
         future_to_name = {fut: name for name, fut in tasks.items()}
-        done_names = set()
-        try:
-            for fut in concurrent.futures.as_completed(future_to_name, timeout=pipeline_timeout_secs):
+        deadline = time.time() + pipeline_timeout_secs
+        pending = set(future_to_name)
+        while pending and time.time() < deadline:
+            done, pending = concurrent.futures.wait(
+                pending,
+                timeout=max(0.0, deadline - time.time()),
+                return_when=concurrent.futures.FIRST_COMPLETED,
+            )
+            for fut in done:
                 name = future_to_name[fut]
-                done_names.add(name)
                 elapsed = round(time.time() - started_times.get(name, t_submit), 2)
                 try:
                     cnt = int(fut.result(timeout=1) or 0)
@@ -357,15 +376,14 @@ def _run_concurrent_ingest_pipelines(
                     logger.warning(f"Pipeline '{name}' failed during sync: {err_str}")
                     if on_pipeline_done is not None:
                         on_pipeline_done(name, "error", 0, elapsed, err_str)
-        except concurrent.futures.TimeoutError:
-            for fut, name in future_to_name.items():
-                if name not in done_names:
-                    err_str = f"Timed out after {int(pipeline_timeout_secs)}s"
-                    errors[name] = err_str
-                    logger.warning(f"Pipeline '{name}' timed out after {pipeline_timeout_secs}s")
-                    if on_pipeline_done is not None:
-                        elapsed = round(time.time() - started_times.get(name, t_submit), 2)
-                        on_pipeline_done(name, "timeout", 0, elapsed, err_str)
+        for fut in pending:
+            name = future_to_name[fut]
+            err_str = f"Timed out after {int(pipeline_timeout_secs)}s"
+            errors[name] = err_str
+            logger.warning(f"Pipeline '{name}' timed out after {pipeline_timeout_secs}s")
+            if on_pipeline_done is not None:
+                elapsed = round(time.time() - started_times.get(name, t_submit), 2)
+                on_pipeline_done(name, "timeout", 0, elapsed, err_str)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
@@ -447,7 +465,6 @@ def _manual_sync_worker(target_streams: Tuple[str, ...]) -> None:
             include_x=("x" in target_set),
             nepali_workers=12,
             indian_workers=16,
-            pipeline_timeout_secs=90.0,
             on_pipeline_done=_on_stream_done,
             on_pipeline_progress=_on_stream_progress,
         )
