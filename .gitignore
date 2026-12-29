@@ -25,6 +25,10 @@ ENV/
 *.sqlite
 *.sqlite3
 
+# Fine-tune artifacts (corpora, checkpoints, exports)
+finetune/data/
+finetune/models/
+
 # Streamlit
 .streamlit/secrets.toml
 
