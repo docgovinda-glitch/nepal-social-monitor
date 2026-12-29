@@ -1,0 +1,21 @@
+# Training, packaging and serving extras for the Nepali->English model.
+# The Streamlit app itself only needs requirements.txt + requirements-backend.txt.
+
+# --- Fine-tuning (GPU machine or a large CPU box; not needed for serving) ---
+torch>=2.4
+transformers>=4.44
+datasets>=2.20
+accelerate>=0.34
+peft>=0.12
+tokenizers>=0.19
+sentencepiece>=0.2.1
+sacrebleu>=2.4
+rouge-score>=0.1.2
+
+# --- Packaging to the CPU runtime used by the app ---
+ctranslate2>=4.8
+
+# --- Serving the model over HTTP ---
+fastapi>=0.115
+uvicorn>=0.30
+httpx>=0.28

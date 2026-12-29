@@ -86,6 +86,27 @@ Optional environment variables for brief summarization and WhatsApp same-stream 
 
 ---
 
+## 🧠 Nepali → English Model Fine-Tuning
+
+`finetune/` trains and packages a single Nepali → English seq2seq model that handles both **translation** and
+**summarization** (one checkpoint, task-routed by a text prefix), then serves it over a loopback HTTP API or
+through the app's existing CTranslate2 runtime.
+
+```bash
+pip install -r finetune/requirements-finetune.txt
+export PYTHONPATH="$PWD/finetune"
+python -m nepen.data --translate corpus/un_ne.tsv --out finetune/data/processed
+python -m nepen.train --data-dir finetune/data/processed --output-dir finetune/models/nepen-mbart-lora
+python -m nepen.evaluate --data-dir finetune/data/processed --task translate --backend hf --model-dir finetune/models/nepen-mbart-lora
+python -m nepen.export_ct2 --trained-dir finetune/models/nepen-mbart-lora --out finetune/models/nepen-mbart-ct2
+NEPEN_BACKEND=ct2 NEPEN_MODEL_DIR=finetune/models/nepen-mbart-ct2/ct2 python -m nepen.api
+```
+
+Full details, dataset formats, quality gates, evaluation and API reference: **[finetune/README.md](finetune/README.md)**.
+The API binds `127.0.0.1` only and rejects any other host.
+
+---
+
 ## 🔁 To Launch Anytime:
 ```bash
 cd /Users/pobpkf/.gemini/antigravity/scratch/nepal-social-monitor
