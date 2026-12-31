@@ -479,6 +479,35 @@ def _query_via_pg_pool(pool, sql: str, params: Optional[Tuple[Any, ...]] = None)
     return []
 
 
+_SB_HTTP_BREAKER_LOCK = threading.Lock()
+_SB_HTTP_BREAKER: Dict[str, Any] = {"fails": 0, "open_until": 0.0}
+_SB_HTTP_BREAKER_COOLDOWN_SECS = 30.0
+
+
+def _sb_breaker_open() -> bool:
+    with _SB_HTTP_BREAKER_LOCK:
+        if time.time() < float(_SB_HTTP_BREAKER["open_until"]):
+            return True
+        if _SB_HTTP_BREAKER["open_until"]:
+            _SB_HTTP_BREAKER["open_until"] = 0.0
+            logger.warning("Supabase HTTP circuit breaker closed; retrying queries.")
+    return False
+
+
+def _sb_record_failure(open_now: bool = False) -> None:
+    with _SB_HTTP_BREAKER_LOCK:
+        _SB_HTTP_BREAKER["fails"] = int(_SB_HTTP_BREAKER["fails"]) + 1
+        if open_now or int(_SB_HTTP_BREAKER["fails"]) >= 2:
+            _SB_HTTP_BREAKER["open_until"] = time.time() + _SB_HTTP_BREAKER_COOLDOWN_SECS
+            _SB_HTTP_BREAKER["fails"] = 0
+
+
+def _sb_record_success() -> None:
+    with _SB_HTTP_BREAKER_LOCK:
+        _SB_HTTP_BREAKER["fails"] = 0
+        _SB_HTTP_BREAKER["open_until"] = 0.0
+
+
 def query_supabase(sql: str, params: Optional[Tuple[Any, ...]] = None) -> List[Dict[str, Any]]:
     """
     Unified PostgreSQL query entrypoint across the application.
@@ -495,26 +524,39 @@ def query_supabase(sql: str, params: Optional[Tuple[Any, ...]] = None) -> List[D
 
     session = _get_supabase_session()
     payload = {"query": sql}
+    if _sb_breaker_open():
+        return []
     for attempt in range(1, 5):
         try:
             with _SUPABASE_SEM:
                 resp = session.post(SUPABASE_QUERY_ENDPOINT, json=payload, timeout=25)
+            if resp.status_code in (401, 403):
+                logger.error(f"Supabase auth error {resp.status_code}; failing fast (no retry).")
+                _sb_record_failure(open_now=True)
+                return []
             if resp.status_code == 429 and attempt < 4:
                 time.sleep(1.5 * attempt + random.uniform(0.2, 0.8))
                 continue
             if not resp.ok:
+                transient = resp.status_code >= 500
                 logger.error(f"Supabase HTTP Error {resp.status_code}: {resp.text}")
-                if attempt == 4:
+                if attempt == 4 or not transient:
                     return []
                 time.sleep(0.8 * attempt)
                 continue
+            _sb_record_success()
             res = resp.json()
             return res if isinstance(res, list) else []
         except Exception as ex:
             logger.error(f"Supabase request error (attempt {attempt}): {format_exc(ex)}")
             if attempt == 4:
+                _sb_record_failure(open_now=True)
+                return []
+            _sb_record_failure()
+            if _sb_breaker_open():
                 return []
             time.sleep(0.8 * attempt)
+    _sb_record_failure(open_now=True)
     return []
 
 def esc_sql(v: Any) -> str:
@@ -1374,7 +1416,7 @@ _RELATED_CANDIDATES_CACHE: Dict[Tuple[int, int, int], Tuple[float, List[Dict[str
 
 def _clear_health_caches() -> None:
     global _STREAM_FRESHNESS_CACHE
-    for fn_name in ("get_all_source_health", "get_system_kpis", "get_system_health_bundle"):
+    for fn_name in ("get_all_source_health", "get_system_kpis", "get_system_health_bundle", "get_all_indian_source_health", "fetch_analytics_export_bundle"):
         fn = globals().get(fn_name)
         if fn is not None and hasattr(fn, "clear"):
             fn.clear()
@@ -1970,6 +2012,7 @@ def record_indian_source_health(metrics_list: List[Dict[str, Any]]) -> int:
     return len(val_rows)
 
 
+@_cache_data_if_available(ttl=60)
 def get_all_indian_source_health() -> List[Dict[str, Any]]:
     """Returns per-outlet Indian Media health joined with live 24h and 7d substantive article counts."""
     _ensure_indian_source_health_table()
@@ -4121,6 +4164,7 @@ def get_system_health_bundle() -> Dict[str, Any]:
     return {"kpis": kpis, "health": health}
 
 
+@_cache_data_if_available(ttl=60)
 def fetch_analytics_export_bundle(
     start_dt: Optional[datetime.datetime] = None,
     end_dt: Optional[datetime.datetime] = None,

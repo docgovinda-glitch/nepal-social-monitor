@@ -192,13 +192,13 @@ def publish_tunnel_url_to_supabase(base_url: str, api_key: str = "") -> bool:
         return False
 
 
-def _get_published_tunnel_info(ttl_secs: float = 60.0) -> Tuple[str, str]:
-    """Fetches (base_url, decrypted_api_key) from Supabase with a 60s in-memory TTL."""
+def _get_published_tunnel_info(ttl_secs: float = 300.0) -> Tuple[str, str]:
+    """Fetches (base_url, decrypted_api_key) from Supabase with an in-memory TTL (negative results cached too)."""
     global _TUNNEL_MEM_VAL
     now = time.time()
     with _TUNNEL_MEM_LOCK:
         ts, cached_url, cached_key = _TUNNEL_MEM_VAL
-        if (now - ts) < ttl_secs and cached_url:
+        if (now - ts) < ttl_secs:
             return cached_url, cached_key
     try:
         from nepal_news_store import esc_sql, query_supabase
@@ -222,11 +222,13 @@ def _get_published_tunnel_info(ttl_secs: float = 60.0) -> Tuple[str, str]:
                 return url_str, dec_key
     except Exception:
         pass
+    with _TUNNEL_MEM_LOCK:
+        _TUNNEL_MEM_VAL = (now, "", "")
     return "", ""
 
 
-def _get_published_tunnel_url(ttl_secs: float = 60.0) -> str:
-    """Fetches the latest auto-published tunnel URL from Supabase with a 60s in-memory TTL."""
+def _get_published_tunnel_url(ttl_secs: float = 300.0) -> str:
+    """Fetches the latest auto-published tunnel URL from Supabase with an in-memory TTL."""
     return _get_published_tunnel_info(ttl_secs=ttl_secs)[0]
 
 
@@ -361,6 +363,138 @@ def _call_cf_workers_ai(
         return {"ok": False, "error": last_err}
     except Exception as exc:
         return {"ok": False, "error": f"cf_{type(exc).__name__}: {exc}"}
+
+
+def _stream_cf_qa_answer(
+    messages: List[Dict[str, str]],
+    max_tokens: int = 560,
+    temperature: float = 0.2,
+    user: Optional[Dict[str, Any]] = None,
+    feature: str = "qa",
+    set_meta: Optional[Any] = None,
+    status: Optional[Dict[str, Any]] = None,
+    badge_reason: str = "while Local GPU is offline",
+) -> Generator[str, None, None]:
+    """Streams a Tier-2 Cloudflare Workers AI answer token-by-token via SSE with model failover.
+
+    Yields answer deltas followed by a tier badge line; sets status["ok"]=True on success
+    so callers can skip their deterministic fallback.
+    """
+    if status is not None:
+        status["ok"] = False
+    acct, tok, primary_model = _get_cf_ai_config()
+    if not acct or not tok:
+        return
+    url = f"https://api.cloudflare.com/client/v4/accounts/{acct}/ai/v1/chat/completions"
+    t0 = time.perf_counter()
+
+    candidates: List[str] = []
+    for m_id in (primary_model, *_CF_FALLBACK_MODELS):
+        if m_id and m_id not in candidates:
+            candidates.append(m_id)
+
+    req_timeout = httpx.Timeout(60.0, connect=6.0)
+
+    def _finalize_partial_success() -> None:
+        if set_meta is not None:
+            set_meta(cf_lbl, ok=True)
+        _log_ai_usage(
+            user,
+            feature=feature,
+            prompt_tokens=sum(len(m.get("content") or "") for m in messages) // 4,
+            completion_tokens=max(1, out_chars // 4),
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+            model_name=cf_lbl,
+        )
+        if status is not None:
+            status["ok"] = True
+
+    for model_id in candidates:
+        body: Dict[str, Any] = {
+            "model": model_id,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "stream": True,
+        }
+        if "gemma-4" in model_id or "qwen3" in model_id:
+            body["chat_template_kwargs"] = {"enable_thinking": False}
+        out_chars = 0
+        cf_lbl = _format_cf_engine_label(model_id)
+        try:
+            with _http_client_session(req_timeout) as client:
+                with client.stream(
+                    "POST",
+                    url,
+                    json=body,
+                    headers={"Authorization": f"Bearer {tok}"},
+                    timeout=req_timeout,
+                ) as resp:
+                    if resp.status_code in (400, 404, 422):
+                        continue
+                    resp.raise_for_status()
+                    in_think_block = False
+                    for raw_line in resp.iter_lines():
+                        if not raw_line:
+                            continue
+                        line = raw_line.strip()
+                        if not line.startswith("data:"):
+                            continue
+                        data_part = line[5:].strip()
+                        if data_part == "[DONE]":
+                            break
+                        try:
+                            chunk_obj = json.loads(data_part)
+                            choices = chunk_obj.get("choices") or []
+                            delta = (choices[0].get("delta") or {}).get("content") if choices else ""
+                            if not delta:
+                                continue
+                            low_d = delta.lower()
+                            if "<think" in low_d or "<|think|>" in low_d:
+                                in_think_block = True
+                            if in_think_block:
+                                if "</think" in low_d or "<|/think|>" in low_d:
+                                    in_think_block = False
+                                    delta = re.sub(r"^.*?</(?:think|\|think\|)>", "", delta, flags=re.IGNORECASE | re.DOTALL)
+                                else:
+                                    continue
+                            if delta:
+                                out_chars += len(delta)
+                                yield delta
+                        except Exception:
+                            continue
+            if out_chars <= 0:
+                continue
+            if set_meta is not None:
+                set_meta(cf_lbl, ok=True)
+            _log_ai_usage(
+                user,
+                feature=feature,
+                prompt_tokens=sum(len(m.get("content") or "") for m in messages) // 4,
+                completion_tokens=max(1, out_chars // 4),
+                latency_ms=int((time.perf_counter() - t0) * 1000),
+                model_name=cf_lbl,
+            )
+            if status is not None:
+                status["ok"] = True
+            yield f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** {badge_reason}.)*"
+            return
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code if exc.response is not None else 0
+            if out_chars > 0:
+                _finalize_partial_success()
+                yield f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** {badge_reason}.)*"
+                return
+            if code in (400, 404, 422):
+                continue
+            break
+        except Exception:
+            if out_chars > 0:
+                _finalize_partial_success()
+                yield f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** {badge_reason}.)*"
+                return
+            break
+    return
 
 
 def is_local_ai_remote(base_url: Optional[str] = None) -> bool:
@@ -2132,19 +2266,17 @@ def stream_diplomatic_skill(
 
     if is_ai_circuit_open():
         if _is_cf_ai_configured():
-            cf_res = _call_cf_workers_ai(messages, max_tokens=600, temperature=0.2)
-            if cf_res.get("ok") and cf_res.get("text"):
-                cf_lbl = _resolve_engine_label(cf_res)
-                _set_qa_meta(cf_lbl, ok=True)
-                _log_ai_usage(
-                    user,
-                    feature="qa",
-                    prompt_tokens=cf_res.get("prompt_tokens", 0),
-                    completion_tokens=cf_res.get("completion_tokens", 0),
-                    latency_ms=cf_res.get("latency_ms", 0),
-                    model_name=cf_lbl,
-                )
-                yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is offline.)*"
+            cf_status: Dict[str, Any] = {}
+            yield from _stream_cf_qa_answer(
+                messages,
+                max_tokens=600,
+                temperature=0.2,
+                user=user,
+                set_meta=_set_qa_meta,
+                status=cf_status,
+                badge_reason="while Local GPU is offline",
+            )
+            if cf_status.get("ok"):
                 return
         _log_ai_usage(user, feature="qa", fallback_used=True)
         yield from _emit_det()
@@ -2153,11 +2285,17 @@ def stream_diplomatic_skill(
     acquired = _GPU_SEMAPHORE.acquire(timeout=LOCAL_AI_QUEUE_TIMEOUT_SECS)
     if not acquired:
         if _is_cf_ai_configured():
-            cf_res = _call_cf_workers_ai(messages, max_tokens=600, temperature=0.2)
-            if cf_res.get("ok") and cf_res.get("text"):
-                cf_lbl = _resolve_engine_label(cf_res)
-                _set_qa_meta(cf_lbl, ok=True)
-                yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is busy.)*"
+            cf_status: Dict[str, Any] = {}
+            yield from _stream_cf_qa_answer(
+                messages,
+                max_tokens=600,
+                temperature=0.2,
+                user=user,
+                set_meta=_set_qa_meta,
+                status=cf_status,
+                badge_reason="while Local GPU is busy",
+            )
+            if cf_status.get("ok"):
                 return
         yield from _emit_det()
         return
@@ -2214,11 +2352,17 @@ def stream_diplomatic_skill(
     except Exception as exc:
         _record_ai_failure(type(exc).__name__)
         if _is_cf_ai_configured():
-            cf_res = _call_cf_workers_ai(messages, max_tokens=600, temperature=0.2)
-            if cf_res.get("ok") and cf_res.get("text"):
-                cf_lbl = _resolve_engine_label(cf_res)
-                _set_qa_meta(cf_lbl, ok=True)
-                yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is offline.)*"
+            cf_status: Dict[str, Any] = {}
+            yield from _stream_cf_qa_answer(
+                messages,
+                max_tokens=600,
+                temperature=0.2,
+                user=user,
+                set_meta=_set_qa_meta,
+                status=cf_status,
+                badge_reason="while Local GPU is offline",
+            )
+            if cf_status.get("ok"):
                 return
         _log_ai_usage(user, feature="qa", fallback_used=True)
         yield from _emit_det()
@@ -2319,19 +2463,17 @@ def stream_ask_the_monitor(
 
     if is_ai_circuit_open():
         if _is_cf_ai_configured():
-            cf_res = _call_cf_workers_ai(messages, max_tokens=560, temperature=0.2)
-            if cf_res.get("ok") and cf_res.get("text"):
-                cf_lbl = _resolve_engine_label(cf_res)
-                _set_qa_meta(cf_lbl, ok=True)
-                _log_ai_usage(
-                    user,
-                    feature="qa",
-                    prompt_tokens=cf_res.get("prompt_tokens", 0),
-                    completion_tokens=cf_res.get("completion_tokens", 0),
-                    latency_ms=cf_res.get("latency_ms", 0),
-                    model_name=cf_lbl,
-                )
-                yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is offline.)*"
+            cf_status: Dict[str, Any] = {}
+            yield from _stream_cf_qa_answer(
+                messages,
+                max_tokens=560,
+                temperature=0.2,
+                user=user,
+                set_meta=_set_qa_meta,
+                status=cf_status,
+                badge_reason="while Local GPU is offline",
+            )
+            if cf_status.get("ok"):
                 return
         _log_ai_usage(user, feature="qa", fallback_used=True)
         yield from stream_deterministic_embassy_brief(
@@ -2342,19 +2484,17 @@ def stream_ask_the_monitor(
     acquired = _GPU_SEMAPHORE.acquire(timeout=LOCAL_AI_QUEUE_TIMEOUT_SECS)
     if not acquired:
         if _is_cf_ai_configured():
-            cf_res = _call_cf_workers_ai(messages, max_tokens=560, temperature=0.2)
-            if cf_res.get("ok") and cf_res.get("text"):
-                cf_lbl = _resolve_engine_label(cf_res)
-                _set_qa_meta(cf_lbl, ok=True)
-                _log_ai_usage(
-                    user,
-                    feature="qa",
-                    prompt_tokens=cf_res.get("prompt_tokens", 0),
-                    completion_tokens=cf_res.get("completion_tokens", 0),
-                    latency_ms=cf_res.get("latency_ms", 0),
-                    model_name=cf_lbl,
-                )
-                yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is busy.)*"
+            cf_status: Dict[str, Any] = {}
+            yield from _stream_cf_qa_answer(
+                messages,
+                max_tokens=560,
+                temperature=0.2,
+                user=user,
+                set_meta=_set_qa_meta,
+                status=cf_status,
+                badge_reason="while Local GPU is busy",
+            )
+            if cf_status.get("ok"):
                 return
         yield from stream_deterministic_embassy_brief(
             question, context_items, snap=snap, timeframe_label=timeframe_label, out_meta=out_meta
@@ -2435,19 +2575,17 @@ def stream_ask_the_monitor(
         else:
             _record_ai_failure(f"HTTP_{code}", immediate=(remote and code in _REMOTE_DEAD_ORIGIN_STATUSES))
             if _is_cf_ai_configured():
-                cf_res = _call_cf_workers_ai(messages, max_tokens=520, temperature=0.2)
-                if cf_res.get("ok") and cf_res.get("text"):
-                    cf_lbl = _resolve_engine_label(cf_res)
-                    _set_qa_meta(cf_lbl, ok=True)
-                    _log_ai_usage(
-                        user,
-                        feature="qa",
-                        prompt_tokens=cf_res.get("prompt_tokens", 0),
-                        completion_tokens=cf_res.get("completion_tokens", 0),
-                        latency_ms=cf_res.get("latency_ms", 0),
-                        model_name=cf_lbl,
-                    )
-                    yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is offline.)*"
+                cf_status: Dict[str, Any] = {}
+                yield from _stream_cf_qa_answer(
+                    messages,
+                    max_tokens=520,
+                    temperature=0.2,
+                    user=user,
+                    set_meta=_set_qa_meta,
+                    status=cf_status,
+                    badge_reason="while Local GPU is offline",
+                )
+                if cf_status.get("ok"):
                     return
             _log_ai_usage(user, feature="qa", fallback_used=True)
             yield from stream_deterministic_embassy_brief(
@@ -2456,19 +2594,17 @@ def stream_ask_the_monitor(
     except Exception as exc:
         _record_ai_failure(type(exc).__name__)
         if _is_cf_ai_configured():
-            cf_res = _call_cf_workers_ai(messages, max_tokens=560, temperature=0.2)
-            if cf_res.get("ok") and cf_res.get("text"):
-                cf_lbl = _resolve_engine_label(cf_res)
-                _set_qa_meta(cf_lbl, ok=True)
-                _log_ai_usage(
-                    user,
-                    feature="qa",
-                    prompt_tokens=cf_res.get("prompt_tokens", 0),
-                    completion_tokens=cf_res.get("completion_tokens", 0),
-                    latency_ms=cf_res.get("latency_ms", 0),
-                    model_name=cf_lbl,
-                )
-                yield cf_res["text"] + f"\n\n*(Answered via **{format_honest_tier_badge(cf_lbl)}** while Local GPU is offline.)*"
+            cf_status: Dict[str, Any] = {}
+            yield from _stream_cf_qa_answer(
+                messages,
+                max_tokens=560,
+                temperature=0.2,
+                user=user,
+                set_meta=_set_qa_meta,
+                status=cf_status,
+                badge_reason="while Local GPU is offline",
+            )
+            if cf_status.get("ok"):
                 return
         _log_ai_usage(user, feature="qa", fallback_used=True)
         yield from stream_deterministic_embassy_brief(

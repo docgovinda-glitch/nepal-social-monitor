@@ -943,6 +943,10 @@ class TestSocialMediaUnification(unittest.TestCase):
 
         fx_sess = mock.MagicMock()
         fx_sess.get.side_effect = _fake_fx_get
+        # Clear the global FxTwitter circuit-breaker cooldown: earlier live-network
+        # tests in this suite can trip it and make the mocked FxTwitter call silently skipped.
+        xs._FXTWITTER_COOLDOWN_UNTIL = 0.0
+        xs._FXTWITTER_CONSECUTIVE_FAILS = 0
         with mock.patch("nepal_x_scanner._get_x_http_session", return_value=fx_sess), \
              mock.patch("nepal_x_scanner._get_account_by_handle_map", return_value={"online_khabar": acc}), \
              mock.patch("nepal_x_scanner._get_portal_x_handle_set", return_value=set()):
