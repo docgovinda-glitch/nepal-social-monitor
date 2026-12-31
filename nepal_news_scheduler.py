@@ -764,10 +764,22 @@ def run_ai_low_confidence_reclassification_sweep(batch_size: int = 5) -> int:
 
 
 _NTFY_CFG_CACHE_KEY = "__system_ntfy_config__"
+_NTFY_CFG_MEMO_LOCK = threading.Lock()
+_NTFY_CFG_MEMO: Dict[str, Any] = {"ts": 0.0, "cfg": None}
+_NTFY_CFG_MEMO_TTL_SECS = 30.0
+
+
+def _invalidate_ntfy_config_memo() -> None:
+    with _NTFY_CFG_MEMO_LOCK:
+        _NTFY_CFG_MEMO["ts"] = 0.0
+        _NTFY_CFG_MEMO["cfg"] = None
 
 
 def get_ntfy_notification_config() -> Dict[str, Any]:
-    """Loads mobile push notification (ntfy) settings from Supabase or environment."""
+    """Loads mobile push notification (ntfy) settings from Supabase or environment (30s in-memory TTL)."""
+    with _NTFY_CFG_MEMO_LOCK:
+        if _NTFY_CFG_MEMO["cfg"] is not None and (time.monotonic() - _NTFY_CFG_MEMO["ts"]) < _NTFY_CFG_MEMO_TTL_SECS:
+            return dict(_NTFY_CFG_MEMO["cfg"])
     default_cfg: Dict[str, Any] = {
         "enabled": False,
         "ntfy_topic_url": os.getenv("NTFY_TOPIC_URL", "").strip(),
@@ -792,6 +804,9 @@ def get_ntfy_notification_config() -> Dict[str, Any]:
                 })
     except Exception:
         pass
+    with _NTFY_CFG_MEMO_LOCK:
+        _NTFY_CFG_MEMO["ts"] = time.monotonic()
+        _NTFY_CFG_MEMO["cfg"] = dict(default_cfg)
     return default_cfg
 
 
@@ -823,6 +838,7 @@ def save_ntfy_notification_config(cfg: Dict[str, Any]) -> bool:
                 created_at = NOW();
             """
         )
+        _invalidate_ntfy_config_memo()
         return True
     except Exception:
         return False

@@ -192,13 +192,13 @@ def publish_tunnel_url_to_supabase(base_url: str, api_key: str = "") -> bool:
         return False
 
 
-def _get_published_tunnel_info(ttl_secs: float = 60.0) -> Tuple[str, str]:
-    """Fetches (base_url, decrypted_api_key) from Supabase with a 60s in-memory TTL."""
+def _get_published_tunnel_info(ttl_secs: float = 300.0) -> Tuple[str, str]:
+    """Fetches (base_url, decrypted_api_key) from Supabase with an in-memory TTL (negative results cached too)."""
     global _TUNNEL_MEM_VAL
     now = time.time()
     with _TUNNEL_MEM_LOCK:
         ts, cached_url, cached_key = _TUNNEL_MEM_VAL
-        if (now - ts) < ttl_secs and cached_url:
+        if (now - ts) < ttl_secs:
             return cached_url, cached_key
     try:
         from nepal_news_store import esc_sql, query_supabase
@@ -222,11 +222,13 @@ def _get_published_tunnel_info(ttl_secs: float = 60.0) -> Tuple[str, str]:
                 return url_str, dec_key
     except Exception:
         pass
+    with _TUNNEL_MEM_LOCK:
+        _TUNNEL_MEM_VAL = (now, "", "")
     return "", ""
 
 
-def _get_published_tunnel_url(ttl_secs: float = 60.0) -> str:
-    """Fetches the latest auto-published tunnel URL from Supabase with a 60s in-memory TTL."""
+def _get_published_tunnel_url(ttl_secs: float = 300.0) -> str:
+    """Fetches the latest auto-published tunnel URL from Supabase with an in-memory TTL."""
     return _get_published_tunnel_info(ttl_secs=ttl_secs)[0]
 
 
