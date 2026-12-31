@@ -16,6 +16,56 @@ class TestUserAiGateway(unittest.TestCase):
         with nepal_ai._L1_CACHE_LOCK:
             nepal_ai._L1_CACHE.clear()
 
+    def test_stream_cf_qa_answer_streams_sse_deltas_with_think_suppression(self):
+        import os
+        from unittest import mock
+
+        sse_lines = [
+            'data: {"choices": [{"delta": {"content": "<think>internal reasoning"}}]}',
+            "",
+            'data: {"choices": [{"delta": {"content": "should not appear"}}]}',
+            'data: {"choices": [{"delta": {"content": "</think>Nepal budget talks"}}]}',
+            'data: {"choices": [{"delta": {"content": "Nepal budget talks"}}]}',
+            'data: {"choices": [{"delta": {"content": " advanced today."}}]}',
+            "data: [DONE]",
+        ]
+
+        with (
+            patch.dict(os.environ, {"CLOUDFLARE_ACCOUNT_ID": "acct", "CLOUDFLARE_AI_API_TOKEN": "tok"}),
+            patch("nepal_ai.httpx.Client") as mock_client,
+            patch("nepal_ai._log_ai_usage"),
+        ):
+            mock_resp = mock_client.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
+            mock_resp.status_code = 200
+            mock_resp.iter_lines.return_value = sse_lines
+            meta: dict = {}
+            status: dict = {}
+            set_meta_calls: list = []
+
+            def _set_meta(lbl, ok=True):
+                set_meta_calls.append((lbl, ok))
+                meta["ok"] = ok
+                meta["engine_label"] = lbl
+
+            chunks = list(
+                nepal_ai._stream_cf_qa_answer(
+                    [{"role": "user", "content": "What happened?"}],
+                    max_tokens=560,
+                    user={"id": 0, "username": "admin", "role": "admin"},
+                    set_meta=_set_meta,
+                    status=status,
+                    badge_reason="while Local GPU is offline",
+                )
+            )
+            joined = "".join(chunks)
+            self.assertIn("Nepal budget talks advanced today.", joined)
+            self.assertNotIn("should not appear", joined)
+            self.assertIn("Cloudflare Workers AI", joined)
+            self.assertIn("while Local GPU is offline", joined)
+            self.assertTrue(status.get("ok"))
+            self.assertTrue(meta.get("ok"))
+            self.assertEqual(set_meta_calls[0][0], meta["engine_label"])
+
     def test_non_ai_user_is_denied_and_falls_back_to_lexrank(self):
         restricted_user = {"id": 42, "username": "viewer1", "role": "user"}
         with patch("auth_store.get_user_ai_config") as mock_cfg:
@@ -638,9 +688,17 @@ class TestUserAiGateway(unittest.TestCase):
         with (
             patch.dict(os.environ, {"LOCAL_AI_BASE_URL": "https://ai.gkshah.com.np/v1", "CLOUDFLARE_ACCOUNT_ID": "acct", "CLOUDFLARE_AI_API_TOKEN": "tok"}),
             patch("nepal_ai.httpx.Client") as mock_client,
-            patch("nepal_ai._call_cf_workers_ai", return_value={"ok": True, "text": "CF Q&A answer.", "prompt_tokens": 20, "completion_tokens": 8, "latency_ms": 110, "engine_label": "Cloudflare Workers AI (Free)"}) as mock_cf,
+            patch("nepal_ai._stream_cf_qa_answer") as mock_cf,
             patch("nepal_ai._log_ai_usage"),
         ):
+            def _fake_cf_stream(messages, max_tokens=560, temperature=0.2, user=None, feature="qa", set_meta=None, status=None, badge_reason=""):
+                if set_meta is not None:
+                    set_meta("Cloudflare Workers AI (Free)", ok=True)
+                if status is not None:
+                    status["ok"] = True
+                yield "CF Q&A answer."
+                yield "\n\n*(Answered via **Tier 2 · Cloudflare Workers AI (Free)** while Local GPU is offline.)*"
+            mock_cf.side_effect = _fake_cf_stream
             mock_stream_cm = mock_client.return_value.__enter__.return_value.stream.return_value.__enter__.return_value
             mock_stream_cm.raise_for_status.side_effect = http_err
             chunks = list(
@@ -780,9 +838,17 @@ class TestUserAiGateway(unittest.TestCase):
         with (
             patch.dict(os.environ, {"CLOUDFLARE_ACCOUNT_ID": "acct", "CLOUDFLARE_AI_API_TOKEN": "tok"}),
             patch("nepal_ai.is_ai_circuit_open", return_value=True),
-            patch("nepal_ai._call_cf_workers_ai", return_value={"ok": True, "text": "CF summary.", "prompt_tokens": 10, "completion_tokens": 5, "latency_ms": 80, "engine_label": "Cloudflare Workers AI (Free)"}),
+            patch("nepal_ai._stream_cf_qa_answer") as mock_cf,
             patch("nepal_ai._log_ai_usage"),
         ):
+            def _fake_cf_stream(messages, max_tokens=560, temperature=0.2, user=None, feature="qa", set_meta=None, status=None, badge_reason=""):
+                if set_meta is not None:
+                    set_meta("Cloudflare Workers AI (Free)", ok=True)
+                if status is not None:
+                    status["ok"] = True
+                yield "CF summary."
+                yield "\n\n*(Answered via **Tier 2 · Cloudflare Workers AI (Free)** while Local GPU is offline.)*"
+            mock_cf.side_effect = _fake_cf_stream
             _ = list(
                 nepal_ai.stream_ask_the_monitor(
                     question="Summarize",
